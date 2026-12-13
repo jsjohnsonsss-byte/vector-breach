@@ -1,10 +1,10 @@
 import type { World } from '@vb/sim';
-import { CARD_DEFS } from '@vb/sim';
+import { CARD_DEFS, rerollPrice } from '@vb/sim';
 
 const CLASS_COLORS = ['#00F3FF', '#FF0055', '#B44BFF', '#FF7700'];
 const CLASS_NAMES = ['КИНЕТИКА', 'РЕЗОНАНС', 'АНОМАЛИЯ', 'ТАКТ'];
 
-/** Экран выбора 1 из 3 карт между секторами (Глава 6.1). */
+/** Выбор 1 из 3 карт между секторами. Тексты карт — из пака cards.json. */
 export class CardPickScreen {
   private readonly root: HTMLDivElement;
   private readonly list: HTMLDivElement;
@@ -60,6 +60,7 @@ export class CardPickScreen {
 
   private render(world: World): void {
     const d = world.run;
+    const price = rerollPrice();
     this.list.textContent = '';
 
     for (let slot = 0; slot < d.offerCount; slot++) {
@@ -110,9 +111,9 @@ export class CardPickScreen {
       this.list.appendChild(card);
     }
 
-    const canReroll = d.rerollsLeft > 0 && d.cash >= 50;
+    const canReroll = d.rerollsLeft > 0 && d.cash >= price;
     const reroll = document.createElement('button');
-    reroll.textContent = `РЕРОЛЛ (50 КЭША) · осталось ${d.rerollsLeft}`;
+    reroll.textContent = `РЕРОЛЛ (${price} КЭША) · осталось ${d.rerollsLeft}`;
     reroll.disabled = !canReroll;
     reroll.style.cssText = [
       'margin-top:10px', 'padding:10px 16px', 'border-radius:8px',
