@@ -6,12 +6,15 @@ import { BackgroundGrid } from './render/BackgroundGrid';
 import { EntityRenderer } from './render/EntityRenderer';
 import { TrajectoryRenderer } from './render/TrajectoryRenderer';
 import { ThreatLayer } from './render/ThreatLayer';
+import { PulseRenderer } from './render/PulseRenderer';
 import { HudRenderer } from './render/HudRenderer';
 import { Projection } from './render/Projection';
 import { Diagnostics, type DiagnosticsSnapshot } from './debug/Diagnostics';
 import { SimCheckPanel } from './debug/SimCheckPanel';
 import { WorldPanel } from './debug/WorldPanel';
 import { checkDeterminism } from './debug/DeterminismCheck';
+import { StatsOverlay } from './ui/StatsOverlay';
+import { DeathOverlay } from './ui/DeathOverlay';
 import { AndroidBridge } from './platform/AndroidBridge';
 import { FixedClock } from './game/FixedClock';
 import { InputSampler } from './game/InputSampler';
@@ -53,8 +56,11 @@ function boot(): void {
   const entities = new EntityRenderer(proj);
   const trajectory = new TrajectoryRenderer(proj);
   const threats = new ThreatLayer(proj);
+  const pulses = new PulseRenderer(proj);
   const hud = new HudRenderer(proj);
   const worldPanel = new WorldPanel(host, det);
+  const stats = new StatsOverlay(host);
+  const death = new DeathOverlay(host);
 
   const quantizer = new InputQuantizer(world.commands, (sx, sy, out) => {
     proj.toArenaQ(sx, sy, out);
@@ -139,6 +145,15 @@ function boot(): void {
     draws += bFill.drawCalls + bGlow.drawCalls + bCore.drawCalls;
     verts += bFill.vertexCount + bGlow.vertexCount + bCore.vertexCount;
 
+    // Кольцо импульса и перезарядка.
+    bGlow.begin();
+    bCore.begin();
+    pulses.draw(world, bGlow, bCore);
+    bGlow.flush('add', w, h);
+    bCore.flush('add', w, h);
+    draws += bGlow.drawCalls + bCore.drawCalls;
+    verts += bGlow.vertexCount + bCore.vertexCount;
+
     // Слой угроз — всегда поверх остального.
     bGlow.begin();
     bCore.begin();
@@ -158,6 +173,8 @@ function boot(): void {
 
     diag.update(snap, rawMs);
     worldPanel.update(world, clock, rawMs);
+    stats.update(world, rawMs);
+    death.update(world);
 
     requestAnimationFrame(frame);
   };
