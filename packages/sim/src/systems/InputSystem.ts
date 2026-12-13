@@ -1,4 +1,4 @@
-import { ONE, clamp, fromFloat, fromInt, mul } from '../math/Fx';
+import { ONE, clamp, fromInt, mul } from '../math/Fx';
 import { length, normInto } from '../math/VecFx';
 import {
   CMD_CANCEL,
@@ -24,12 +24,11 @@ import { tryPulse } from './ParrySystem';
 export const AIM_THRESHOLD_Q = fromInt(35);
 export const CANCEL_RADIUS_Q = fromInt(25);
 export const FOCUS_MAX_TICKS = 300;
-export const SLOW_SCALE_Q = fromFloat(0.15);
+export const SLOW_SCALE_Q = 154;
 
 const aimDir = new Float64Array(2);
 const anchor = new Float64Array(2);
 
-/** Направление прицела с учётом искривления полем Сингулярности. */
 function computeAim(w: World): number {
   const d = w.run;
   const dx = d.mode === 0 ? d.anchorX - d.pointerX : d.pointerX - d.anchorX;
@@ -120,7 +119,7 @@ export function updateInput(w: World): void {
 
     if (d.aiming) {
       d.focusTicks++;
-      if (d.focusTicks >= FOCUS_MAX_TICKS) {
+      if (d.focusTicks >= d.mods.focusTicks) {
         d.dragActive = false;
         d.aiming = false;
         d.pathCount = 0;
@@ -129,11 +128,7 @@ export function updateInput(w: World): void {
 
     if (d.aiming && w.playerIndex >= 0) {
       const len = computeAim(w);
-      const dist = clamp(
-        mul(len, DASH_DIST_FACTOR),
-        DASH_MIN_DIST_Q,
-        DASH_MAX_DIST_Q,
-      );
+      const dist = clamp(mul(len, DASH_DIST_FACTOR), DASH_MIN_DIST_Q, DASH_MAX_DIST_Q);
       d.aimDistanceQ = dist;
 
       const packed = tracePath(
@@ -156,5 +151,6 @@ export function updateInput(w: World): void {
     }
   }
 
-  w.timeScaleQ = d.aiming ? SLOW_SCALE_Q : ONE;
+  w.timeScaleQ = d.aiming ? (d.mods.slowScaleQ as number) * 1 : ONE;
+  if (d.aiming) w.timeScaleQ = d.mods.slowScaleQ;
 }
