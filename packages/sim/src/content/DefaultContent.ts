@@ -1,4 +1,9 @@
-import type { BalanceNumbers, EnemyStats } from './ContentTypes';
+import { CARD_DEFS } from '../cards/registry';
+import type {
+  BalanceNumbers,
+  CardTextData,
+  EnemyStats,
+} from './ContentTypes';
 
 /**
  * Значения по умолчанию — ровно те, что были зашиты в коде до S11.
@@ -59,3 +64,9 @@ export const DEFAULT_BALANCE: BalanceNumbers = {
   terminalPrice: 250,
   rerollPrice: 50,
 };
+
+export const DEFAULT_CARD_TEXTS: CardTextData[] = CARD_DEFS.map((c) => ({
+  id: c.id,
+  name: c.name,
+  short: c.short,
+}));
