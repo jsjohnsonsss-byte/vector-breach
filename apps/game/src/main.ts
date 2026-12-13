@@ -1,4 +1,4 @@
-import { World, ReplayRecorder, runSelfCheck } from '@vb/sim';
+import { World, ReplayRecorder, runSelfCheck, startBossFight, endBossFight } from '@vb/sim';
 import { AudioEngine } from '@vb/audio';
 import { createSurface } from './gl/Context';
 import { Program, SOLID_VS, SOLID_FS } from './gl/Program';
@@ -25,6 +25,8 @@ import { DeathOverlay } from './ui/DeathOverlay';
 import { RunMenuButton } from './ui/RunMenuButton';
 import { ContentPanel } from './ui/ContentPanel';
 import { AchievementToast } from './ui/AchievementToast';
+import { BossHud } from './ui/BossHud';
+import { HubBackdrop } from './ui/HubBackdrop';
 import { HubScreen } from './screens/HubScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { CardPickScreen } from './screens/CardPickScreen';
@@ -37,6 +39,7 @@ import { AccountScreen } from './screens/AccountScreen';
 import { LeaderboardScreen } from './screens/LeaderboardScreen';
 import { ClanScreen } from './screens/ClanScreen';
 import { ClanCreateScreen } from './screens/ClanCreateScreen';
+import { TreeScreen } from './screens/TreeScreen';
 import { AdminScreen } from './admin/AdminScreen';
 import { AdminAccess } from './admin/AdminAccess';
 import { AdminStore } from './admin/AdminStore';
@@ -53,6 +56,7 @@ import { ConfigService } from './net/ConfigService';
 import { AccountService } from './account/AccountService';
 import { LeaderboardService } from './leaderboard/LeaderboardService';
 import { ClanSystem } from './clan/ClanSystem';
+import { TreeStore } from './progression/TreeStore';
 import { ProgressEngine } from './meta/ProgressEngine';
 import { paletteHex } from './meta/cosmetics';
 import { ChatStub } from './chat/ChatStub';
@@ -71,6 +75,7 @@ type ScreenId =
   | 'rating'
   | 'clan'
   | 'clanCreate'
+  | 'tree'
   | 'admin';
 
 function boot(): void {
@@ -105,6 +110,7 @@ function boot(): void {
   const save = new SaveStore();
   const settings = new SettingsStore(save);
   const progress = new ProgressEngine();
+  const tree = new TreeStore(save);
 
   const adminAccess = new AdminAccess(save);
   const adminStore = new AdminStore(save);
@@ -135,6 +141,8 @@ function boot(): void {
   const overdrive = new OverdriveHud(host);
   const contentPanel = new ContentPanel(host);
   const toast = new AchievementToast(host);
+  const backdrop = new HubBackdrop(host);
+  const bossHud = new BossHud(host, { onFinish: () => finishBossFight() });
 
   const quantizer = new InputQuantizer(
     {
@@ -185,6 +193,7 @@ function boot(): void {
   let deathCommitted = false;
   let overlayShown = false;
   let volAcc = 0;
+  let bossMode = false;
 
   const menuButton = new RunMenuButton(host, () => showHub());
 
@@ -252,6 +261,7 @@ function boot(): void {
   const profileScreen = new ProfileScreen(host, save, {
     onBack: () => showHub(),
     onAccount: () => showAccount(),
+    onTree: () => showTree(),
     onAchievements: () => showAchievements(),
     onCosmetics: () => showCosmetics(),
   });
@@ -283,30 +293,30 @@ function boot(): void {
     () => showHub(),
   );
 
+  const treeScreen = new TreeScreen(host, tree, () => showProfile(), () => {
+    hub.refresh(save.data);
+  });
+
   const clanScreen = new ClanScreen(
     host,
     clanSystem,
     () => showHub(),
-    () => {
-      showHub();
-    },
+    () => showHub(),
+    () => startBossFightRun(),
   );
 
   const clanCreateScreen = new ClanCreateScreen(
     host,
     clanSystem,
     () => showHub(),
-    () => {
-      hideAll();
-      screen = 'clan';
-      clanScreen.setVisible(true);
-    },
+    () => showClan(),
   );
 
-  const adminScreen = new AdminScreen(host, adminStore, () => showHub());
+  const adminScreen = new AdminScreen(host, adminStore, tree, audio, () => showHub());
 
   function hideAll(): void {
     hub.setVisible(false);
+    backdrop.setVisible(false);
     settingsScreen.setVisible(false);
     profileScreen.setVisible(false);
     achievementsScreen.setVisible(false);
@@ -314,6 +324,7 @@ function boot(): void {
     chatScreen.setVisible(false);
     accountScreen.setVisible(false);
     ratingScreen.setVisible(false);
+    treeScreen.setVisible(false);
     clanScreen.setVisible(false);
     clanCreateScreen.setVisible(false);
     adminScreen.setVisible(false);
@@ -329,8 +340,12 @@ function boot(): void {
   }
 
   function startRun(forceTutorial: boolean): void {
-    if (world.run.dead) world.restart();
+    bossMode = false;
+    bossHud.setVisible(false);
+
+    if (world.run.dead || world.run.bossFight) world.restart();
     settings.applyToWorld(world);
+    tree.applyToWorld(world);
     clock.reset();
     deathCommitted = false;
     overlayShown = false;
@@ -349,6 +364,44 @@ function boot(): void {
     else tutorial.stop();
   }
 
+  /** Отдельный бой с клановым боссом: 45 секунд в арене. */
+  function startBossFightRun(): void {
+    if (!clanSystem.inClan) return;
+
+    hideAll();
+    screen = 'run';
+    bossMode = true;
+
+    startBossFight(world);
+    settings.applyToWorld(world);
+    tree.applyToWorld(world);
+
+    clock.reset();
+    recorder.begin(RUN_SEED);
+    tutorial.stop();
+    bossHud.setVisible(true);
+
+    audio.unlock();
+    audio.setMode('run');
+    audioBridge.reset(world);
+    pushVolumes();
+  }
+
+  /** Запись результата боя и выход: попытка списывается только здесь. */
+  function finishBossFight(): void {
+    if (!bossMode) return;
+
+    const dmg = world.run.bossFightDamage;
+    const msg = clanSystem.recordBossResult(dmg);
+    console.info(`[boss] ${msg}`);
+
+    recorder.stop();
+    endBossFight(world);
+    bossHud.setVisible(false);
+    bossMode = false;
+    showClan();
+  }
+
   function showHub(): void {
     tutorial.stop();
     overlayShown = false;
@@ -357,6 +410,7 @@ function boot(): void {
 
     hub.refresh(save.data);
     hub.setVisible(true);
+    backdrop.setVisible(true);
 
     audio.setMode('hub');
     audio.ui();
@@ -374,6 +428,13 @@ function boot(): void {
     hideAll();
     screen = 'profile';
     profileScreen.setVisible(true);
+    audio.ui();
+  }
+
+  function showTree(): void {
+    hideAll();
+    screen = 'tree';
+    treeScreen.setVisible(true);
     audio.ui();
   }
 
@@ -457,65 +518,71 @@ function boot(): void {
       quantizer.setTick(world.tick);
       quantizer.flush();
 
-      if (tutorial.active) tutorial.beforeStep(world);
+      if (!bossMode && tutorial.active) tutorial.beforeStep(world);
       for (let i = 0; i < steps; i++) world.step();
-      if (tutorial.active) tutorial.tick(world);
+      if (!bossMode && tutorial.active) tutorial.tick(world);
 
       audioBridge.tick(world, rawMs);
 
-      const r = world.run;
-      if (r.pendingCardPick && !overlayShown) {
-        overlayShown = true;
-        cardPick.show(world);
-      } else if (r.pendingTerminal && !overlayShown) {
-        overlayShown = true;
-        terminal.show(world);
-      }
+      if (bossMode) {
+        bossHud.update(world, rawMs);
+      } else {
+        const r = world.run;
 
-      if (r.dead && !deathCommitted) {
-        deathCommitted = true;
-        if (!tutorial.active) {
-          save.recordRun({
-            score: r.score,
-            sector: r.sectorIndex,
-            kills: r.kills,
-            parries: r.parryCount,
-            cash: r.cash,
-          });
-          toast.push(progress.applyRun(world, save));
-
-          clanSystem.onRun({
-            score: r.score,
-            kills: r.kills,
-            parries: r.parryCount,
-            sectors: r.sectorIndex,
-          });
-
-          const replay = recorder.finish(world);
-          const base = {
-            seed: RUN_SEED,
-            score: r.score,
-            sector: r.sectorIndex,
-            kills: r.kills,
-            parries: r.parryCount,
-            verified: false,
-          };
-
-          window.setTimeout(() => {
-            void leaderboard.submit(replay, RUN_SEED, base).then((out) => {
-              console.info(
-                `[submit] rank=${out.result.rank} ${out.result.reason} · verify ${out.verifyReason} ${out.verifyMs.toFixed(0)}ms`,
-              );
-            });
-          }, 80);
-        } else {
-          recorder.stop();
+        if (r.pendingCardPick && !overlayShown) {
+          overlayShown = true;
+          cardPick.show(world);
+        } else if (r.pendingTerminal && !overlayShown) {
+          overlayShown = true;
+          terminal.show(world);
         }
-      } else if (!r.dead) {
-        deathCommitted = false;
+
+        if (r.dead && !deathCommitted) {
+          deathCommitted = true;
+          if (!tutorial.active) {
+            save.recordRun({
+              score: r.score,
+              sector: r.sectorIndex,
+              kills: r.kills,
+              parries: r.parryCount,
+              cash: r.cash,
+            });
+            toast.push(progress.applyRun(world, save));
+
+            clanSystem.onRun({
+              score: r.score,
+              kills: r.kills,
+              parries: r.parryCount,
+              sectors: r.sectorIndex,
+            });
+
+            const replay = recorder.finish(world);
+            const base = {
+              seed: RUN_SEED,
+              score: r.score,
+              sector: r.sectorIndex,
+              kills: r.kills,
+              parries: r.parryCount,
+              verified: false,
+            };
+
+            window.setTimeout(() => {
+              void leaderboard.submit(replay, RUN_SEED, base).then((out) => {
+                console.info(
+                  `[submit] rank=${out.result.rank} ${out.result.reason} · verify ${out.verifyReason} ${out.verifyMs.toFixed(0)}ms`,
+                );
+              });
+            }, 80);
+          } else {
+            recorder.stop();
+          }
+        } else if (!r.dead) {
+          deathCommitted = false;
+        }
       }
     }
 
+    if (screen === 'hub') backdrop.tick(rawMs);
     if (screen === 'chat') chatScreen.tick(rawMs);
     toast.tick(rawMs);
 
@@ -526,7 +593,7 @@ function boot(): void {
     }
 
     audio.update(rawMs, {
-      aiming: world.run.aiming,
+      aiming: bossMode ? false : world.run.aiming,
       overdriveMult: world.run.overdriveQ / 1024,
       running: screen === 'run' && !world.run.dead,
       dead: world.run.dead,
@@ -648,7 +715,7 @@ function boot(): void {
     diag.update(snap, rawMs);
     worldPanel.update(world, clock, rawMs);
 
-    if (screen === 'run') {
+    if (screen === 'run' && !bossMode) {
       stats.update(world, rawMs);
       overdrive.update(world, rawMs);
       death.update(world);
@@ -658,9 +725,14 @@ function boot(): void {
   };
 
   window.addEventListener('vb:back', () => {
-    if (screen === 'run') showHub();
-    else if (screen === 'hub') diag.toggle();
-    else showHub();
+    if (screen === 'run') {
+      if (bossMode) finishBossFight();
+      else showHub();
+    } else if (screen === 'hub') {
+      diag.toggle();
+    } else {
+      showHub();
+    }
   });
   window.addEventListener('vb:gl-lost', () => console.error('WebGL контекст потерян'));
 
