@@ -1,5 +1,5 @@
 import type { World } from '@vb/sim';
-import { FIELD_RADIUS_Q, HOLE_PULL_RADIUS_Q, HOLE_RADIUS_Q } from '@vb/sim';
+import { FIELD_RADIUS_Q } from '@vb/sim';
 import type { Batch } from '../gl/Batch';
 import type { Projection } from './Projection';
 import { strokePolyline } from './NeonStroke';
@@ -7,7 +7,7 @@ import { strokePolyline } from './NeonStroke';
 const Q = 1024;
 const SIDES = 20;
 
-/** Визуал полей карт: гравитационный след и дружественная чёрная дыра. */
+/** Гравитационный след и чёрная дыра: размер и место дыры — из симуляции. */
 export class FieldRenderer {
   private readonly ring = new Float64Array(SIDES * 2);
 
@@ -30,21 +30,23 @@ export class FieldRenderer {
       });
     }
 
-    if (d.holeTicks > 0) {
+    if (d.holeTicks > 0 && d.holeRadiusQ > 0) {
       const hx = this.proj.toScreenX(d.holeX);
       const hy = this.proj.toScreenY(d.holeY);
+      const corePx = this.proj.metersToPx(d.holeRadiusQ / Q);
 
-      this.circle(hx, hy, this.proj.metersToPx(HOLE_PULL_RADIUS_Q / Q));
+      // Притяжение вдвое больше ядра.
+      this.circle(hx, hy, corePx * 2);
       strokePolyline(glow, glow, this.ring, SIDES, true, {
         r: 0.45, g: 0.3, b: 1.0,
         width: 1.2, glowWidth: 8,
         glowAlpha: 0.16, coreAlpha: 0.22,
       });
 
-      this.circle(hx, hy, this.proj.metersToPx(HOLE_RADIUS_Q / Q));
+      this.circle(hx, hy, corePx);
       strokePolyline(glow, core, this.ring, SIDES, true, {
         r: 0.85, g: 0.5, b: 1.0,
-        width: 2.2, glowWidth: 20,
+        width: 2.2, glowWidth: 18,
         glowAlpha: 0.4 + 0.3 * pulse, coreAlpha: 0.75,
       });
     }
