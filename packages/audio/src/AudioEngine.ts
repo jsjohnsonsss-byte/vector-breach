@@ -5,20 +5,16 @@ import { SampleRateGuard } from './SampleRateGuard';
 import { BtLatency } from './BtLatency';
 import { AudioLifecycle, type LifecycleTarget } from './AudioLifecycle';
 import { intensityFor } from './AdaptiveLayers';
+import { DEFAULT_TRACK, type TrackDef } from './Track';
 import { fade, glide } from './dsp/Envelope';
 
 export type MusicMode = 'hub' | 'run';
 
 export interface AudioFrame {
-  /** Игрок прицеливается — музыка глушится фильтром. */
   aiming: boolean;
-  /** Множитель Перегрева (1.0 … 12.0). */
   overdriveMult: number;
-  /** Бой идёт: музыка играет, даже если открыт выбор карт. */
   running: boolean;
-  /** Игрок мёртв — музыка приглушается и останавливается. */
   dead: boolean;
-  /** Номер сектора: задаёт тональность. */
   sector: number;
 }
 
@@ -26,12 +22,6 @@ const FULL_CUTOFF = 16000;
 const SLOW_CUTOFF = 340;
 const DEAD_CUTOFF = 2600;
 
-/**
- * Единая точка доступа к звуку. Граф создаётся при первом касании:
- * до этого AudioContext не существует (требование WebView).
- * Музыка запускается сама при первом же кадре боя — это же лечит
- * случай «Заново после проигрыша», когда раньше трек молчал.
- */
 export class AudioEngine implements LifecycleTarget {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -51,6 +41,7 @@ export class AudioEngine implements LifecycleTarget {
   private mode: MusicMode = 'hub';
   private quality = 1;
   private seqRunning = false;
+  private track: TrackDef = DEFAULT_TRACK;
 
   get ready(): boolean {
     return this.ctx !== null;
@@ -87,6 +78,7 @@ export class AudioEngine implements LifecycleTarget {
 
       this.synth = new Synth(ctx, sfxBus);
       this.seq = new Sequencer(ctx, musicBus);
+      this.seq.setTrack(this.track);
       this.drone = new AmbientDrone(ctx, musicBus);
 
       new AudioLifecycle(ctx, this).attach();
@@ -94,6 +86,16 @@ export class AudioEngine implements LifecycleTarget {
     }
 
     if (this.ctx.state === 'suspended') void this.ctx.resume();
+  }
+
+  /** Смена трека из студии админки — применяется на лету. */
+  setTrack(track: TrackDef): void {
+    this.track = track;
+    this.seq?.setTrack(track);
+  }
+
+  getTrack(): TrackDef {
+    return this.track;
   }
 
   setVolumes(masterPercent: number, musicPercent: number, sfxPercent: number): void {
@@ -110,14 +112,11 @@ export class AudioEngine implements LifecycleTarget {
   setMode(mode: MusicMode): void {
     if (this.mode === mode) return;
     this.mode = mode;
-
-    // Секвенсор перезапустится сам из update() — без ручного старта.
     this.seq?.stop();
     this.seqRunning = false;
     this.drone?.stop();
   }
 
-  /** Покадровое обновление: слои, фильтр, деградация. */
   update(dtMs: number, frame: AudioFrame): void {
     this.quality = this.guard.push(dtMs);
 
@@ -151,8 +150,6 @@ export class AudioEngine implements LifecycleTarget {
     if (this.mode === 'hub') this.drone?.start();
     else this.drone?.stop();
   }
-
-  // — События боя —
 
   kill(comboIndex: number): void {
     this.synth?.kill(comboIndex, this.now());
@@ -194,8 +191,6 @@ export class AudioEngine implements LifecycleTarget {
     this.synth?.ui(this.now());
   }
 
-  // — Служебное —
-
   private now(): number {
     const ctx = this.ctx;
     if (ctx === null) return 0;
@@ -219,7 +214,6 @@ export class AudioEngine implements LifecycleTarget {
     const ctx = this.ctx;
     const master = this.master;
     if (ctx === null || master === null) return;
-
     fade(master.gain, ctx.currentTime, on ? 0.0001 : this.volMaster, 0.1);
   }
 
@@ -229,7 +223,7 @@ export class AudioEngine implements LifecycleTarget {
   }
 
   resume(): void {
-    // Старт музыки делает update() на ближайшем кадре.
+    // старт на ближайшем кадре делает update()
   }
 }
 
