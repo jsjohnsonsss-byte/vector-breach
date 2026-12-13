@@ -2,7 +2,7 @@ import { ONE, fromInt } from '../math/Fx';
 import { deriveStreams, Rng, STREAM_COUNT } from '../math/Rng';
 import { CommandBuffer } from './Command';
 import { EntityStore, FACTION_PLAYER, KIND_PLAYER } from './EntityStore';
-import { RunState, SECTOR_BASE_KILLS, SECTOR_DURATION_TICKS } from './RunState';
+import { RunState } from './RunState';
 import { stepWorld } from './Tick';
 import { spawnShard } from '../systems/SpawnSystem';
 import { canRestart } from '../systems/DamageSystem';
