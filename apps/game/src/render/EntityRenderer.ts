@@ -1,4 +1,4 @@
-import type { EntityStore } from '@vb/sim';
+import type { World } from '@vb/sim';
 import {
   ANGLE_TURN,
   KIND_BASTION,
@@ -11,10 +11,13 @@ import {
   KIND_WEAVER,
   PLAYER_VISUAL_RADIUS,
   PLAYER_RADIUS,
+  isCriticalForm,
+  isLineForm,
+  sidesForHp,
 } from '@vb/sim';
 import type { Batch } from '../gl/Batch';
 import type { Projection } from './Projection';
-import { strokePolyline } from './NeonStroke';
+import { strokePolyline, fillSegment } from './NeonStroke';
 import { writeRegularPolygon } from './PolygonFactory';
 
 const TAU = Math.PI * 2;
@@ -41,6 +44,9 @@ const WALL_HOT = { r: 1.0, g: 0.28, b: 0.2 };
 export class EntityRenderer {
   private readonly pts = new Float64Array(16);
   private readonly wall = new Float64Array(8);
+  private readonly line = new Float64Array(4);
+  private readonly cross = new Float64Array(8);
+  private readonly ring = new Float64Array(24);
 
   constructor(private readonly proj: Projection) {}
 
@@ -70,41 +76,164 @@ export class EntityRenderer {
     });
   }
 
-  draw(store: EntityStore, fill: Batch, glow: Batch, core: Batch, pulse: number): void {
-    const n = store.capacity;
+  draw(world: World, fill: Batch, glow: Batch, core: Batch, pulse: number): void {
+    const st = world.store;
+    const d = world.run;
+    const n = st.capacity;
+
+    // Игрок мигает во время неуязвимости: (tick >> 3) % 2.
+    const blink = d.invulnTicks > 0 && (world.tick >> 3) % 2 === 0;
 
     for (let i = 0; i < n; i++) {
-      if (store.alive[i] === 0) continue;
+      if (st.alive[i] === 0) continue;
 
-      const sides = store.sides[i];
+      const kind = st.kind[i];
+      const hp = st.hp[i] >> 10;
+
+      let r = 0;
+      let g = 0;
+      let b = 0;
+
+      if (kind === KIND_PLAYER) {
+        if (blink) continue;
+        if (isCriticalForm(hp)) {
+          this.drawCritical(i, st.x[i], st.y[i], fill, glow, core, pulse);
+          continue;
+        }
+        if (isLineForm(hp)) {
+          this.drawLineForm(i, st, fill, glow, core, pulse);
+          continue;
+        }
+        const c = COLORS[kind];
+        r = ((c >> 16) & 255) / 255;
+        g = ((c >> 8) & 255) / 255;
+        b = (c & 255) / 255;
+      } else {
+        const c = COLORS[kind];
+        r = ((c >> 16) & 255) / 255;
+        g = ((c >> 8) & 255) / 255;
+        b = (c & 255) / 255;
+      }
+
+      const sides =
+        kind === KIND_PLAYER ? sidesForHp(hp) : st.sides[i];
       if (sides < 3 || sides > 8) continue;
 
-      const kind = store.kind[i];
-      const px = this.proj.toScreenX(store.x[i]);
-      const py = this.proj.toScreenY(store.y[i]);
-      const basePr = (store.radius[i] / Q) * this.proj.scale;
+      const px = this.proj.toScreenX(st.x[i]);
+      const py = this.proj.toScreenY(st.y[i]);
+      const basePr = (st.radius[i] / Q) * this.proj.scale;
       const pr = kind === KIND_PLAYER ? basePr * PLAYER_VISUAL : basePr;
-      const rot = (store.angle[i] / ANGLE_TURN) * TAU;
+      const rot = (st.angle[i] / ANGLE_TURN) * TAU;
 
       writeRegularPolygon(this.pts, px, py, pr, sides, rot);
-
-      // Непрозрачная чёрная заливка внутри контура (Глава 1, слой 3).
       fill.addConvexFan(px, py, this.pts, sides, DARK_R, DARK_G, DARK_B, 1);
 
-      const c = COLORS[kind];
-      const r = ((c >> 16) & 255) / 255;
-      const g = ((c >> 8) & 255) / 255;
-      const b = (c & 255) / 255;
-
+      const hit = st.flash[i] > 0;
       strokePolyline(glow, core, this.pts, sides, true, {
-        r,
-        g,
-        b,
+        r: hit ? 1 : r,
+        g: hit ? 1 : g,
+        b: hit ? 1 : b,
         width: Math.max(1.2, pr * 0.075),
         glowWidth: Math.max(6, pr * 0.4),
-        glowAlpha: 0.35 + 0.55 * pulse,
+        glowAlpha: (hit ? 0.95 : 0.35 + 0.55 * pulse),
         coreAlpha: 0.92,
       });
     }
+  }
+
+  /** 2 единицы здоровья: прямая линия вместо многоугольника. */
+  private drawLineForm(
+    i: number,
+    st: World['store'],
+    fill: Batch,
+    glow: Batch,
+    core: Batch,
+    pulse: number,
+  ): void {
+    const px = this.proj.toScreenX(st.x[i]);
+    const py = this.proj.toScreenY(st.y[i]);
+    const len = (st.radius[i] / Q) * this.proj.scale * PLAYER_VISUAL;
+    const rot = (st.angle[i] / ANGLE_TURN) * TAU + Math.PI / 2;
+    const dx = Math.cos(rot) * len;
+    const dy = Math.sin(rot) * len;
+
+    const l = this.line;
+    l[0] = px - dx;
+    l[1] = py - dy;
+    l[2] = px + dx;
+    l[3] = py + dy;
+
+    fillSegment(fill, l[0], l[1], l[2], l[3], 10, DARK_R, DARK_G, DARK_B, 1);
+    strokePolyline(glow, core, l, 2, false, {
+      r: 0.0,
+      g: 0.953,
+      b: 1.0,
+      width: 3,
+      glowWidth: 14,
+      glowAlpha: 0.45 + 0.4 * pulse,
+      coreAlpha: 0.95,
+    });
+  }
+
+  /** 1 единица здоровья: пульсирующий крест в непрозрачном кольце-изоляторе. */
+  private drawCritical(
+    i: number,
+    xQ: number,
+    yQ: number,
+    fill: Batch,
+    glow: Batch,
+    core: Batch,
+    pulse: number,
+  ): void {
+    const px = this.proj.toScreenX(xQ);
+    const py = this.proj.toScreenY(yQ);
+    const ringR = Math.max(10, this.proj.metersToPx(34));
+
+    // Чёрное кольцо-изолятор, чтобы не сливаться с фоном.
+    const ring = this.ring;
+    const SIDES = 12;
+    for (let k = 0; k < SIDES; k++) {
+      const a = (k / SIDES) * TAU;
+      ring[k * 2] = px + Math.cos(a) * ringR;
+      ring[k * 2 + 1] = py + Math.sin(a) * ringR;
+    }
+    fill.addConvexFan(px, py, ring, SIDES, 0.019607, 0.019607, 0.031372, 1);
+
+    strokePolyline(glow, core, ring, SIDES, true, {
+      r: 1,
+      g: 1,
+      b: 1,
+      width: 1.6,
+      glowWidth: 10,
+      glowAlpha: 0.4 + 0.45 * pulse,
+      coreAlpha: 0.95,
+    });
+
+    // Крест.
+    const s = ringR * 0.42;
+    const c = this.cross;
+    c[0] = px - s; c[1] = py;
+    c[2] = px; c[3] = py;
+    c[4] = px; c[5] = py;
+    c[6] = px; c[7] = py - s;
+    c[8] = px;
+
+    fillSegment(fill, px - s, py, px + s, py, 5, 0.019607, 0.019607, 0.031372, 1);
+    fillSegment(fill, px, py - s, px, py + s, 5, 0.019607, 0.019607, 0.031372, 1);
+
+    strokePolyline(glow, core, c, 2, false, {
+      r: 1, g: 0.1, b: 0.3, width: 2.6, glowWidth: 12,
+      glowAlpha: 0.5 + 0.4 * pulse, coreAlpha: 1,
+    });
+
+    const c2 = this.line;
+    c2[0] = px;
+    c2[1] = py - s;
+    c2[2] = px;
+    c2[3] = py + s;
+    strokePolyline(glow, core, c2, 2, false, {
+      r: 1, g: 0.1, b: 0.3, width: 2.6, glowWidth: 12,
+      glowAlpha: 0.5 + 0.4 * pulse, coreAlpha: 1,
+    });
   }
 }
