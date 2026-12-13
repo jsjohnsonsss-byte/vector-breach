@@ -1,4 +1,4 @@
-import { fromFloat, fromInt, mul } from '../../math/Fx';
+import { fromFloat, mul } from '../../math/Fx';
 import { normInto } from '../../math/VecFx';
 import { cosQ, sinQ, wrapTurn } from '../../math/TrigTable';
 import { ANGLE_TURN, FACTION_ENEMY, wrapAngle } from '../../core/EntityStore';
