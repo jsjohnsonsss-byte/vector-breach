@@ -16,6 +16,8 @@ export * from './ai/archetypes/Shard';
 export * from './ai/archetypes/Prism';
 export * from './systems/ProjectileSystem';
 export * from './systems/ParrySystem';
+export * from './systems/OverdriveSystem';
+export * from './systems/RunDirector';
 export * from './systems/DashSystem';
 export * from './systems/CollisionSystem';
 export * from './systems/InputSystem';
