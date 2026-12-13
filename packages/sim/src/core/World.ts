@@ -12,6 +12,9 @@ import { sidesForHp } from '../rules/hpFigures';
 import { addCard, recompute, rollOffers } from '../cards/CardSystem';
 import { advanceSector } from '../systems/RunDirector';
 import { contentRegistry } from '../content/ContentRegistry';
+import { difficultyById, MODE_CAMPAIGN, modeById } from '../modes/ModeTypes';
+import { applyModeStart } from '../modes/ModeDirector';
+import { ObstacleField, generateObstacles } from '../levels/LevelGen';
 
 export const DEFAULT_ARENA_W = 1080;
 export const DEFAULT_ARENA_H = 1920;
@@ -25,6 +28,9 @@ export interface WorldInit {
   runSeed?: number;
   arenaW?: number;
   arenaH?: number;
+  mode?: number;
+  difficulty?: number;
+  startLevel?: number;
 }
 
 export class World {
@@ -32,9 +38,14 @@ export class World {
   readonly commands: CommandBuffer;
   readonly rng: Rng[];
   readonly run: RunState;
+  readonly obstacles = new ObstacleField();
   readonly arenaW: number;
   readonly arenaH: number;
   readonly runSeed: number;
+
+  readonly diffHpQ: number;
+  readonly diffSpeedQ: number;
+  readonly diffRewardQ: number;
 
   tick = 0;
   hash = 0x811c9dc5;
@@ -49,22 +60,32 @@ export class World {
     this.arenaW = init?.arenaW ?? fromInt(DEFAULT_ARENA_W);
     this.arenaH = init?.arenaH ?? fromInt(DEFAULT_ARENA_H);
 
+    const mode = init?.mode ?? MODE_CAMPAIGN;
+    const diff = difficultyById(init?.difficulty ?? 1);
+    this.diffHpQ = diff.hpQ;
+    this.diffSpeedQ = diff.speedQ;
+    this.diffRewardQ = diff.rewardQ;
+
     this.store = new EntityStore();
     this.commands = new CommandBuffer();
     this.run = new RunState(this.store.capacity);
+    this.run.mode = modeById(mode).id;
+    this.run.difficulty = diff.id;
+    this.run.startLevel = Math.max(1, init?.startLevel ?? 1);
 
     const streams = deriveStreams(this.runSeed);
     const rng: Rng[] = [];
     for (let i = 0; i < STREAM_COUNT; i++) rng.push(new Rng(streams[i]));
     this.rng = rng;
 
-    // Первый сектор сразу по числам баланса.
     recompute(this);
     this.run.sectorTicks = contentRegistry.sectorTicks();
     this.run.sectorTargetKills = contentRegistry.baseKills();
 
     this.spawnPlayer();
-    spawnShard(this);
+    applyModeStart(this);
+
+    if (this.run.puzzleDashes === 0) spawnShard(this);
   }
 
   spawnPlayer(): number {
@@ -105,7 +126,6 @@ export class World {
     advanceSector(this);
   }
 
-  /** Реролл: цена берётся из баланса (rerollPrice). */
   rerollOffers(): boolean {
     const d = this.run;
     if (!d.pendingCardPick) return false;
@@ -119,7 +139,6 @@ export class World {
     return true;
   }
 
-  /** Терминал: цена берётся из баланса (terminalPrice). */
   buyTerminal(kind: number): boolean {
     const d = this.run;
     if (!d.pendingTerminal) return false;
@@ -161,6 +180,7 @@ export class World {
     st.clear();
     this.playerIndex = -1;
     this.wallInsetQ = 0;
+    this.obstacles.clear();
 
     const d = this.run;
     d.charges = MAX_CHARGES;
@@ -179,6 +199,11 @@ export class World {
     d.deathTicks = 0;
     d.restartRequested = false;
     d.rewindUsed = false;
+    d.victory = false;
+    d.deathless = true;
+    d.endlessDepth = d.startLevel;
+    d.checkpointSector = 0;
+    d.puzzleDashes = 0;
     d.kills = 0;
     d.score = 0;
     d.spawnCooldownTicks = 0;
@@ -194,6 +219,7 @@ export class World {
     d.arcCount = 0;
     d.sectorIndex = 1;
     d.sectorKills = 0;
+    d.sectorTargetKills = contentRegistry.baseKills();
     d.sectorCleared = false;
     d.sectorClearTicks = 0;
     d.compressing = false;
@@ -226,12 +252,12 @@ export class World {
     recompute(this);
 
     d.sectorTicks = contentRegistry.sectorTicks();
-    d.sectorTargetKills = contentRegistry.baseKills();
 
     this.spawnPlayer();
-    spawnShard(this);
-    void SECTOR_DURATION_TICKS;
-    void SECTOR_BASE_KILLS;
+    applyModeStart(this);
+    generateObstacles(this);
+
+    if (d.puzzleDashes === 0) spawnShard(this);
   }
 
   step(): void {
