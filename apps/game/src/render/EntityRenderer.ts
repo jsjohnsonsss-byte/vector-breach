@@ -44,8 +44,7 @@ const WALL_HOT = { r: 1.0, g: 0.28, b: 0.2 };
 export class EntityRenderer {
   private readonly pts = new Float64Array(16);
   private readonly wall = new Float64Array(8);
-  private readonly line = new Float64Array(4);
-  private readonly cross = new Float64Array(8);
+  private readonly seg = new Float64Array(4);
   private readonly ring = new Float64Array(24);
 
   constructor(private readonly proj: Projection) {}
@@ -81,7 +80,7 @@ export class EntityRenderer {
     const d = world.run;
     const n = st.capacity;
 
-    // Игрок мигает во время неуязвимости: (tick >> 3) % 2.
+    // Игрок мигает во время неуязвимости.
     const blink = d.invulnTicks > 0 && (world.tick >> 3) % 2 === 0;
 
     for (let i = 0; i < n; i++) {
@@ -90,34 +89,25 @@ export class EntityRenderer {
       const kind = st.kind[i];
       const hp = st.hp[i] >> 10;
 
-      let r = 0;
-      let g = 0;
-      let b = 0;
-
       if (kind === KIND_PLAYER) {
         if (blink) continue;
         if (isCriticalForm(hp)) {
-          this.drawCritical(i, st.x[i], st.y[i], fill, glow, core, pulse);
+          this.drawCritical(st.x[i], st.y[i], fill, glow, core, pulse);
           continue;
         }
         if (isLineForm(hp)) {
           this.drawLineForm(i, st, fill, glow, core, pulse);
           continue;
         }
-        const c = COLORS[kind];
-        r = ((c >> 16) & 255) / 255;
-        g = ((c >> 8) & 255) / 255;
-        b = (c & 255) / 255;
-      } else {
-        const c = COLORS[kind];
-        r = ((c >> 16) & 255) / 255;
-        g = ((c >> 8) & 255) / 255;
-        b = (c & 255) / 255;
       }
 
-      const sides =
-        kind === KIND_PLAYER ? sidesForHp(hp) : st.sides[i];
+      const sides = kind === KIND_PLAYER ? sidesForHp(hp) : st.sides[i];
       if (sides < 3 || sides > 8) continue;
+
+      const c = COLORS[kind];
+      const r = ((c >> 16) & 255) / 255;
+      const g = ((c >> 8) & 255) / 255;
+      const b = (c & 255) / 255;
 
       const px = this.proj.toScreenX(st.x[i]);
       const py = this.proj.toScreenY(st.y[i]);
@@ -126,6 +116,7 @@ export class EntityRenderer {
       const rot = (st.angle[i] / ANGLE_TURN) * TAU;
 
       writeRegularPolygon(this.pts, px, py, pr, sides, rot);
+      // Непрозрачная чёрная заливка внутри контура — объекты не сливаются.
       fill.addConvexFan(px, py, this.pts, sides, DARK_R, DARK_G, DARK_B, 1);
 
       const hit = st.flash[i] > 0;
@@ -135,7 +126,7 @@ export class EntityRenderer {
         b: hit ? 1 : b,
         width: Math.max(1.2, pr * 0.075),
         glowWidth: Math.max(6, pr * 0.4),
-        glowAlpha: (hit ? 0.95 : 0.35 + 0.55 * pulse),
+        glowAlpha: hit ? 0.95 : 0.35 + 0.55 * pulse,
         coreAlpha: 0.92,
       });
     }
@@ -157,7 +148,7 @@ export class EntityRenderer {
     const dx = Math.cos(rot) * len;
     const dy = Math.sin(rot) * len;
 
-    const l = this.line;
+    const l = this.seg;
     l[0] = px - dx;
     l[1] = py - dy;
     l[2] = px + dx;
@@ -175,9 +166,8 @@ export class EntityRenderer {
     });
   }
 
-  /** 1 единица здоровья: пульсирующий крест в непрозрачном кольце-изоляторе. */
+  /** 1 единица здоровья: пульсирующий крест в непрозрачном чёрном кольце. */
   private drawCritical(
-    i: number,
     xQ: number,
     yQ: number,
     fill: Batch,
@@ -188,16 +178,16 @@ export class EntityRenderer {
     const px = this.proj.toScreenX(xQ);
     const py = this.proj.toScreenY(yQ);
     const ringR = Math.max(10, this.proj.metersToPx(34));
+    const SIDES = 12;
 
     // Чёрное кольцо-изолятор, чтобы не сливаться с фоном.
     const ring = this.ring;
-    const SIDES = 12;
     for (let k = 0; k < SIDES; k++) {
       const a = (k / SIDES) * TAU;
       ring[k * 2] = px + Math.cos(a) * ringR;
       ring[k * 2 + 1] = py + Math.sin(a) * ringR;
     }
-    fill.addConvexFan(px, py, ring, SIDES, 0.019607, 0.019607, 0.031372, 1);
+    fill.addConvexFan(px, py, ring, SIDES, DARK_R, DARK_G, DARK_B, 1);
 
     strokePolyline(glow, core, ring, SIDES, true, {
       r: 1,
@@ -209,30 +199,26 @@ export class EntityRenderer {
       coreAlpha: 0.95,
     });
 
-    // Крест.
+    // Крест: горизонтальная планка.
     const s = ringR * 0.42;
-    const c = this.cross;
-    c[0] = px - s; c[1] = py;
-    c[2] = px; c[3] = py;
-    c[4] = px; c[5] = py;
-    c[6] = px; c[7] = py - s;
-    c[8] = px;
+    const l = this.seg;
 
-    fillSegment(fill, px - s, py, px + s, py, 5, 0.019607, 0.019607, 0.031372, 1);
-    fillSegment(fill, px, py - s, px, py + s, 5, 0.019607, 0.019607, 0.031372, 1);
-
-    strokePolyline(glow, core, c, 2, false, {
-      r: 1, g: 0.1, b: 0.3, width: 2.6, glowWidth: 12,
+    l[0] = px - s; l[1] = py;
+    l[2] = px + s; l[3] = py;
+    fillSegment(fill, px - s, py, px + s, py, 6, DARK_R, DARK_G, DARK_B, 1);
+    strokePolyline(glow, core, l, 2, false, {
+      r: 1, g: 0.1, b: 0.3,
+      width: 2.6, glowWidth: 12,
       glowAlpha: 0.5 + 0.4 * pulse, coreAlpha: 1,
     });
 
-    const c2 = this.line;
-    c2[0] = px;
-    c2[1] = py - s;
-    c2[2] = px;
-    c2[3] = py + s;
-    strokePolyline(glow, core, c2, 2, false, {
-      r: 1, g: 0.1, b: 0.3, width: 2.6, glowWidth: 12,
+    // Крест: вертикальная планка.
+    l[0] = px; l[1] = py - s;
+    l[2] = px; l[3] = py + s;
+    fillSegment(fill, px, py - s, px, py + s, 6, DARK_R, DARK_G, DARK_B, 1);
+    strokePolyline(glow, core, l, 2, false, {
+      r: 1, g: 0.1, b: 0.3,
+      width: 2.6, glowWidth: 12,
       glowAlpha: 0.5 + 0.4 * pulse, coreAlpha: 1,
     });
   }
