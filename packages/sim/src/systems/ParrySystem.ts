@@ -5,7 +5,11 @@ import {
   FACTION_PLAYER,
   KIND_PROJECTILE,
 } from '../core/EntityStore';
-import { PROJ_PARRY_DAMAGE_Q, PROJ_SPEED_RETURN_Q, spawnProjectile } from './ProjectileSystem';
+import {
+  PROJ_PARRY_DAMAGE_Q,
+  PROJ_SPEED_RETURN_Q,
+  spawnProjectile,
+} from './ProjectileSystem';
 import { OVERDRIVE_PARRY_Q, bumpOverdrive } from './OverdriveSystem';
 import { SYN_CHRONO, hasSynergy } from '../cards/CardSystem';
 import { hurtEnemy, killEnemy } from './DamageSystem';
@@ -31,6 +35,7 @@ export function tryPulse(w: World): boolean {
 
   d.pulseTicks = PULSE_TICKS;
   d.pulseCooldown = PULSE_COOLDOWN_TICKS;
+  d.pulseCount++;
   resolvePulse(w);
   if (d.mods.arcTargets > 0) applyArc(w);
   return true;
@@ -41,6 +46,7 @@ export function forcePulse(w: World): void {
   const d = w.run;
   d.pulseTicks = PULSE_TICKS;
   d.pulseCooldown = PULSE_COOLDOWN_TICKS;
+  d.pulseCount++;
   resolvePulse(w);
   if (d.mods.arcTargets > 0) applyArc(w);
 }
