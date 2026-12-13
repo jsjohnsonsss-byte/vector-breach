@@ -1,3 +1,4 @@
+import { runSelfCheck } from '@vb/sim';
 import { createSurface } from './gl/Context';
 import { Program, SOLID_VS, SOLID_FS } from './gl/Program';
 import { Batch } from './gl/Batch';
@@ -5,6 +6,7 @@ import { strokePolyline } from './render/NeonStroke';
 import { writeRegularPolygon, polygonCapacity } from './render/PolygonFactory';
 import { BackgroundGrid } from './render/BackgroundGrid';
 import { Diagnostics, type DiagnosticsSnapshot } from './debug/Diagnostics';
+import { SimCheckPanel } from './debug/SimCheckPanel';
 import { AndroidBridge } from './platform/AndroidBridge';
 
 function boot(): void {
@@ -29,6 +31,12 @@ function boot(): void {
   const grid = new BackgroundGrid(14);
   const bridge = new AndroidBridge();
   bridge.install();
+
+  const report = runSelfCheck();
+  new SimCheckPanel(host, report);
+  console.info(
+    `[sim] ${report.passed}/${report.total} checks, hash=${report.hash}, ${report.ms.toFixed(1)} ms`,
+  );
 
   const poly = polygonCapacity(5);
   const snap: DiagnosticsSnapshot = {
@@ -61,12 +69,10 @@ function boot(): void {
 
     gl.clear(gl.COLOR_BUFFER_BIT);
 
-    // Слой 1 — фон: дышащая сетка (не более 15% прозрачности)
     bGlow.begin();
     grid.draw(bGlow, w, h, t);
     bGlow.flush('add', w, h);
 
-    // Слой 3 — сущность: пульсирующий пятиугольник, чёрная заливка внутри контура
     const cx = w * 0.5;
     const cy = h * 0.45;
     const pulse = 0.5 + 0.5 * Math.sin(t * 2.4);
