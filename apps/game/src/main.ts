@@ -35,6 +35,8 @@ import { CosmeticsScreen } from './screens/CosmeticsScreen';
 import { ChatScreen } from './screens/ChatScreen';
 import { AccountScreen } from './screens/AccountScreen';
 import { LeaderboardScreen } from './screens/LeaderboardScreen';
+import { ClanScreen } from './screens/ClanScreen';
+import { ClanCreateScreen } from './screens/ClanCreateScreen';
 import { AdminScreen } from './admin/AdminScreen';
 import { AdminAccess } from './admin/AdminAccess';
 import { AdminStore } from './admin/AdminStore';
@@ -50,6 +52,7 @@ import { LocalApi } from './net/LocalApi';
 import { ConfigService } from './net/ConfigService';
 import { AccountService } from './account/AccountService';
 import { LeaderboardService } from './leaderboard/LeaderboardService';
+import { ClanSystem } from './clan/ClanSystem';
 import { ProgressEngine } from './meta/ProgressEngine';
 import { paletteHex } from './meta/cosmetics';
 import { ChatStub } from './chat/ChatStub';
@@ -66,6 +69,8 @@ type ScreenId =
   | 'chat'
   | 'account'
   | 'rating'
+  | 'clan'
+  | 'clanCreate'
   | 'admin';
 
 function boot(): void {
@@ -103,6 +108,7 @@ function boot(): void {
 
   const adminAccess = new AdminAccess(save);
   const adminStore = new AdminStore(save);
+  const clanSystem = new ClanSystem(save);
 
   const api = new LocalApi();
   const account = new AccountService(api, save);
@@ -130,8 +136,6 @@ function boot(): void {
   const contentPanel = new ContentPanel(host);
   const toast = new AchievementToast(host);
 
-  // Ввод идёт через композитный приёмник: команда попадает и в симуляцию,
-  // и в лог реплея. Сама симуляция об этом не знает.
   const quantizer = new InputQuantizer(
     {
       push: (tick: number, kind: number, ax: number, ay: number, id: number): boolean => {
@@ -229,6 +233,7 @@ function boot(): void {
     onTutorial: () => startRun(true),
     onProfile: () => showProfile(),
     onChat: () => showChat(),
+    onClan: () => showClan(),
     onRating: () => showRating(),
     onSettings: () => showSettings(),
     onAdmin: () => showAdmin(),
@@ -278,6 +283,26 @@ function boot(): void {
     () => showHub(),
   );
 
+  const clanScreen = new ClanScreen(
+    host,
+    clanSystem,
+    () => showHub(),
+    () => {
+      showHub();
+    },
+  );
+
+  const clanCreateScreen = new ClanCreateScreen(
+    host,
+    clanSystem,
+    () => showHub(),
+    () => {
+      hideAll();
+      screen = 'clan';
+      clanScreen.setVisible(true);
+    },
+  );
+
   const adminScreen = new AdminScreen(host, adminStore, () => showHub());
 
   function hideAll(): void {
@@ -289,6 +314,8 @@ function boot(): void {
     chatScreen.setVisible(false);
     accountScreen.setVisible(false);
     ratingScreen.setVisible(false);
+    clanScreen.setVisible(false);
+    clanCreateScreen.setVisible(false);
     adminScreen.setVisible(false);
     death.setVisible(false);
     cardPick.hide();
@@ -385,6 +412,18 @@ function boot(): void {
     audio.ui();
   }
 
+  function showClan(): void {
+    hideAll();
+    if (clanSystem.inClan) {
+      screen = 'clan';
+      clanScreen.setVisible(true);
+    } else {
+      screen = 'clanCreate';
+      clanCreateScreen.setVisible(true);
+    }
+    audio.ui();
+  }
+
   function showAdmin(): void {
     if (!adminAccess.unlocked) return;
     hideAll();
@@ -444,6 +483,13 @@ function boot(): void {
             cash: r.cash,
           });
           toast.push(progress.applyRun(world, save));
+
+          clanSystem.onRun({
+            score: r.score,
+            kills: r.kills,
+            parries: r.parryCount,
+            sectors: r.sectorIndex,
+          });
 
           const replay = recorder.finish(world);
           const base = {
