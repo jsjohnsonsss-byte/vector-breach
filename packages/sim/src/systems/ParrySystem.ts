@@ -1,4 +1,4 @@
-import { fromFloat, fromInt, mul } from '../math/Fx';
+import { fromInt, mul } from '../math/Fx';
 import { dot, length, normInto } from '../math/VecFx';
 import {
   FACTION_ENEMY,
