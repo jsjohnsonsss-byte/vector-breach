@@ -17,12 +17,18 @@ import { checkDeterminism } from './debug/DeterminismCheck';
 import { StatsOverlay } from './ui/StatsOverlay';
 import { OverdriveHud } from './ui/OverdriveHud';
 import { DeathOverlay } from './ui/DeathOverlay';
+import { HubScreen } from './screens/HubScreen';
+import { SettingsScreen } from './screens/SettingsScreen';
+import { SaveStore } from './save/SaveStore';
+import { SettingsStore } from './settings/SettingsStore';
 import { AndroidBridge } from './platform/AndroidBridge';
 import { FixedClock } from './game/FixedClock';
 import { InputSampler } from './game/InputSampler';
 import { InputQuantizer } from './game/InputQuantizer';
 
 const RUN_SEED = 20261213;
+
+type ScreenId = 'hub' | 'settings' | 'run';
 
 function boot(): void {
   const canvas = document.getElementById('stage') as HTMLCanvasElement | null;
@@ -47,12 +53,15 @@ function boot(): void {
   const bridge = new AndroidBridge();
   bridge.install();
 
-  const report = runSelfCheck();
-  new SimCheckPanel(host, report);
+  const simReport = runSelfCheck();
+  new SimCheckPanel(host, simReport);
 
   const det = checkDeterminism(RUN_SEED, 10000);
   const world = new World({ runSeed: RUN_SEED });
   const clock = new FixedClock(8);
+
+  const save = new SaveStore();
+  const settings = new SettingsStore(save);
 
   const proj = new Projection();
   const entities = new EntityRenderer(proj);
@@ -64,7 +73,6 @@ function boot(): void {
   const worldPanel = new WorldPanel(host, det);
   const stats = new StatsOverlay(host);
   const overdrive = new OverdriveHud(host);
-  const death = new DeathOverlay(host);
 
   const quantizer = new InputQuantizer(world.commands, (sx, sy, out) => {
     proj.toArenaQ(sx, sy, out);
@@ -72,8 +80,57 @@ function boot(): void {
   new InputSampler(canvas, (kind, sx, sy) => quantizer.on(kind, sx, sy));
 
   console.info(
-    `[sim] selfcheck ${report.passed}/${report.total}, det ${det.ok ? 'OK' : 'FAIL'} ${det.hashA}`,
+    `[sim] selfcheck ${simReport.passed}/${simReport.total}, det ${det.ok ? 'OK' : 'FAIL'} ${det.hashA}`,
   );
+
+  let screen: ScreenId = 'hub';
+  let deathCommitted = false;
+
+  const death = new DeathOverlay(host, {
+    onRestart: () => startRun(),
+    onHub: () => showHub(),
+  });
+
+  const hub = new HubScreen(host, {
+    onPlay: () => startRun(),
+    onSettings: () => showSettings(),
+  });
+
+  const settingsScreen = new SettingsScreen(
+    host,
+    settings,
+    () => showHub(),
+    () => {
+      save.resetProgress();
+    },
+  );
+
+  function startRun(): void {
+    if (world.run.dead) world.restart();
+    settings.applyToWorld(world);
+    clock.reset();
+    deathCommitted = false;
+    screen = 'run';
+    hub.setVisible(false);
+    settingsScreen.setVisible(false);
+    death.setVisible(false);
+  }
+
+  function showHub(): void {
+    screen = 'hub';
+    hub.refresh(save.data);
+    hub.setVisible(true);
+    settingsScreen.setVisible(false);
+    death.setVisible(false);
+  }
+
+  function showSettings(): void {
+    screen = 'settings';
+    hub.setVisible(false);
+    settingsScreen.setVisible(true);
+  }
+
+  showHub();
 
   const snap: DiagnosticsSnapshot = {
     fps: 0, frameMs: 0, drawCalls: 0, vertices: 0, dpr: 1, cssW: 0, cssH: 0,
@@ -92,9 +149,25 @@ function boot(): void {
     t += dt;
 
     const steps = clock.advance(rawMs);
-    quantizer.setTick(world.tick);
-    quantizer.flush();
-    for (let i = 0; i < steps; i++) world.step();
+
+    if (screen === 'run') {
+      quantizer.setTick(world.tick);
+      quantizer.flush();
+      for (let i = 0; i < steps; i++) world.step();
+
+      if (world.run.dead && !deathCommitted) {
+        deathCommitted = true;
+        save.recordRun({
+          score: world.run.score,
+          sector: world.run.sectorIndex,
+          kills: world.run.kills,
+          parries: world.run.parryCount,
+          cash: world.run.cash,
+        });
+      } else if (!world.run.dead) {
+        deathCommitted = false;
+      }
+    }
 
     fpsAccum += rawMs;
     fpsFrames++;
@@ -149,7 +222,6 @@ function boot(): void {
     draws += bFill.drawCalls + bGlow.drawCalls + bCore.drawCalls;
     verts += bFill.vertexCount + bGlow.vertexCount + bCore.vertexCount;
 
-    // Кольцо импульса и перезарядка.
     bGlow.begin();
     bCore.begin();
     pulses.draw(world, bGlow, bCore);
@@ -158,7 +230,6 @@ function boot(): void {
     draws += bGlow.drawCalls + bCore.drawCalls;
     verts += bGlow.vertexCount + bCore.vertexCount;
 
-    // Шкала секторов.
     bGlow.begin();
     bCore.begin();
     sectorTrack.draw(world, bGlow, bCore, w, pulse);
@@ -167,7 +238,6 @@ function boot(): void {
     draws += bGlow.drawCalls + bCore.drawCalls;
     verts += bGlow.vertexCount + bCore.vertexCount;
 
-    // Слой угроз — всегда поверх остального.
     bGlow.begin();
     bCore.begin();
     threats.draw(world, bGlow, bCore, pulse);
@@ -186,14 +256,21 @@ function boot(): void {
 
     diag.update(snap, rawMs);
     worldPanel.update(world, clock, rawMs);
-    stats.update(world, rawMs);
-    overdrive.update(world, rawMs);
-    death.update(world);
+
+    if (screen === 'run') {
+      stats.update(world, rawMs);
+      overdrive.update(world, rawMs);
+      death.update(world);
+    }
 
     requestAnimationFrame(frame);
   };
 
-  window.addEventListener('vb:back', () => diag.toggle());
+  window.addEventListener('vb:back', () => {
+    if (screen === 'run') showHub();
+    else if (screen === 'settings') showHub();
+    else diag.toggle();
+  });
   window.addEventListener('vb:gl-lost', () => console.error('WebGL контекст потерян'));
 
   requestAnimationFrame(frame);
