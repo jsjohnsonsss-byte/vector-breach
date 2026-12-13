@@ -27,8 +27,9 @@ const candidate = new Float64Array(2);
 const best = new Float64Array(2);
 
 /**
- * Тап: выпускает кольцо-импульс. Если в радиусе (или в радиусе за
- * последние 6 тиков пути) есть вражеский сгусток — он парируется.
+ * Тап: выпускает кольцо-импульс. Окно парирования действительно открыто
+ * весь срок жизни кольца: проверка повторяется каждый подшаг физики
+ * функцией updatePulse, а не только в момент нажатия.
  */
 export function tryPulse(w: World): boolean {
   const d = w.run;
@@ -38,6 +39,12 @@ export function tryPulse(w: World): boolean {
   d.pulseCooldown = PULSE_COOLDOWN_TICKS;
   resolvePulse(w);
   return true;
+}
+
+/** Непрерывная проверка: снаряд, влетевший в кольцо позже нажатия, ловится. */
+export function updatePulse(w: World): void {
+  if (w.run.pulseTicks <= 0) return;
+  resolvePulse(w);
 }
 
 function resolvePulse(w: World): void {
