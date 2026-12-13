@@ -7,6 +7,7 @@ import { EntityRenderer } from './render/EntityRenderer';
 import { TrajectoryRenderer } from './render/TrajectoryRenderer';
 import { ThreatLayer } from './render/ThreatLayer';
 import { PulseRenderer } from './render/PulseRenderer';
+import { FieldRenderer } from './render/FieldRenderer';
 import { SectorTrackRenderer } from './render/SectorTrackRenderer';
 import { HudRenderer } from './render/HudRenderer';
 import { Projection } from './render/Projection';
@@ -20,6 +21,8 @@ import { DeathOverlay } from './ui/DeathOverlay';
 import { RunMenuButton } from './ui/RunMenuButton';
 import { HubScreen } from './screens/HubScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
+import { CardPickScreen } from './screens/CardPickScreen';
+import { TerminalScreen } from './screens/TerminalScreen';
 import { TutorialDirector } from './tutorial/TutorialDirector';
 import { SaveStore } from './save/SaveStore';
 import { SettingsStore } from './settings/SettingsStore';
@@ -42,10 +45,9 @@ function boot(): void {
   const prog = new Program(surf.gl, SOLID_VS, SOLID_FS);
 
   const dbgInfo = surf.gl.getExtension('WEBGL_debug_renderer_info');
-  const rendererName = dbgInfo
-    ? String(surf.gl.getParameter(dbgInfo.UNMASKED_RENDERER_WEBGL))
-    : 'renderer скрыт';
-  diag.setRenderer(rendererName);
+  diag.setRenderer(
+    dbgInfo ? String(surf.gl.getParameter(dbgInfo.UNMASKED_RENDERER_WEBGL)) : 'renderer скрыт',
+  );
 
   const bFill = new Batch(surf.gl, prog, 16384);
   const bGlow = new Batch(surf.gl, prog, 32768);
@@ -70,6 +72,7 @@ function boot(): void {
   const trajectory = new TrajectoryRenderer(proj);
   const threats = new ThreatLayer(proj);
   const pulses = new PulseRenderer(proj);
+  const fields = new FieldRenderer(proj);
   const sectorTrack = new SectorTrackRenderer();
   const hud = new HudRenderer(proj);
   const worldPanel = new WorldPanel(host, det);
@@ -83,6 +86,7 @@ function boot(): void {
 
   let screen: ScreenId = 'hub';
   let deathCommitted = false;
+  let overlayShown = false;
 
   const menuButton = new RunMenuButton(host, () => showHub());
 
@@ -90,6 +94,32 @@ function boot(): void {
     onRestart: () => startRun(false),
     onHub: () => showHub(),
   });
+
+  const cardPick = new CardPickScreen(
+    host,
+    (slot) => {
+      world.chooseCard(slot);
+      cardPick.hide();
+      overlayShown = false;
+    },
+    () => {
+      world.rerollOffers();
+      cardPick.show(world);
+    },
+  );
+
+  const terminal = new TerminalScreen(
+    host,
+    (kind) => {
+      world.buyTerminal(kind);
+      terminal.show(world);
+    },
+    () => {
+      world.closeTerminal();
+      terminal.hide();
+      overlayShown = false;
+    },
+  );
 
   const tutorial = new TutorialDirector(host, () => {
     save.data.flags.tutorialSeen = true;
@@ -115,10 +145,13 @@ function boot(): void {
     settings.applyToWorld(world);
     clock.reset();
     deathCommitted = false;
+    overlayShown = false;
     screen = 'run';
     hub.setVisible(false);
     settingsScreen.setVisible(false);
     death.setVisible(false);
+    cardPick.hide();
+    terminal.hide();
     menuButton.setVisible(true);
 
     if (forceTutorial || !save.data.flags.tutorialSeen) tutorial.begin(world);
@@ -128,6 +161,9 @@ function boot(): void {
   function showHub(): void {
     screen = 'hub';
     tutorial.stop();
+    overlayShown = false;
+    cardPick.hide();
+    terminal.hide();
     menuButton.setVisible(false);
     hub.refresh(save.data);
     hub.setVisible(true);
@@ -138,6 +174,8 @@ function boot(): void {
   function showSettings(): void {
     screen = 'settings';
     tutorial.stop();
+    cardPick.hide();
+    terminal.hide();
     menuButton.setVisible(false);
     hub.setVisible(false);
     settingsScreen.setVisible(true);
@@ -171,18 +209,27 @@ function boot(): void {
       for (let i = 0; i < steps; i++) world.step();
       if (tutorial.active) tutorial.tick(world);
 
-      if (world.run.dead && !deathCommitted) {
+      const r = world.run;
+      if (r.pendingCardPick && !overlayShown) {
+        overlayShown = true;
+        cardPick.show(world);
+      } else if (r.pendingTerminal && !overlayShown) {
+        overlayShown = true;
+        terminal.show(world);
+      }
+
+      if (r.dead && !deathCommitted) {
         deathCommitted = true;
         if (!tutorial.active) {
           save.recordRun({
-            score: world.run.score,
-            sector: world.run.sectorIndex,
-            kills: world.run.kills,
-            parries: world.run.parryCount,
-            cash: world.run.cash,
+            score: r.score,
+            sector: r.sectorIndex,
+            kills: r.kills,
+            parries: r.parryCount,
+            cash: r.cash,
           });
         }
-      } else if (!world.run.dead) {
+      } else if (!r.dead) {
         deathCommitted = false;
       }
     }
@@ -216,6 +263,14 @@ function boot(): void {
     bGlow.begin();
     bCore.begin();
     entities.drawArena(bGlow, bCore, world.run.overheatTicks, world.wallInsetQ);
+    bGlow.flush('add', w, h);
+    bCore.flush('add', w, h);
+    draws += bGlow.drawCalls + bCore.drawCalls;
+    verts += bGlow.vertexCount + bCore.vertexCount;
+
+    bGlow.begin();
+    bCore.begin();
+    fields.draw(world, bGlow, bCore, pulse);
     bGlow.flush('add', w, h);
     bCore.flush('add', w, h);
     draws += bGlow.drawCalls + bCore.drawCalls;
