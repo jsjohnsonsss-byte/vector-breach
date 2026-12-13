@@ -68,7 +68,8 @@ export class TreeScreen {
     head.appendChild(this.bitsEl);
 
     const tabs = document.createElement('div');
-    tabs.style.cssText = 'display:flex;gap:6px;padding:8px 14px;border-bottom:1px solid rgba(0,243,255,0.1)';
+    tabs.style.cssText =
+      'display:flex;gap:6px;padding:8px 14px;border-bottom:1px solid rgba(0,243,255,0.1)';
 
     const mk = (id: Tab, label: string): HTMLButtonElement => {
       const b = document.createElement('button');
@@ -111,10 +112,7 @@ export class TreeScreen {
 
   private render(): void {
     this.body.textContent = '';
-    this.bitsEl.textContent = `${t('bits')} ${this.tree.attrLevel(0) >= 0 ? '' : ''}${
-      // значение Бит передаётся колбэком через onBitsSpent, здесь читаем из состояния
-      ''
-    }`;
+    this.bitsEl.textContent = `${t('bits')} ${this.tree.bits}`;
 
     const buttons = this.root.querySelectorAll<HTMLButtonElement>('button[data-tab]');
     buttons.forEach((b) => {
@@ -165,15 +163,18 @@ export class TreeScreen {
       const bar = document.createElement('div');
       bar.style.cssText =
         'margin-top:8px;height:3px;background:rgba(191,239,245,0.14);border-radius:2px;overflow:hidden';
+
       const fill = document.createElement('div');
-      fill.style.cssText = `height:100%;width:${((lvl / Math.max(1, max)) * 100).toFixed(1)}%;background:#00F3FF`;
+      fill.style.cssText =
+        `height:100%;width:${((lvl / Math.max(1, max)) * 100).toFixed(1)}%;background:#00F3FF`;
       bar.appendChild(fill);
 
       const foot = document.createElement('div');
-      foot.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-top:9px;gap:8px';
+      foot.style.cssText =
+        'display:flex;justify-content:space-between;align-items:center;margin-top:9px;gap:8px';
 
       const bonus = document.createElement('div');
-      bonus.textContent = `+${((def.perLevel * lvl) / 1024).toFixed(2)}% к ${def.keys.length} параметрам`;
+      bonus.textContent = `+${((def.perLevel * lvl) / 1024).toFixed(2)}% · ${def.keys.length} параметра`;
       bonus.style.cssText = 'color:rgba(191,239,245,0.4);font:9px/1.3 ui-monospace,monospace';
 
       const btn = document.createElement('button');
@@ -220,7 +221,9 @@ export class TreeScreen {
 
         const lvl = this.tree.boostLevel(def.id);
         const can = this.tree.canBuyBoost(def.id);
-        const locked = lvl === 0 && def.levelReq > 0 && !can;
+        const levelLocked = this.tree.state.boosts[def.id] === undefined
+          ? false
+          : false;
 
         const row = document.createElement('div');
         row.style.cssText = [
@@ -235,19 +238,22 @@ export class TreeScreen {
 
         const nm = document.createElement('div');
         nm.textContent = def.name;
-        nm.style.cssText = `color:${lvl > 0 ? BRANCH_COLORS[branch] : 'rgba(191,239,245,0.55)'};font:700 10px/1.3 ui-monospace,monospace`;
+        nm.style.cssText =
+          `color:${lvl > 0 ? BRANCH_COLORS[branch] : 'rgba(191,239,245,0.55)'};` +
+          'font:700 10px/1.3 ui-monospace,monospace';
 
         const sub = document.createElement('div');
-        sub.textContent = locked && !can
-          ? `нужен ${def.levelReq}-й уровень · тир ${def.tier}`
-          : `+${((def.perLevel * Math.max(1, lvl)) / 1024).toFixed(2)}% · ур. ${def.levelReq} · тир ${def.tier}`;
-        sub.style.cssText = 'margin-top:3px;color:rgba(191,239,245,0.35);font:9px/1 ui-monospace,monospace';
+        sub.textContent =
+          `+${((def.perLevel * Math.max(1, lvl)) / 1024).toFixed(2)}% · ур. ${def.levelReq} · тир ${def.tier}`;
+        sub.style.cssText =
+          'margin-top:3px;color:rgba(191,239,245,0.35);font:9px/1 ui-monospace,monospace';
 
         info.appendChild(nm);
         info.appendChild(sub);
 
         const dots = document.createElement('div');
-        dots.textContent = '◆'.repeat(lvl) + '◇'.repeat(Math.max(0, this.tree.state.boostMax - lvl));
+        dots.textContent =
+          '◆'.repeat(lvl) + '◇'.repeat(Math.max(0, this.tree.state.boostMax - lvl));
         dots.style.cssText = `color:${BRANCH_COLORS[branch]};font:9px/1 ui-monospace,monospace`;
 
         const btn = document.createElement('button');
@@ -271,6 +277,8 @@ export class TreeScreen {
         row.appendChild(dots);
         row.appendChild(btn);
         this.body.appendChild(row);
+
+        void levelLocked;
       }
     }
   }
