@@ -11,11 +11,11 @@ export const KIND_SINGULARITY = 5;
 export const KIND_WEAVER = 6;
 export const KIND_BOSS = 7;
 export const KIND_PROJECTILE = 8;
+export const KIND_NPC = 9;
 
 export const FACTION_PLAYER = 1;
 export const FACTION_ENEMY = 2;
 
-/** Полный оборот в Q10-градусах: 360 * 1024. */
 export const ANGLE_TURN = 368640;
 
 export function wrapAngle(a: number): number {
@@ -25,9 +25,9 @@ export function wrapAngle(a: number): number {
 }
 
 /**
- * Хранилище сущностей Struct-of-Arrays. Все поля — типизированные массивы
- * фиксированной длины: во время боя память не выделяется вообще.
- * Координаты, радиусы и HP хранятся в Q10 (1.0 = 1024).
+ * SoA-хранилище сущностей. Новые поля для НПС: defIndex (ссылка на
+ * описание в реестре контента), cashValue (награда), blockIdx/blockTimer
+ * (состояние блочного ИИ).
  */
 export class EntityStore {
   readonly capacity: number;
@@ -49,16 +49,20 @@ export class EntityStore {
   readonly spin: Int32Array;
   readonly lifeTicks: Int32Array;
 
-  /** Состояние ИИ и таймер состояния (в тиках). */
   readonly aiState: Uint8Array;
   readonly aiTimer: Int32Array;
-  /** Зафиксированное направление атаки (Q10, нормализованное). */
   readonly aimDX: Int32Array;
   readonly aimDY: Int32Array;
-  /** Вспышка попадания: >0 — сущность подсвечена белым. */
   readonly flash: Uint8Array;
-  /** Урон, который нанесёт снаряд при попадании (Q10). */
   readonly dmg: Int32Array;
+
+  /** Индекс описания НПС в реестре. -1 — не НПС. */
+  readonly defIndex: Int32Array;
+  /** Награда Кэшем за уничтожение. */
+  readonly cashValue: Int32Array;
+  /** Текущий блок поведения и его таймер. */
+  readonly blockIdx: Uint8Array;
+  readonly blockTimer: Int32Array;
 
   aliveCount = 0;
 
@@ -88,6 +92,11 @@ export class EntityStore {
     this.aimDY = new Int32Array(capacity);
     this.flash = new Uint8Array(capacity);
     this.dmg = new Int32Array(capacity);
+
+    this.defIndex = new Int32Array(capacity);
+    this.cashValue = new Int32Array(capacity);
+    this.blockIdx = new Uint8Array(capacity);
+    this.blockTimer = new Int32Array(capacity);
   }
 
   clear(): void {
@@ -95,6 +104,10 @@ export class EntityStore {
     this.kind.fill(KIND_NONE);
     this.flash.fill(0);
     this.dmg.fill(0);
+    this.defIndex.fill(-1);
+    this.cashValue.fill(0);
+    this.blockIdx.fill(0);
+    this.blockTimer.fill(0);
     this.pool.reset();
     this.aliveCount = 0;
   }
@@ -110,6 +123,8 @@ export class EntityStore {
     y: number,
     radius: number,
     hp: number,
+    defIndex = -1,
+    cash = 0,
   ): number {
     const i = this.pool.allocate();
     if (i < 0) return -1;
@@ -137,6 +152,11 @@ export class EntityStore {
     this.flash[i] = 0;
     this.dmg[i] = 0;
 
+    this.defIndex[i] = defIndex;
+    this.cashValue[i] = cash;
+    this.blockIdx[i] = 0;
+    this.blockTimer[i] = 0;
+
     this.aliveCount++;
     return i;
   }
@@ -152,6 +172,10 @@ export class EntityStore {
     this.aiTimer[index] = 0;
     this.flash[index] = 0;
     this.dmg[index] = 0;
+    this.defIndex[index] = -1;
+    this.cashValue[index] = 0;
+    this.blockIdx[index] = 0;
+    this.blockTimer[index] = 0;
     this.aliveCount--;
     this.pool.release(index);
   }
