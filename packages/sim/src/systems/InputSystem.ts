@@ -11,6 +11,7 @@ import { PATH_CAP } from '../core/RunState';
 import type { World } from '../core/World';
 import { clampAnchor } from '../input/AnchorPolicy';
 import { tracePath } from '../input/Trajectory';
+import { bendAimInto } from './GravitySystem';
 import {
   DASH_DIST_FACTOR,
   DASH_MAX_DIST_Q,
@@ -28,12 +29,15 @@ export const SLOW_SCALE_Q = fromFloat(0.15);
 const aimDir = new Float64Array(2);
 const anchor = new Float64Array(2);
 
+/** Направление прицела с учётом искривления полем Сингулярности. */
 function computeAim(w: World): number {
   const d = w.run;
   const dx = d.mode === 0 ? d.anchorX - d.pointerX : d.pointerX - d.anchorX;
   const dy = d.mode === 0 ? d.anchorY - d.pointerY : d.pointerY - d.anchorY;
   const len = length(dx, dy);
+
   normInto(aimDir, 0, dx, dy);
+  bendAimInto(w, aimDir[0], aimDir[1], aimDir);
   return len;
 }
 
@@ -63,8 +67,6 @@ export function updateInput(w: World): void {
     const ax = cmds.axOf(i);
     const ay = cmds.ayOf(i);
 
-    // После смерти рестарт принимает любое отпускание пальца,
-    // а не только короткий тап: тап зарезервирован под боевой импульс.
     if (d.dead) {
       if (kind === CMD_DRAG_END || kind === CMD_TAP) {
         if (canRestart(w)) d.restartRequested = true;
@@ -73,7 +75,6 @@ export function updateInput(w: World): void {
     }
 
     if (kind === CMD_TAP) {
-      // Короткое касание — кольцо-импульс и парирование.
       tryPulse(w);
       continue;
     }
