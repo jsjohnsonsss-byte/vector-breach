@@ -1,13 +1,16 @@
 import { fromInt } from '../math/Fx';
 import {
   FACTION_ENEMY,
+  KIND_PRISM,
   KIND_SHARD,
 } from '../core/EntityStore';
 import type { World } from '../core/World';
+import { SHARD_HP, SHARD_RADIUS } from '../ai/archetypes/Shard';
 import {
-  SHARD_HP,
-  SHARD_RADIUS,
-} from '../ai/archetypes/Shard';
+  PRISM_HP,
+  PRISM_RADIUS,
+  PRISM_SHOT_INTERVAL_TICKS,
+} from '../ai/archetypes/Prism';
 
 /** Не ближе 300 единиц от игрока (правило честного спавна). */
 const MIN_DIST_FROM_PLAYER_Q = fromInt(300);
@@ -15,16 +18,10 @@ const MIN_DIST_FROM_PLAYER_Q = fromInt(300);
 const WALL_MARGIN_Q = fromInt(70);
 /** Пауза между волнами, когда арена пуста. */
 export const RESPAWN_TICKS = 90;
+/** Каждая третья волна — со Снайпером-Призмой. */
+const PRISM_EVERY = 3;
 
-const SCRATCH = new Float64Array(2);
-
-/**
- * Спавн по методу Пуассоновского диска: точка выбирается отбраковкой,
- * поэтому враг никогда не появляется вплотную к игроку. Использует
- * отдельный поток ГПСЧ (индекс 2), чтобы добавление карт не сдвигало
- * последовательность точек появления.
- */
-export function spawnShard(w: World): number {
+function pickSpawnPoint(w: World, out: Float64Array): void {
   const st = w.store;
   const player = w.playerIndex;
   const rng = w.rng[2];
@@ -34,33 +31,40 @@ export function spawnShard(w: World): number {
   const minY = WALL_MARGIN_Q;
   const maxY = w.arenaH - WALL_MARGIN_Q;
 
-  let x = (minX + maxX) >> 1;
-  let y = (minY + maxY) >> 1;
+  out[0] = (minX + maxX) >> 1;
+  out[1] = (minY + maxY) >> 1;
 
   for (let attempt = 0; attempt < 32; attempt++) {
     const cx = rng.rangeQ(minX, maxX);
     const cy = rng.rangeQ(minY, maxY);
 
     if (player < 0 || !st.isAlive(player)) {
-      x = cx;
-      y = cy;
-      break;
+      out[0] = cx;
+      out[1] = cy;
+      return;
     }
 
     const dx = cx - st.x[player];
     const dy = cy - st.y[player];
     if (dx * dx + dy * dy >= MIN_DIST_FROM_PLAYER_Q * MIN_DIST_FROM_PLAYER_Q) {
-      x = cx;
-      y = cy;
-      break;
+      out[0] = cx;
+      out[1] = cy;
+      return;
     }
   }
+}
+
+const point = new Float64Array(2);
+
+export function spawnShard(w: World): number {
+  const st = w.store;
+  pickSpawnPoint(w, point);
 
   const idx = st.spawn(
     KIND_SHARD,
     FACTION_ENEMY,
-    x,
-    y,
+    point[0],
+    point[1],
     fromInt(SHARD_RADIUS),
     fromInt(SHARD_HP),
   );
@@ -68,14 +72,35 @@ export function spawnShard(w: World): number {
 
   st.sides[idx] = 3;
   st.spin[idx] = 420;
-  SCRATCH[0] = 0;
-  SCRATCH[1] = 0;
   return idx;
 }
 
-/** Держит на арене одну волну: пусто → пауза → новый Осколок. */
+export function spawnPrism(w: World): number {
+  const st = w.store;
+  pickSpawnPoint(w, point);
+
+  const idx = st.spawn(
+    KIND_PRISM,
+    FACTION_ENEMY,
+    point[0],
+    point[1],
+    fromInt(PRISM_RADIUS),
+    fromInt(PRISM_HP),
+  );
+  if (idx < 0) return -1;
+
+  st.sides[idx] = 4;
+  st.spin[idx] = 0;
+  st.aiState[idx] = 0;
+  st.aiTimer[idx] = PRISM_SHOT_INTERVAL_TICKS;
+  return idx;
+}
+
+/** Держит на арене одну волну: пусто → пауза → следующий противник. */
 export function updateSpawns(w: World): void {
   const st = w.store;
+  const d = w.run;
+
   let enemies = 0;
   for (let i = 0; i < st.capacity; i++) {
     if (st.alive[i] === 1 && st.faction[i] === FACTION_ENEMY) enemies++;
@@ -83,11 +108,14 @@ export function updateSpawns(w: World): void {
 
   if (enemies > 0) return;
 
-  if (w.run.spawnCooldownTicks > 0) {
-    w.run.spawnCooldownTicks--;
+  if (d.spawnCooldownTicks > 0) {
+    d.spawnCooldownTicks--;
     return;
   }
 
-  spawnShard(w);
-  w.run.spawnCooldownTicks = RESPAWN_TICKS;
+  d.waveIndex++;
+  if (d.waveIndex % PRISM_EVERY === 0) spawnPrism(w);
+  else spawnShard(w);
+
+  d.spawnCooldownTicks = RESPAWN_TICKS;
 }
