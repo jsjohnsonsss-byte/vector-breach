@@ -1,9 +1,6 @@
-import { fromInt, mul } from '../math/Fx';
+import { fromInt } from '../math/Fx';
 import { length } from '../math/VecFx';
-import {
-  FACTION_ENEMY,
-  KIND_PLAYER,
-} from '../core/EntityStore';
+import { FACTION_ENEMY } from '../core/EntityStore';
 import { sidesForHp } from '../rules/hpFigures';
 import type { World } from '../core/World';
 
