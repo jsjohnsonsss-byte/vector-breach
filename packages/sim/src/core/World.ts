@@ -20,7 +20,6 @@ export const PLAYER_RADIUS = 24;
 export const PLAYER_VISUAL_RADIUS = 28;
 export const PLAYER_MAX_HP = 5;
 
-/** Цена услуг Векторного Терминала. */
 export const TERMINAL_PRICE = 250;
 
 export interface WorldInit {
@@ -85,7 +84,6 @@ export class World {
     return idx;
   }
 
-  /** Выбор карты из предложенной тройки. */
   chooseCard(slot: number): void {
     const d = this.run;
     if (!d.pendingCardPick) return;
@@ -103,7 +101,6 @@ export class World {
     advanceSector(this);
   }
 
-  /** Реролл карт за 50 Кэша, два раза за забег. */
   rerollOffers(): boolean {
     const d = this.run;
     if (!d.pendingCardPick) return false;
@@ -115,7 +112,6 @@ export class World {
     return true;
   }
 
-  /** Покупка в Векторном Терминале: 0 — лечение, 1 — апгрейд модуля. */
   buyTerminal(kind: number): boolean {
     const d = this.run;
     if (!d.pendingTerminal) return false;
@@ -143,7 +139,6 @@ export class World {
     return true;
   }
 
-  /** Закрыть терминал и пойти дальше. */
   closeTerminal(): void {
     const d = this.run;
     if (!d.pendingTerminal) return;
@@ -185,6 +180,8 @@ export class World {
     d.hitStopTicks = 0;
     d.parryCount = 0;
     d.parryFlashTicks = 0;
+    d.arcTicks = 0;
+    d.arcCount = 0;
     d.sectorIndex = 1;
     d.sectorTicks = SECTOR_DURATION_TICKS;
     d.sectorKills = 0;
@@ -209,6 +206,8 @@ export class World {
     d.afterPickTerminal = false;
     d.gravTicks = 0;
     d.holeTicks = 0;
+    d.holeCooldown = 0;
+    d.holeRadiusQ = 0;
     d.freezeTicks = 0;
     d.trail.clear();
     d.dragActive = false;
