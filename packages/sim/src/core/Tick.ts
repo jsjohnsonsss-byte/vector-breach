@@ -6,6 +6,12 @@ import { dashStep, freeStep, moveEntity } from '../systems/CollisionSystem';
 import { updateInput } from '../systems/InputSystem';
 import { updateAi } from '../systems/AiSystem';
 import { updateSpawns } from '../systems/SpawnSystem';
+import { decayOverdrive } from '../systems/OverdriveSystem';
+import {
+  checkCrush,
+  updateCompression,
+  updateSectorTimer,
+} from '../systems/RunDirector';
 import type { World } from './World';
 
 export const TICKS_PER_SECOND = 120;
@@ -19,12 +25,13 @@ function mix32(h: number, v: number): number {
 /**
  * Один тик. Порядок систем неизменен — иначе разъедется детерминизм.
  *   1. аварийные таймеры жизни и затухание вспышек;
- *   2. таймеры импульса и перезарядки;
+ *   2. таймеры импульса;
  *   3. разбор команд ввода и расчёт замедления;
- *   4. подшаги физики (замедление и hit-stop действуют только здесь):
- *      кулдауны → ИИ → движение (+запись истории снарядов) → урон;
- *   5. спавн, если арена пуста;
- *   6. хеш состояния; 7. tick++.
+ *   4. таймер сектора и распад Перегрева (в реальном времени);
+ *   5. подшаги физики: кулдауны → ИИ → движение → история снарядов →
+ *      сжатие стен → раздавливание → урон;
+ *   6. спавн, если арена пуста;
+ *   7. хеш состояния; 8. tick++.
  */
 export function stepWorld(w: World): void {
   const st = w.store;
@@ -49,7 +56,11 @@ export function stepWorld(w: World): void {
   // 3. Ввод.
   updateInput(w);
 
-  // 4. Физика. Hit-stop замораживает мир на несколько тиков.
+  // 4. Сектор и Перегрев.
+  updateSectorTimer(w);
+  decayOverdrive(w);
+
+  // 5. Физика. Hit-stop замораживает мир на несколько тиков.
   if (d.hitStopTicks > 0) {
     d.hitStopTicks--;
   } else {
@@ -81,15 +92,18 @@ export function stepWorld(w: World): void {
         d.trail.push(i, st.x[i], st.y[i]);
       }
 
+      updateCompression(w);
+      checkCrush(w);
+
       if (d.dashTicks > 0) tickDash(w);
       resolveDamage(w);
     }
   }
 
-  // 5. Спавн.
+  // 6. Спавн.
   if (!d.dead) updateSpawns(w);
 
-  // 6. Хеш состояния.
+  // 7. Хеш состояния.
   let h = w.hash;
   h = mix32(h, w.tick);
   h = mix32(h, st.aliveCount);
@@ -103,6 +117,12 @@ export function stepWorld(w: World): void {
   h = mix32(h, d.pulseCooldown);
   h = mix32(h, d.hitStopTicks);
   h = mix32(h, d.waveIndex);
+  h = mix32(h, d.sectorIndex);
+  h = mix32(h, d.sectorTicks);
+  h = mix32(h, d.sectorKills);
+  h = mix32(h, d.overdriveQ);
+  h = mix32(h, d.cash);
+  h = mix32(h, w.wallInsetQ);
   h = mix32(h, d.pointerX);
   h = mix32(h, d.pointerY);
   h = mix32(h, w.accQ);
@@ -116,6 +136,6 @@ export function stepWorld(w: World): void {
   }
   w.hash = h;
 
-  // 7. Время вперёд.
+  // 8. Время вперёд.
   w.tick++;
 }
