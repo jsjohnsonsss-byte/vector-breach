@@ -1,4 +1,4 @@
-import { ATTRIBUTES, BOOSTS, COMBAT, recomputeBonuses, type Weaponless } from '@vb/sim';
+import { ATTRIBUTES, BOOSTS, COMBAT, recomputeBonuses } from '@vb/sim';
 import type { World } from '@vb/sim';
 import type { SaveStore } from '../save/SaveStore';
 
@@ -12,7 +12,12 @@ export interface TreeState {
 }
 
 function fresh(): TreeState {
-  return { attrs: [0, 0, 0], boosts: {}, attrMax: COMBAT.attrMaxLevel, boostMax: COMBAT.boostMaxLevel };
+  return {
+    attrs: [0, 0, 0],
+    boosts: {},
+    attrMax: COMBAT.attrMaxLevel,
+    boostMax: COMBAT.boostMaxLevel,
+  };
 }
 
 /** Дерево развития: характеристики ЯДРА и узлы КОНТУРА. */
@@ -23,6 +28,10 @@ export class TreeStore {
     this.state = this.load();
   }
 
+  get bits(): number {
+    return this.save.data.totals.bits;
+  }
+
   private load(): TreeState {
     try {
       const raw = localStorage.getItem(KEY);
@@ -30,10 +39,14 @@ export class TreeStore {
 
       const p = JSON.parse(raw) as Partial<TreeState>;
       const base = fresh();
-      const attrs = Array.isArray(p.attrs) ? p.attrs.map((v) => (typeof v === 'number' ? v : 0)) : base.attrs;
+      const rawAttrs = Array.isArray(p.attrs) ? p.attrs : base.attrs;
 
       return {
-        attrs: [attrs[0] ?? 0, attrs[1] ?? 0, attrs[2] ?? 0],
+        attrs: [
+          typeof rawAttrs[0] === 'number' ? rawAttrs[0] : 0,
+          typeof rawAttrs[1] === 'number' ? rawAttrs[1] : 0,
+          typeof rawAttrs[2] === 'number' ? rawAttrs[2] : 0,
+        ],
         boosts: typeof p.boosts === 'object' && p.boosts !== null ? p.boosts : {},
         attrMax: typeof p.attrMax === 'number' ? p.attrMax : base.attrMax,
         boostMax: typeof p.boostMax === 'number' ? p.boostMax : base.boostMax,
@@ -51,28 +64,33 @@ export class TreeStore {
     }
   }
 
+  attrLevel(index: number): number {
+    return this.state.attrs[index] ?? 0;
+  }
+
+  boostLevel(id: string): number {
+    return this.state.boosts[id] ?? 0;
+  }
+
   attrCost(index: number): number {
-    const lvl = this.state.attrs[index] ?? 0;
-    return COMBAT.attrBaseCost + lvl * COMBAT.attrCostStep;
+    return COMBAT.attrBaseCost + this.attrLevel(index) * COMBAT.attrCostStep;
   }
 
   boostCost(boostId: string): number {
     const def = BOOSTS.find((b) => b.id === boostId);
     if (def === undefined) return 0;
-    const lvl = this.state.boosts[boostId] ?? 0;
-    return def.cost * (1 + lvl);
+    return def.cost * (1 + this.boostLevel(boostId));
   }
 
   canBuyAttr(index: number): boolean {
-    const lvl = this.state.attrs[index] ?? 0;
-    if (lvl >= this.state.attrMax) return false;
-    return this.save.data.totals.bits >= this.attrCost(index);
+    if (this.attrLevel(index) >= this.state.attrMax) return false;
+    return this.bits >= this.attrCost(index);
   }
 
   buyAttr(index: number): boolean {
     if (!this.canBuyAttr(index)) return false;
     this.save.data.totals.bits -= this.attrCost(index);
-    this.state.attrs[index] = (this.state.attrs[index] ?? 0) + 1;
+    this.state.attrs[index] = this.attrLevel(index) + 1;
     this.save.commit();
     this.persist();
     return true;
@@ -81,23 +99,21 @@ export class TreeStore {
   canBuyBoost(boostId: string): boolean {
     const def = BOOSTS.find((b) => b.id === boostId);
     if (def === undefined) return false;
-
-    const lvl = this.state.boosts[boostId] ?? 0;
-    if (lvl >= this.state.boostMax) return false;
+    if (this.boostLevel(boostId) >= this.state.boostMax) return false;
     if (this.save.data.progress.level < def.levelReq) return false;
-    return this.save.data.totals.bits >= this.boostCost(boostId);
+    return this.bits >= this.boostCost(boostId);
   }
 
   buyBoost(boostId: string): boolean {
     if (!this.canBuyBoost(boostId)) return false;
     this.save.data.totals.bits -= this.boostCost(boostId);
-    this.state.boosts[boostId] = (this.state.boosts[boostId] ?? 0) + 1;
+    this.state.boosts[boostId] = this.boostLevel(boostId) + 1;
     this.save.commit();
     this.persist();
     return true;
   }
 
-  /** Подъём всех показателей для теста админом. */
+  /** Тестовая кнопка админа: поднять всё до потолка. */
   maxAll(): void {
     for (let i = 0; i < ATTRIBUTES.length; i++) this.state.attrs[i] = this.state.attrMax;
     for (const b of BOOSTS) this.state.boosts[b.id] = this.state.boostMax;
@@ -117,24 +133,14 @@ export class TreeStore {
     this.persist();
   }
 
-  attrLevel(index: number): number {
-    return this.state.attrs[index] ?? 0;
-  }
-
-  boostLevel(id: string): number {
-    return this.state.boosts[id] ?? 0;
-  }
-
-  /** Перенос уровней в мир перед стартом забега. */
+  /** Перенос уровней в мир перед стартом забега или боя с боссом. */
   applyToWorld(world: World): void {
     for (let i = 0; i < ATTRIBUTES.length; i++) {
-      world.run.attrs[i] = this.state.attrs[i] ?? 0;
+      world.run.attrs[i] = this.attrLevel(i);
     }
     for (let i = 0; i < BOOSTS.length; i++) {
-      world.run.boostLevels[i] = this.state.boosts[BOOSTS[i].id] ?? 0;
+      world.run.boostLevels[i] = this.boostLevel(BOOSTS[i].id);
     }
     recomputeBonuses(world);
   }
 }
-
-export type { Weaponless };
