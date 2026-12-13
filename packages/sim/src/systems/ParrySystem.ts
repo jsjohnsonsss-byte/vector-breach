@@ -21,8 +21,11 @@ export const PULSE_COOLDOWN_TICKS = 90;
 export const PARRY_HISTORY_TICKS = 6;
 export const HITSTOP_TICKS = 7;
 export const PARRY_FLASH_TICKS = 16;
+/** Сколько тиков видна нарисованная молния. */
+export const ARC_VISIBLE_TICKS = 26;
 
 const COS_45_Q = 724;
+const MAX_ARC_SEGMENTS = 4;
 
 const base = new Float64Array(2);
 const candidate = new Float64Array(2);
@@ -41,7 +44,6 @@ export function tryPulse(w: World): boolean {
   return true;
 }
 
-/** Бесплатный импульс от «Перегрузки конденсатора». */
 export function forcePulse(w: World): void {
   const d = w.run;
   d.pulseTicks = PULSE_TICKS;
@@ -93,7 +95,10 @@ function resolvePulse(w: World): void {
   }
 }
 
-/** «Дуговой разряд»: молния по ближайшим врагам в радиусе 300. */
+/**
+ * «Дуговой разряд»: молния по ближайшим врагам. Каждое попадание
+ * записывается в буфер, чтобы рендерер нарисовал видимую дугу.
+ */
 function applyArc(w: World): void {
   const st = w.store;
   const d = w.run;
@@ -103,6 +108,8 @@ function applyArc(w: World): void {
   const px = st.x[p];
   const py = st.y[p];
   const reach = fromInt(300);
+
+  d.arcCount = 0;
 
   for (let n = 0; n < d.mods.arcTargets; n++) {
     let bestIdx = -1;
@@ -122,14 +129,24 @@ function applyArc(w: World): void {
       }
     }
 
-    if (bestIdx < 0) return;
+    if (bestIdx < 0) break;
+
+    if (d.arcCount < MAX_ARC_SEGMENTS) {
+      const o = d.arcCount * 4;
+      d.arcSegments[o] = px;
+      d.arcSegments[o + 1] = py;
+      d.arcSegments[o + 2] = st.x[bestIdx];
+      d.arcSegments[o + 3] = st.y[bestIdx];
+      d.arcCount++;
+    }
 
     hurtEnemy(w, bestIdx, d.mods.arcDamageQ);
     if (st.hp[bestIdx] <= 0) killEnemy(w, bestIdx, false);
   }
+
+  if (d.arcCount > 0) d.arcTicks = ARC_VISIBLE_TICKS;
 }
 
-/** Автоматическое отражение (синергия «Шаровая молния»). */
 export function autoReflect(w: World, i: number): void {
   reflect(w, i);
 }
@@ -163,7 +180,6 @@ function reflect(w: World, i: number): void {
   d.hitStopTicks = HITSTOP_TICKS;
   bumpOverdrive(w, OVERDRIVE_PARRY_Q);
 
-  // «Зеркальный протокол»: веер дополнительных снарядов + сброс КД.
   if (d.mods.parryFan > 1) {
     for (let k = 1; k < d.mods.parryFan; k++) {
       const ang = (k - (d.mods.parryFan - 1) / 2) * 0.32;
@@ -186,8 +202,6 @@ function reflect(w: World, i: number): void {
     }
   }
   if (d.mods.parryResetPulse) d.pulseCooldown = 0;
-
-  // «Хроно-резонанс»: заморозка врагов на 1.2 секунды.
   if (hasSynergy(w, SYN_CHRONO)) d.freezeTicks = 144;
 }
 
