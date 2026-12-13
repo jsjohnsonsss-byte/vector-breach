@@ -11,6 +11,8 @@
     "isolatedModules": true,
     "skipLibCheck": true,
     "noEmit": true,
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
     "types": []
   },
   "include": ["src"]
