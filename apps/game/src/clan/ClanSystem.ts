@@ -10,7 +10,6 @@ import type {
 
 const KEY = 'vb.clan.v1';
 
-/** Локально: со 2-го уровня и бесплатно. На сервере — 5 уровень и 500 Бит. */
 export const CLAN_MIN_LEVEL = 2;
 export const CLAN_CREATE_BITS = 0;
 export const CLAN_LEVEL_MAX = 30;
@@ -21,8 +20,6 @@ export const CLAN_TAG_MAX = 5;
 
 const CXP_PER_LEVEL = 500;
 const BOSS_ATTEMPTS = 4;
-const BOSS_DAMAGE_MIN = 120;
-const BOSS_DAMAGE_MAX = 1400;
 
 const BOT_NAMES = ['KERNEL', 'NOVA', 'VOID', 'PULSE', 'AXIOM'];
 const BOSS_NAMES = ['ЯДРО-01', 'КРИПТО-ГИДРА', 'ОРАКУЛ', 'ЧЕРВЬ-9', 'СТРАЖ-ПРАЙМ'];
@@ -82,15 +79,7 @@ function clamp(v: number, lo: number, hi: number): number {
 
 function makeMembers(day: number): ClanMember[] {
   const out: ClanMember[] = [
-    {
-      id: 'you',
-      name: 'ВЫ',
-      role: 'leader',
-      level: 1,
-      cxp: 0,
-      bot: false,
-      lastSeenDay: day,
-    },
+    { id: 'you', name: 'ВЫ', role: 'leader', level: 1, cxp: 0, bot: false, lastSeenDay: day },
   ];
 
   const roles: ClanMember['role'][] = ['officer', 'veteran', 'member', 'member', 'rookie'];
@@ -195,13 +184,7 @@ function makeShop(week: number): ClanShopItem[] {
     used.add(idx);
 
     const p = SHOP_POOL[idx];
-    out.push({
-      id: `s${week}_${idx}`,
-      name: p.name,
-      price: p.price,
-      kind: p.kind,
-      sold: false,
-    });
+    out.push({ id: `s${week}_${idx}`, name: p.name, price: p.price, kind: p.kind, sold: false });
   }
 
   return out;
@@ -229,9 +212,8 @@ function applyBotDay(d: ClanData, day: number): void {
 }
 
 /**
- * Локальный «клановый сервер». Хранит один клан в localStorage.
- * Все мутации проходят здесь, поэтому при переезде на настоящий сервер
- * меняются только методы этого класса.
+ * Локальный «клановый сервер». Все мутации проходят здесь, поэтому при
+ * переезде на настоящий сервер меняются только методы этого класса.
  */
 export class ClanSystem {
   data: ClanData | null = null;
@@ -247,11 +229,9 @@ export class ClanSystem {
 
   canCreate(): boolean {
     if (this.save.data.progress.level < CLAN_MIN_LEVEL) return false;
-    if (this.save.data.totals.bits < CLAN_CREATE_BITS) return false;
-    return true;
+    return this.save.data.totals.bits >= CLAN_CREATE_BITS;
   }
 
-  /** Пустая строка — успех, иначе текст ошибки. */
   create(name: string, tag: string, emblem: ClanEmblem): string {
     if (this.data !== null) return 'клан уже создан';
 
@@ -262,13 +242,10 @@ export class ClanSystem {
     if (trimmed.length > CLAN_NAME_MAX) return `название длиннее ${CLAN_NAME_MAX} символов`;
     if (tagUp.length < CLAN_TAG_MIN) return `тег короче ${CLAN_TAG_MIN} символов`;
     if (tagUp.length > CLAN_TAG_MAX) return `тег длиннее ${CLAN_TAG_MAX} символов`;
-
     if (this.save.data.progress.level < CLAN_MIN_LEVEL) {
       return `нужен ${CLAN_MIN_LEVEL}-й уровень аккаунта`;
     }
-    if (this.save.data.totals.bits < CLAN_CREATE_BITS) {
-      return `нужно ${CLAN_CREATE_BITS} Бит`;
-    }
+    if (this.save.data.totals.bits < CLAN_CREATE_BITS) return `нужно ${CLAN_CREATE_BITS} Бит`;
 
     const day = dayNow();
     const week = weekNow();
@@ -277,7 +254,9 @@ export class ClanSystem {
     this.save.data.totals.bits -= CLAN_CREATE_BITS;
     this.save.commit();
 
-    const data: ClanData = {
+    const members = makeMembers(day);
+
+    this.data = {
       version: 1,
       name: trimmed,
       tag: tagUp,
@@ -286,9 +265,9 @@ export class ClanSystem {
       cxp: 0,
       cp: 0,
       createdDay: day,
-      members: makeMembers(day),
+      members,
       quests: [...makeDaily(day), makeWeekly(week), makeMonthly(month)],
-      boss: makeBoss(week, makeMembers(day).length, 1),
+      boss: makeBoss(week, members.length, 1),
       shop: makeShop(week),
       log: [],
       week,
@@ -298,7 +277,6 @@ export class ClanSystem {
       lastScore: 0,
     };
 
-    this.data = data;
     this.log(`клан «${trimmed}» [${tagUp}] создан`);
     this.persist();
     return '';
@@ -320,7 +298,7 @@ export class ClanSystem {
     this.persist();
   }
 
-  /** Вклад забега: прогресс квестов, опыт и очки клана. */
+  /** Вклад обычного забега: прогресс задач, опыт и очки клана. */
   onRun(stats: ClanRunStats): void {
     const d = this.data;
     if (d === null) return;
@@ -346,35 +324,33 @@ export class ClanSystem {
     this.persist();
   }
 
-  /** Удар по клановому боссу счётом последнего забега. */
-  attackBoss(): string {
+  /**
+   * Запись результата боя с боссом. Вызывается ОДИН раз после боя и
+   * только здесь списывается попытка — во время боя счётчик не трогаем.
+   */
+  recordBossResult(damage: number): string {
     const d = this.data;
     if (d === null) return 'клана нет';
     if (d.boss.hp <= 0) return 'босс уже уничтожен';
     if (d.boss.attemptsLeft <= 0) return 'попытки на эту неделю исчерпаны';
-    if (d.lastScore <= 0) return 'сначала соверши забег';
 
-    const dmg = clamp(
-      Math.round(d.lastScore * 0.6),
-      BOSS_DAMAGE_MIN,
-      BOSS_DAMAGE_MAX,
-    );
+    const dmg = clamp(Math.round(damage), 0, 99999);
+    if (dmg <= 0) return 'урона не было';
 
     d.boss.attemptsLeft--;
     d.boss.hp = Math.max(0, d.boss.hp - dmg);
 
-    let mine = null as null | { memberId: string; name: string; damage: number };
+    let mine: { memberId: string; name: string; damage: number } | null = null;
     for (const c of d.boss.contributions) {
       if (c.memberId === 'you') mine = c;
     }
 
     if (mine === null) {
       d.boss.contributions.push({ memberId: 'you', name: 'ВЫ', damage: dmg });
-      d.boss.contributions.sort((a, b) => b.damage - a.damage);
     } else {
       mine.damage += dmg;
-      d.boss.contributions.sort((a, b) => b.damage - a.damage);
     }
+    d.boss.contributions.sort((a, b) => b.damage - a.damage);
 
     for (const q of d.quests) {
       if (q.metric === 'bossDamage' && !q.claimed) {
@@ -385,10 +361,9 @@ export class ClanSystem {
     d.cxp += 40;
     d.level = clamp(1 + Math.floor(d.cxp / CXP_PER_LEVEL), 1, CLAN_LEVEL_MAX);
 
-    this.log(`удар по боссу: ${dmg} урона`);
+    this.log(`вклад в босса: ${dmg} урона`);
     this.persist();
-
-    return `урон ${dmg}`;
+    return `вклад ${dmg}`;
   }
 
   claimQuest(id: string): string {
@@ -447,7 +422,6 @@ export class ClanSystem {
   private log(text: string): void {
     const d = this.data;
     if (d === null) return;
-
     d.log.unshift({ id: d.nextLogId++, at: Date.now(), text });
     if (d.log.length > 40) d.log.length = 40;
   }
