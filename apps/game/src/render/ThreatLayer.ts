@@ -1,7 +1,9 @@
 import type { World } from '@vb/sim';
 import {
+  BOSS5_RING_HALF_WIDTH_Q,
   KIND_PRISM,
   KIND_SHARD,
+  KIND_WEAVER,
   PRISM_AIM_TICKS,
   PRISM_STATE_AIM,
   SHARD_STATE_AIM,
@@ -15,16 +17,17 @@ import type { Projection } from './Projection';
 
 const BEAM_LEN_Q = SHARD_STOP_DIST_Q * 5;
 const RING_SIDES = 16;
+const Q = 1024;
 
 /**
- * Слой угроз: вражеские лазерные прицелы, телеграфы атак и маркеры
- * опасности. По правилу Главы 1 рисуется поверх всех эффектов,
- * ядро линий — ярко-белое, ореол — красный.
+ * Слой угроз: прицелы, телеграфы, лазер Ткача и кольцо босса.
+ * Рисуется поверх всех эффектов, ядро линий — ярко-белое.
  */
 export class ThreatLayer {
   private readonly px = new Float64Array(PATH_CAP);
   private readonly py = new Float64Array(PATH_CAP);
   private readonly ring = new Float64Array(RING_SIDES * 2);
+  private readonly bigRing = new Float64Array(48);
 
   constructor(private readonly proj: Projection) {}
 
@@ -45,6 +48,66 @@ export class ThreatLayer {
         this.drawMarker(st.x[i], st.y[i], glow, core, pulse, 0.75, 0.25, 1.0);
       }
     }
+
+    this.drawWeaverLaser(world, glow, core, pulse);
+    this.drawBossRing(world, glow, core, pulse);
+  }
+
+  /** Луч между двумя узлами Ткача. */
+  private drawWeaverLaser(world: World, glow: Batch, core: Batch, pulse: number): void {
+    const st = world.store;
+    let a = -1;
+    let b = -1;
+
+    for (let i = 0; i < st.capacity; i++) {
+      if (st.alive[i] === 0) continue;
+      if (st.kind[i] !== KIND_WEAVER) continue;
+      if (a < 0) a = i;
+      else if (b < 0) {
+        b = i;
+        break;
+      }
+    }
+
+    if (a < 0 || b < 0) return;
+
+    const x0 = this.proj.toScreenX(st.x[a]);
+    const y0 = this.proj.toScreenY(st.y[a]);
+    const x1 = this.proj.toScreenX(st.x[b]);
+    const y1 = this.proj.toScreenY(st.y[b]);
+
+    const a2 = 0.45 + 0.4 * pulse;
+    fillSegment(glow, x0, y0, x1, y1, 7, 1.0, 0.1, 0.3, a2 * 0.5);
+    fillSegment(core, x0, y0, x1, y1, 1.8, 1.0, 0.45, 0.6, a2);
+  }
+
+  /** Расширяющееся кольцо босса. */
+  private drawBossRing(world: World, glow: Batch, core: Batch, pulse: number): void {
+    const q = world.run.bossRingQ;
+    if (q <= 0) return;
+
+    const cx = this.proj.toScreenX(world.arenaW >> 1);
+    const cy = this.proj.toScreenY(world.arenaH >> 1);
+    const r = this.proj.metersToPx(q / Q);
+    const halfPx = Math.max(2, this.proj.metersToPx(BOSS5_RING_HALF_WIDTH_Q / Q));
+    const SIDES = 40;
+
+    for (let k = 0; k < SIDES; k++) {
+      const ang = (k / SIDES) * Math.PI * 2;
+      this.bigRing[k * 2] = cx + Math.cos(ang) * r;
+      this.bigRing[k * 2 + 1] = cy + Math.sin(ang) * r;
+    }
+
+    const a = 0.5 + 0.35 * pulse;
+    strokePolyline(glow, core, this.bigRing, SIDES, true, {
+      r: 1.0,
+      g: 0.18,
+      b: 0.3,
+      width: halfPx * 0.5,
+      glowWidth: halfPx * 3,
+      glowAlpha: a,
+      coreAlpha: Math.min(1, a + 0.35),
+    });
   }
 
   private drawBeam(
@@ -91,7 +154,6 @@ export class ThreatLayer {
     }
   }
 
-  /** Телеграф Призмы: сжимающееся кольцо перед выстрелом (1.0 с). */
   private drawChargeRing(
     st: World['store'],
     i: number,
@@ -103,7 +165,7 @@ export class ThreatLayer {
     const py = this.proj.toScreenY(st.y[i]);
 
     const charge = 1 - st.aiTimer[i] / PRISM_AIM_TICKS;
-    const r = this.proj.metersToPx(st.radius[i] / 1024) * (2.6 - 1.4 * charge);
+    const r = this.proj.metersToPx(st.radius[i] / Q) * (2.6 - 1.4 * charge);
     const a = (0.35 + 0.5 * charge) * (0.6 + 0.4 * pulse);
 
     for (let k = 0; k < RING_SIDES; k++) {
