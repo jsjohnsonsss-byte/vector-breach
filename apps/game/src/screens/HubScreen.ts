@@ -1,0 +1,119 @@
+import type { SaveData } from '../save/SaveStore';
+import { t } from '../ui/i18n';
+
+export interface HubActions {
+  onPlay: () => void;
+  onSettings: () => void;
+}
+
+/** Главное меню: заголовок, кнопки, сводка рекордов. */
+export class HubScreen {
+  private readonly root: HTMLDivElement;
+  private readonly record: HTMLDivElement;
+
+  constructor(host: HTMLElement, actions: HubActions) {
+    this.root = document.createElement('div');
+    this.root.style.cssText = [
+      'position:fixed',
+      'inset:0',
+      'display:none',
+      'flex-direction:column',
+      'align-items:center',
+      'justify-content:center',
+      'background:radial-gradient(circle at 50% 38%, rgba(0,40,55,0.55), rgba(5,5,8,0.94) 70%)',
+      'z-index:9990',
+      'font-family:ui-monospace,monospace',
+      'padding:24px',
+      'box-sizing:border-box',
+      'text-align:center',
+    ].join(';');
+
+    const title = document.createElement('div');
+    title.style.cssText = [
+      'color:#00F3FF',
+      'font:700 30px/1.1 ui-monospace,monospace',
+      'letter-spacing:0.14em',
+      'text-shadow:0 0 18px rgba(0,243,255,0.55), 0 0 46px rgba(0,243,255,0.22)',
+    ].join(';');
+    title.textContent = t('appTitle');
+
+    const sub = document.createElement('div');
+    sub.style.cssText = [
+      'margin-top:8px',
+      'color:rgba(191,239,245,0.62)',
+      'font:10px/1 ui-monospace,monospace',
+      'letter-spacing:0.34em',
+    ].join(';');
+    sub.textContent = t('appSubtitle');
+
+    this.record = document.createElement('div');
+    this.record.style.cssText = [
+      'margin-top:26px',
+      'padding:10px 14px',
+      'border:1px solid rgba(0,243,255,0.22)',
+      'border-radius:8px',
+      'background:rgba(0,0,0,0.5)',
+      'color:#9fe9f2',
+      'font:11px/1.7 ui-monospace,monospace',
+      'letter-spacing:0.05em',
+      'white-space:pre-line',
+      'min-width:200px',
+    ].join(';');
+
+    const play = this.button(t('play'), true, actions.onPlay);
+    play.style.marginTop = '22px';
+
+    const settings = this.button(t('settings'), false, actions.onSettings);
+    settings.style.marginTop = '10px';
+
+    const hint = document.createElement('div');
+    hint.style.cssText = [
+      'margin-top:26px',
+      'color:rgba(191,239,245,0.45)',
+      'font:10px/1.5 ui-monospace,monospace',
+      'letter-spacing:0.08em',
+    ].join(';');
+    hint.textContent = t('hintHub');
+
+    this.root.appendChild(title);
+    this.root.appendChild(sub);
+    this.root.appendChild(this.record);
+    this.root.appendChild(play);
+    this.root.appendChild(settings);
+    this.root.appendChild(hint);
+    host.appendChild(this.root);
+  }
+
+  private button(label: string, primary: boolean, onTap: () => void): HTMLButtonElement {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.style.cssText = [
+      'min-width:210px',
+      'padding:13px 18px',
+      'border-radius:9px',
+      'background:transparent',
+      `border:1.5px solid ${primary ? 'rgba(0,243,255,0.85)' : 'rgba(0,243,255,0.32)'}`,
+      `color:${primary ? '#00F3FF' : 'rgba(191,239,245,0.78)'}`,
+      `font:700 ${primary ? 16 : 13}px/1 ui-monospace,monospace`,
+      'letter-spacing:0.16em',
+      `box-shadow:${primary ? '0 0 22px rgba(0,243,255,0.28) inset, 0 0 18px rgba(0,243,255,0.16)' : 'none'}`,
+      'cursor:pointer',
+    ].join(';');
+    b.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      onTap();
+    });
+    return b;
+  }
+
+  setVisible(visible: boolean): void {
+    this.root.style.display = visible ? 'flex' : 'none';
+  }
+
+  refresh(data: SaveData): void {
+    this.record.textContent =
+      `${t('record')}  ${data.best.score}\n` +
+      `${t('sector')}  ${data.best.sector}   ·   ${t('kills')}  ${data.best.kills}\n` +
+      `${t('parries')}  ${data.best.parries}   ·   ${t('bits')}  ${data.totals.bits}`;
+  }
+}
