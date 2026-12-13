@@ -1,7 +1,7 @@
 import type { World } from '@vb/sim';
-import { TERMINAL_PRICE } from '@vb/sim';
+import { terminalPrice } from '@vb/sim';
 
-/** Векторный Терминал: лечение или апгрейд модуля за Кэш. */
+/** Векторный Терминал: цена приходит из баланса (terminalPrice). */
 export class TerminalScreen {
   private readonly root: HTMLDivElement;
   private readonly info: HTMLDivElement;
@@ -51,11 +51,12 @@ export class TerminalScreen {
 
   private render(world: World): void {
     const d = world.run;
+    const price = terminalPrice();
     this.list.textContent = '';
-    this.info.textContent = `КЭШ ${d.cash}  ·  ЦЕНА ${TERMINAL_PRICE}`;
+    this.info.textContent = `КЭШ ${d.cash}  ·  ЦЕНА ${price}`;
 
-    this.option('ВОССТАНОВИТЬ 1 HP', 0, d.cash >= TERMINAL_PRICE);
-    this.option('УЛУЧШИТЬ СЛУЧАЙНЫЙ МОДУЛЬ', 1, d.cash >= TERMINAL_PRICE);
+    this.option('ВОССТАНОВИТЬ 1 HP', 0, d.cash >= price);
+    this.option('УЛУЧШИТЬ СЛУЧАЙНЫЙ МОДУЛЬ', 1, d.cash >= price);
 
     const leave = document.createElement('button');
     leave.textContent = 'УЙТИ';
