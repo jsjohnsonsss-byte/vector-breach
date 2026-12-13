@@ -1,5 +1,6 @@
 import { ProjectileTrail } from './ProjectileTrail';
 import { CARD_COUNT, makeMods, type Mods } from '../cards/registry';
+import { Bonuses, BOOST_COUNT } from '../boosts/Boosts';
 
 export const PATH_CAP = 96;
 
@@ -8,6 +9,9 @@ export const BOSS_SECTOR_DURATION_TICKS = 10800;
 export const SECTOR_TRANSITION_TICKS = 240;
 export const SECTOR_BASE_KILLS = 6;
 export const SECTOR_KILL_STEP = 2;
+
+/** Бой с клановым боссом: 45 секунд. */
+export const BOSS_FIGHT_TICKS = 5400;
 
 export class RunState {
   // — Ввод —
@@ -35,7 +39,7 @@ export class RunState {
   dashCount = 0;
   wormholes = 0;
 
-  // — Перегрев стен —
+  // — Стены —
   lastSide = 0;
   sideStreak = 0;
   overheatTicks = 0;
@@ -47,7 +51,7 @@ export class RunState {
   restartRequested = false;
   rewindUsed = false;
 
-  // — Импульс и парирование —
+  // — Импульс —
   pulseTicks = 0;
   pulseCooldown = 0;
   pulseCount = 0;
@@ -57,10 +61,10 @@ export class RunState {
   parryFlashX = 0;
   parryFlashY = 0;
 
-  // — Молния «Дугового разряда» (для отрисовки) —
+  // — Молния —
   arcTicks = 0;
   arcCount = 0;
-  readonly arcSegments = new Float64Array(16);
+  readonly arcSegments = new Float64Array(32);
 
   // — Счёт —
   kills = 0;
@@ -79,9 +83,18 @@ export class RunState {
   compressing = false;
   runOver = false;
 
-  // — Босс —
+  // — Босс в секторе —
   bossSpawned = false;
   bossRingQ = 0;
+
+  // — Клановый босс: отдельный режим боя —
+  bossFight = false;
+  bossFightOver = false;
+  bossFightTicks = 0;
+  /** Накопленный урон по боссу за этот бой (единицы). */
+  bossFightDamage = 0;
+  bossFightAbility = 0;
+  bossFightAbilityTimer = 0;
 
   // — Перегрев —
   overdriveQ = 1024;
@@ -104,18 +117,20 @@ export class RunState {
   pendingTerminal = false;
   afterPickTerminal = false;
 
-  // — Гравитационный след —
+  // — Дерево: характеристики и узлы КОНТУРА —
+  readonly attrs = new Int32Array(3);
+  readonly boostLevels = new Int32Array(BOOST_COUNT);
+  readonly bonuses = new Bonuses();
+
+  // — Поля карт —
   gravTicks = 0;
   gravX = 0;
   gravY = 0;
-
-  // — Чёрная дыра: появляется интервально, размер и место случайны —
   holeTicks = 0;
   holeCooldown = 0;
   holeX = 0;
   holeY = 0;
   holeRadiusQ = 0;
-
   freezeTicks = 0;
 
   readonly trail: ProjectileTrail;
