@@ -1,4 +1,5 @@
 import { DEFAULT_BALANCE, DEFAULT_CARD_TEXTS, DEFAULT_ENEMIES } from './DefaultContent';
+import { MAX_BLOCKS, blockTypeFromName, type BlockSpec } from '../ai/blocks/BlockTypes';
 import type {
   BalanceNumbers,
   BalancePack,
@@ -49,7 +50,37 @@ function defaultByKind(kind: number): EnemyStats | null {
   return null;
 }
 
-/** Валидация пака врагов: ошибка в поле не ломает игру. */
+function parseBlocks(raw: unknown, errors: string[], tag: string): BlockSpec[] {
+  if (!Array.isArray(raw)) return [];
+
+  const out: BlockSpec[] = [];
+
+  for (let i = 0; i < raw.length && out.length < MAX_BLOCKS; i++) {
+    const item = raw[i];
+    if (!isObj(item)) {
+      errors.push(`${tag}: blocks[${i}] не объект`);
+      continue;
+    }
+
+    const typeName = str(item['type'], '');
+    const type = blockTypeFromName(typeName);
+    if (type < 0) {
+      errors.push(`${tag}: blocks[${i}] неизвестный тип «${typeName}»`);
+      continue;
+    }
+
+    out.push({
+      type,
+      dur: Math.max(10, Math.min(600, Math.round(num(item['dur'], 90)))),
+      power: Math.max(0, Math.min(5000, Math.round(num(item['power'], 300)))),
+      count: Math.max(0, Math.min(8, Math.round(num(item['count'], 0)))),
+    });
+  }
+
+  return out;
+}
+
+/** Валидация пака врагов. Kind 9 — блочный НПС, требует blocks. */
 export function compileEnemies(raw: unknown): EnemyCompile {
   const errors: string[] = [];
 
@@ -61,7 +92,7 @@ export function compileEnemies(raw: unknown): EnemyCompile {
   }
 
   const out: EnemyStats[] = [];
-  const seen = new Set<number>();
+  const seen = new Set<string>();
 
   for (let i = 0; i < rawList.length; i++) {
     const item = rawList[i];
@@ -70,55 +101,54 @@ export function compileEnemies(raw: unknown): EnemyCompile {
       continue;
     }
 
-    const kindRaw = num(item['kind'], -1);
-    if (kindRaw < 2 || kindRaw > 7) {
-      errors.push(`enemies[${i}]: kind ${String(item['kind'])} вне 2…7`);
-      continue;
-    }
-    if (seen.has(kindRaw)) {
-      errors.push(`enemies[${i}]: дубликат kind ${kindRaw}`);
+    const id = str(item['id'], `e${i}`);
+    if (seen.has(id)) {
+      errors.push(`enemies[${i}]: дубликат id ${id}`);
       continue;
     }
 
-    const def = defaultByKind(kindRaw);
-    if (def === null) {
+    const kindRaw = num(item['kind'], -1);
+    const isNpc = kindRaw === 9;
+
+    if (!isNpc && (kindRaw < 2 || kindRaw > 7)) {
+      errors.push(`enemies[${i}]: kind ${String(item['kind'])} вне 2…7 или 9`);
+      continue;
+    }
+
+    const def = isNpc ? null : defaultByKind(kindRaw);
+    if (!isNpc && def === null) {
       errors.push(`enemies[${i}]: kind ${kindRaw} неизвестен`);
       continue;
     }
 
-    const radius = num(item['radius'], def.radius);
-    if (radius < 6 || radius > 120) {
-      errors.push(`enemies[${i}]: radius ${radius} вне 6…120, взято ${def.radius}`);
+    const base = def as EnemyStats | null;
+    const radius = num(item['radius'], base === null ? 20 : base.radius);
+    const hp = num(item['hp'], base === null ? 120 : base.hp);
+    const sides = num(item['sides'], base === null ? 3 : base.sides);
+
+    const blocks = isNpc ? parseBlocks(item['blocks'], errors, `enemies[${i}]`) : [];
+    if (isNpc && blocks.length === 0) {
+      errors.push(`enemies[${i}]: НПС без блоков поведения`);
+      continue;
     }
 
-    const hp = num(item['hp'], def.hp);
-    if (hp < 1 || hp > 50000) {
-      errors.push(`enemies[${i}]: hp ${hp} вне 1…50000, взято ${def.hp}`);
-    }
-
-    const sides = num(item['sides'], def.sides);
-    if (sides < 3 || sides > 8) {
-      errors.push(`enemies[${i}]: sides ${sides} вне 3…8, взято ${def.sides}`);
-    }
-
-    const minSector = num(item['minSector'], def.minSector);
-    const every = num(item['every'], def.every);
-
-    seen.add(kindRaw);
+    seen.add(id);
     out.push({
-      id: str(item['id'], def.id),
+      id,
       kind: kindRaw,
-      name: str(item['name'], def.name),
-      radius: radius >= 6 && radius <= 120 ? radius : def.radius,
-      hp: hp >= 1 && hp <= 50000 ? hp : def.hp,
-      cash: Math.max(0, num(item['cash'], def.cash)),
-      cost: Math.max(0, num(item['cost'], def.cost)),
-      sides: sides >= 3 && sides <= 8 ? sides : def.sides,
-      spin: num(item['spin'], def.spin),
-      minSector: minSector < 1 ? 1 : minSector > 10 ? 10 : minSector,
-      every: every < 0 ? 0 : every > 20 ? 20 : every,
-      priority: num(item['priority'], def.priority),
-      enabled: bool(item['enabled'], def.enabled),
+      name: str(item['name'], base === null ? id : base.name),
+      radius: radius >= 6 && radius <= 120 ? radius : 20,
+      hp: hp >= 1 && hp <= 50000 ? hp : 120,
+      cash: Math.max(0, num(item['cash'], base === null ? 12 : base.cash)),
+      cost: Math.max(0, num(item['cost'], base === null ? 30 : base.cost)),
+      sides: sides >= 3 && sides <= 8 ? sides : 3,
+      spin: num(item['spin'], base === null ? 300 : base.spin),
+      minSector: Math.max(1, Math.min(10, Math.round(num(item['minSector'], 3)))),
+      every: Math.max(0, Math.min(20, Math.round(num(item['every'], 0)))),
+      priority: num(item['priority'], 60),
+      enabled: bool(item['enabled'], true),
+      color: Math.max(0, Math.min(0xffffff, Math.round(num(item['color'], 0xff0055)))),
+      blocks,
     });
   }
 
@@ -129,7 +159,6 @@ export function compileEnemies(raw: unknown): EnemyCompile {
   return { ok: true, pack: { version: num(raw['version'], 1), enemies: out }, errors };
 }
 
-/** Валидация чисел баланса: любое поле можно не указывать. */
 export function compileBalance(raw: unknown): BalanceCompile {
   const errors: string[] = [];
 
@@ -157,7 +186,6 @@ export function compileBalance(raw: unknown): BalanceCompile {
   return { ok: true, pack: { version: num(raw['version'], 1), balance }, errors };
 }
 
-/** Валидация текстов карт: неизвестные id отбрасываются. */
 export function compileCards(raw: unknown): CardsCompile {
   const errors: string[] = [];
 
