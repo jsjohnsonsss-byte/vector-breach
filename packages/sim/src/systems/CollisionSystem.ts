@@ -1,6 +1,7 @@
 import { ONE, div, fromFloat, fromInt, mul } from '../math/Fx';
 import { normInto } from '../math/VecFx';
 import { wrapAngle } from '../core/EntityStore';
+import { SYN_TACHYON, SYN_WORMHOLE, hasSynergy } from '../cards/CardSystem';
 import type { World } from '../core/World';
 import { DASH_SPEED_Q, OVERHEAT_STREAK, endDash } from './DashSystem';
 
@@ -8,7 +9,6 @@ const FRICTION_Q = fromFloat(0.88);
 const OVERHEAT_PUSH_Q = fromInt(16);
 const scratch = new Float64Array(2);
 
-/** Движение игрока без рывка: трение, интеграция, отскок, вращение. */
 export function freeStep(w: World, i: number): void {
   const st = w.store;
 
@@ -20,11 +20,6 @@ export function freeStep(w: World, i: number): void {
   moveEntity(w, i);
 }
 
-/**
- * Чистая интеграция с отскоком от стен. Используется всеми сущностями,
- * чью скорость задаёт ИИ: трение здесь не применяется, иначе заданная
- * архетипом скорость не совпадала бы с фактической.
- */
 export function moveEntity(w: World, i: number): void {
   const st = w.store;
   st.x[i] += st.vx[i];
@@ -33,11 +28,6 @@ export function moveEntity(w: World, i: number): void {
   st.angle[i] = wrapAngle(st.angle[i] + st.spin[i]);
 }
 
-/**
- * Границы арены с учётом сжатия стен: отступ одинаков со всех сторон.
- * Если стены сошлись сильнее, чем позволяет радиус, сущность ставится
- * в центр — летальный исход обрабатывает RunDirector.
- */
 function bounceWalls(w: World, i: number): void {
   const st = w.store;
   const r = st.radius[i];
@@ -85,9 +75,10 @@ function bounceWalls(w: World, i: number): void {
 }
 
 /**
- * Шаг рывка с непрерывным обнаружением столкновений (CCD): позиция
- * считается по точному моменту касания стены, поэтому персонаж не может
- * проскочить сквозь неё при скорости 30 единиц за тик.
+ * Шаг рывка с CCD. Ключевое: отскок меняет САМ вектор рывка
+ * (d.dashDX/d.dashDY), а не только локальную скорость подшага —
+ * раньше направление сбрасывалось каждый подшаг, и персонаж
+ * упирался в стену вместо рикошета.
  */
 export function dashStep(w: World): void {
   const st = w.store;
@@ -95,8 +86,12 @@ export function dashStep(w: World): void {
   const d = w.run;
   if (i < 0) return;
 
-  let vx = mul(d.dashDX, DASH_SPEED_Q);
-  let vy = mul(d.dashDY, DASH_SPEED_Q);
+  let speedQ = DASH_SPEED_Q;
+  if (hasSynergy(w, SYN_WORMHOLE) && d.wormholes > 3) {
+    const over = d.wormholes - 3;
+    const k = Math.max(0, 1024 - over * 205);
+    speedQ = mul(DASH_SPEED_Q, k);
+  }
 
   const r = st.radius[i];
   const inset = w.wallInsetQ;
@@ -111,6 +106,9 @@ export function dashStep(w: World): void {
     endDash(w);
     return;
   }
+
+  let vx = mul(d.dashDX, speedQ);
+  let vy = mul(d.dashDY, speedQ);
 
   let remQ = ONE;
   let bounces = 0;
@@ -159,22 +157,38 @@ export function dashStep(w: World): void {
     st.y[i] += mul(vy, tHit);
     remQ -= tHit;
 
+    // Меняем направление рывка — именно это даёт настоящий рикошет.
     if (side === 1) {
       st.y[i] = minY;
-      vy = -vy;
+      d.dashDY = -d.dashDY;
     } else if (side === 2) {
       st.x[i] = maxX;
-      vx = -vx;
+      d.dashDX = -d.dashDX;
     } else if (side === 3) {
       st.y[i] = maxY;
-      vy = -vy;
+      d.dashDY = -d.dashDY;
     } else {
       st.x[i] = minX;
-      vx = -vx;
+      d.dashDX = -d.dashDX;
     }
+
+    vx = mul(d.dashDX, speedQ);
+    vy = mul(d.dashDY, speedQ);
 
     bounces++;
     registerWallHit(w, side);
+
+    // «Червоточина»: вместо отскока — телепорт на противоположную стену.
+    if (hasSynergy(w, SYN_WORMHOLE) && d.dashTicks > 0 && d.wormholes < 6) {
+      d.wormholes++;
+      if (side === 1) st.y[i] = maxY;
+      else if (side === 3) st.y[i] = minY;
+      else if (side === 2) st.x[i] = minX;
+      else st.x[i] = maxX;
+      st.flash[i] = 6;
+      remQ = 0;
+      break;
+    }
 
     if (d.dashTicks === 0) {
       d.lastDashBounces = bounces;
@@ -190,6 +204,7 @@ export function dashStep(w: World): void {
 
   if (d.dashTicks > 0) d.dashBounces = bounces;
   st.angle[i] = wrapAngle(st.angle[i] + st.spin[i]);
+  void SYN_TACHYON;
 }
 
 function clampInside(
@@ -207,10 +222,6 @@ function clampInside(
   else if (y[i] > maxY) y[i] = maxY;
 }
 
-/**
- * Три попадания подряд в одну стену — перегрев: рывок обрывается,
- * игрока выбрасывает к центру арены без рикошета.
- */
 function registerWallHit(w: World, side: number): void {
   const d = w.run;
   if (d.lastSide === side) d.sideStreak++;
