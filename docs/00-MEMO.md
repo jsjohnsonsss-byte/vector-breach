@@ -50,7 +50,32 @@ S2 — World, EntityStore, Pool, Command, Tick, FixedClock (6 файлов).
 `S1 / что делал / что ожидал / что увидел` + скрин панели (тройной тап слева сверху).
 
 
+# VECTOR BREACH — MEMO (вставлять в начало нового чата)
 
+## Текущий спринт
+S2 — мир и тик. Выдано 12 файлов: Pool, EntityStore, Command, World, Tick,
+обновлённый index.ts симуляции, FixedClock, EntityRenderer, DeterminismCheck,
+WorldPanel, обновлённый main.ts, этот MEMO.
+
+## Принятые решения (не обсуждать заново)
+- TypeScript + WebGL2 + Capacitor 6, Java 17. Только Android APK через GitHub Actions.
+- Пакет com.vectorbreach.game. android/ генерируется в CI, нативные правки через android-overrides/.
+- Полный immersive-режим (статус-бар и навбар скрыты).
+- Симуляция: Q10 (1.0 = 1024), тик 1/120, 8 потоков ГПСЧ от одного сида,
+  sin/cos только из таблиц, собранных рядом Тейлора без Math.sin/cos.
+- Хранилище — SoA (EntityStore), пул индексов (Pool), команды в кольцевом Int32Array.
+- Каждый тик порядок систем жёсткий: TTL → интеграция → стены → хеш → tick++.
+- Хеш состояния: FNV-подобный mix32 по x/y/angle всех живых сущностей.
+- Код — английский, UI и доки — русский.
+- Кланы — глава 18, лотерея — глава 19, чат — глава 16, настройки — глава 17.
+
+## Следующий шаг
+S3 — ввод и рывок: InputSampler, InputQuantizer, AnchorPolicy, InputSystem,
+DashSystem, CollisionSystem (CCD), Trajectory, обновлённый ArenaSystem.
+Тест: замедление 15%, пунктир с 2 отскоками, отмена возвратом в кольцо.
+
+## Баг-репорт
+`S2 / что делал / что ожидал / что увидел` + скрин панели (тройной тап слева сверху).
 
 
 
