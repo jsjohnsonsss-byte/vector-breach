@@ -19,6 +19,7 @@ import { SectorTrackRenderer } from './render/SectorTrackRenderer';
 import { HudRenderer } from './render/HudRenderer';
 import { ArenaFxRenderer } from './render/ArenaFxRenderer';
 import { GhostRenderer } from './render/GhostRenderer';
+import { ModAuraRenderer } from './render/ModAuraRenderer';
 import { Projection } from './render/Projection';
 import { setPlayerPalette } from './render/palette';
 import { Diagnostics, type DiagnosticsSnapshot } from './debug/Diagnostics';
@@ -32,7 +33,7 @@ import { RunMenuButton } from './ui/RunMenuButton';
 import { ContentPanel } from './ui/ContentPanel';
 import { AchievementToast } from './ui/AchievementToast';
 import { BossHud } from './ui/BossHud';
-import { HubBackdrop } from './ui/HubBackdrop';
+import { MatrixBackdrop } from './ui/MatrixBackdrop';
 import { HubScreen } from './screens/HubScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { CardPickScreen } from './screens/CardPickScreen';
@@ -149,13 +150,14 @@ function boot(): void {
   const sectorTrack = new SectorTrackRenderer();
   const arenaFx = new ArenaFxRenderer(proj);
   const ghostRenderer = new GhostRenderer(proj);
+  const modAura = new ModAuraRenderer(proj);
   const hud = new HudRenderer(proj);
   const worldPanel = new WorldPanel(host, det);
   const stats = new StatsOverlay(host);
   const overdrive = new OverdriveHud(host);
   const contentPanel = new ContentPanel(host);
   const toast = new AchievementToast(host);
-  const backdrop = new HubBackdrop(host);
+  const backdrop = new MatrixBackdrop(host);
   const bossHud = new BossHud(host, { onFinish: () => finishBossFight() });
 
   let currentMode = 0;
@@ -163,7 +165,6 @@ function boot(): void {
   let world = new World({ runSeed: RUN_SEED, mode: 0, difficulty: 1 });
 
   let ghost: GhostWorld | null = null;
-  let ghostTarget = 0;
 
   const quantizer = new InputQuantizer(
     {
@@ -275,7 +276,7 @@ function boot(): void {
     onRating: () => showRating(),
     onSettings: () => showSettings(),
     onAdmin: () => showAdmin(),
-    onDifficulty: (diff) => setDifficulty(diff),
+    onDifficulty: (diff: number) => setDifficulty(diff),
   });
 
   const settingsScreen = new SettingsScreen(host, settings, {
@@ -332,7 +333,7 @@ function boot(): void {
       hub.setDifficulty(diff);
       stageScreen.setContext(diff);
 
-      if (mode === 1) showStages(1);
+      if (mode === 1) showStages(diff);
       else startRun(mode, diff, false, 1);
     },
   });
@@ -396,14 +397,9 @@ function boot(): void {
     world = new World({ runSeed: RUN_SEED, mode, difficulty: diff, startLevel });
 
     ghost = null;
-    ghostTarget = 0;
-
     if (mode === 6) {
       const best = loadBestEntry();
-      if (best !== null) {
-        ghost = new GhostWorld(best.replay);
-        ghostTarget = best.score;
-      }
+      if (best !== null) ghost = new GhostWorld(best.replay);
     }
 
     settings.applyToWorld(world);
@@ -426,7 +422,7 @@ function boot(): void {
     else tutorial.stop();
   }
 
-  /** Босс клана живёт в собственном мире и не касается основного. */
+  /** Босс клана в своём мире, с той же сложностью и препятствиями. */
   function startBossFightRun(): void {
     if (!clanSystem.inClan) return;
 
@@ -451,7 +447,6 @@ function boot(): void {
     pushVolumes();
   }
 
-  /** Выход из боя: результат пишется один раз, мир создаётся заново. */
   function finishBossFight(): void {
     if (!bossMode) return;
 
@@ -463,7 +458,6 @@ function boot(): void {
     bossHud.setVisible(false);
     bossMode = false;
 
-    // Чистый мир вместо очищенного: исключает любые остатки боя.
     world = new World({ runSeed: RUN_SEED, mode: currentMode, difficulty: currentDiff });
     clock.reset();
 
@@ -710,6 +704,22 @@ function boot(): void {
     const pulse = 0.5 + 0.5 * Math.sin(t * 2.4);
 
     gl.clear(gl.COLOR_BUFFER_BIT);
+
+    // Вне боя мир не рисуется: фон меню полностью перекрывает сцену.
+    if (screen !== 'run') {
+      snap.fps = fps;
+      snap.frameMs = rawMs;
+      snap.drawCalls = 0;
+      snap.vertices = 0;
+      snap.dpr = surf.dpr;
+      snap.cssW = w;
+      snap.cssH = h;
+
+      diag.update(snap, rawMs);
+      requestAnimationFrame(frame);
+      return;
+    }
+
     proj.fit(w, h, world.arenaW, world.arenaH);
 
     let draws = 0;
@@ -721,7 +731,6 @@ function boot(): void {
     draws += bGlow.drawCalls;
     verts += bGlow.vertexCount;
 
-    // Живая рамка арены вместо статичной.
     bGlow.begin();
     bCore.begin();
     arenaFx.drawBorder(world, bGlow, bCore, t, pulse);
@@ -762,6 +771,7 @@ function boot(): void {
     entities.draw(world, bFill, bGlow, bCore, pulse);
     hud.drawCharges(world, bGlow, pulse);
     hud.drawHealth(world, bFill, bGlow, bCore);
+    modAura.draw(world, bGlow, bCore, pulse);
     bFill.flush('normal', w, h);
     bGlow.flush('add', w, h);
     bCore.flush('add', w, h);
@@ -831,14 +841,13 @@ function boot(): void {
     diag.update(snap, rawMs);
     worldPanel.update(world, clock, rawMs);
 
-    if (screen === 'run' && !bossMode) {
+    if (!bossMode) {
       stats.update(world, rawMs);
       overdrive.update(world, rawMs);
       death.update(world);
     }
 
     void difficultyById;
-    void ghostTarget;
 
     requestAnimationFrame(frame);
   };
