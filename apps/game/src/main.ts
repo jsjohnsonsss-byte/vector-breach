@@ -19,6 +19,7 @@ import { OverdriveHud } from './ui/OverdriveHud';
 import { DeathOverlay } from './ui/DeathOverlay';
 import { HubScreen } from './screens/HubScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
+import { TutorialDirector } from './tutorial/TutorialDirector';
 import { SaveStore } from './save/SaveStore';
 import { SettingsStore } from './settings/SettingsStore';
 import { AndroidBridge } from './platform/AndroidBridge';
@@ -87,12 +88,19 @@ function boot(): void {
   let deathCommitted = false;
 
   const death = new DeathOverlay(host, {
-    onRestart: () => startRun(),
+    onRestart: () => startRun(false),
     onHub: () => showHub(),
   });
 
+  const tutorial = new TutorialDirector(host, () => {
+    save.data.flags.tutorialSeen = true;
+    save.commit();
+    showHub();
+  });
+
   const hub = new HubScreen(host, {
-    onPlay: () => startRun(),
+    onPlay: () => startRun(false),
+    onTutorial: () => startRun(true),
     onSettings: () => showSettings(),
   });
 
@@ -105,7 +113,7 @@ function boot(): void {
     },
   );
 
-  function startRun(): void {
+  function startRun(forceTutorial: boolean): void {
     if (world.run.dead) world.restart();
     settings.applyToWorld(world);
     clock.reset();
@@ -114,10 +122,14 @@ function boot(): void {
     hub.setVisible(false);
     settingsScreen.setVisible(false);
     death.setVisible(false);
+
+    if (forceTutorial || !save.data.flags.tutorialSeen) tutorial.begin(world);
+    else tutorial.stop();
   }
 
   function showHub(): void {
     screen = 'hub';
+    tutorial.stop();
     hub.refresh(save.data);
     hub.setVisible(true);
     settingsScreen.setVisible(false);
@@ -126,6 +138,7 @@ function boot(): void {
 
   function showSettings(): void {
     screen = 'settings';
+    tutorial.stop();
     hub.setVisible(false);
     settingsScreen.setVisible(true);
   }
@@ -153,17 +166,22 @@ function boot(): void {
     if (screen === 'run') {
       quantizer.setTick(world.tick);
       quantizer.flush();
+
+      if (tutorial.active) tutorial.beforeStep(world);
       for (let i = 0; i < steps; i++) world.step();
+      if (tutorial.active) tutorial.tick(world);
 
       if (world.run.dead && !deathCommitted) {
         deathCommitted = true;
-        save.recordRun({
-          score: world.run.score,
-          sector: world.run.sectorIndex,
-          kills: world.run.kills,
-          parries: world.run.parryCount,
-          cash: world.run.cash,
-        });
+        if (!tutorial.active) {
+          save.recordRun({
+            score: world.run.score,
+            sector: world.run.sectorIndex,
+            kills: world.run.kills,
+            parries: world.run.parryCount,
+            cash: world.run.cash,
+          });
+        }
       } else if (!world.run.dead) {
         deathCommitted = false;
       }
