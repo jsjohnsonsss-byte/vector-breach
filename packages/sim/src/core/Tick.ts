@@ -1,5 +1,8 @@
+import { ONE } from '../math/Fx';
+import { updateDash, tickDash } from '../systems/DashSystem';
+import { dashStep, freeStep } from '../systems/CollisionSystem';
+import { updateInput } from '../systems/InputSystem';
 import type { World } from './World';
-import { wrapAngle } from './EntityStore';
 
 export const TICKS_PER_SECOND = 120;
 
@@ -10,19 +13,18 @@ function mix32(h: number, v: number): number {
 }
 
 /**
- * Один тик симуляции. Порядок систем фиксирован и никогда не меняется —
- * иначе разъедется детерминизм и реплеи перестанут воспроизводиться.
- *
- * 1. Аварийные таймеры жизни (объект обязан вернуться в пул).
- * 2. Интеграция позиции.
- * 3. Столкновение со стенами арены + вращение.
- * 4. Хеш состояния.
- * 5. Инкремент тика.
+ * Один тик. Порядок неизменен:
+ *   1. аварийные таймеры жизни;
+ *   2. разбор команд ввода и расчёт замедления;
+ *   3. физика с учётом масштаба времени (замедление действует только здесь);
+ *   4. хеш состояния;
+ *   5. tick++.
  */
 export function stepWorld(w: World): void {
   const st = w.store;
+  const d = w.run;
 
-  // 1. Таймеры жизни: страховка от утечки объектов из пула.
+  // 1. TTL: объект обязан вернуться в пул.
   for (let i = 0; i < st.capacity; i++) {
     if (st.alive[i] === 0) continue;
     const life = st.lifeTicks[i];
@@ -33,49 +35,39 @@ export function stepWorld(w: World): void {
     }
   }
 
-  // 2. Интеграция.
-  for (let i = 0; i < st.capacity; i++) {
-    if (st.alive[i] === 0) continue;
-    st.x[i] += st.vx[i];
-    st.y[i] += st.vy[i];
+  // 2. Ввод (обрабатывает только команды с наступившим тиком).
+  updateInput(w);
+
+  // 3. Физика. При замедлении шаг выполняется реже, но остаётся целым.
+  w.accQ += w.timeScaleQ;
+  let steps = 0;
+  while (w.accQ >= ONE && steps < 4) {
+    w.accQ -= ONE;
+    steps++;
+
+    updateDash(w);
+
+    if (d.dashTicks > 0) {
+      dashStep(w);
+      tickDash(w);
+    } else {
+      for (let i = 0; i < st.capacity; i++) {
+        if (st.alive[i] === 0) continue;
+        freeStep(w, i);
+      }
+    }
   }
 
-  // 3. Стены арены: отражение по нормали и жёсткий кламп внутрь.
-  for (let i = 0; i < st.capacity; i++) {
-    if (st.alive[i] === 0) continue;
-
-    const r = st.radius[i];
-    const minX = r;
-    const maxX = w.arenaW - r;
-    const minY = r;
-    const maxY = w.arenaH - r;
-
-    if (st.x[i] < minX) {
-      st.x[i] = minX + (minX - st.x[i]);
-      st.vx[i] = -st.vx[i];
-    } else if (st.x[i] > maxX) {
-      st.x[i] = maxX - (st.x[i] - maxX);
-      st.vx[i] = -st.vx[i];
-    }
-    if (st.y[i] < minY) {
-      st.y[i] = minY + (minY - st.y[i]);
-      st.vy[i] = -st.vy[i];
-    } else if (st.y[i] > maxY) {
-      st.y[i] = maxY - (st.y[i] - maxY);
-      st.vy[i] = -st.vy[i];
-    }
-
-    if (st.x[i] < minX) st.x[i] = minX;
-    else if (st.x[i] > maxX) st.x[i] = maxX;
-    if (st.y[i] < minY) st.y[i] = minY;
-    else if (st.y[i] > maxY) st.y[i] = maxY;
-
-    st.angle[i] = wrapAngle(st.angle[i] + st.spin[i]);
-  }
-
-  // 4. Хеш состояния — только целочисленные операции.
+  // 4. Хеш состояния: только целочисленные операции.
   let h = w.hash;
+  h = mix32(h, w.tick);
   h = mix32(h, st.aliveCount);
+  h = mix32(h, d.charges);
+  h = mix32(h, d.dashTicks);
+  h = mix32(h, d.aiming ? 1 : 0);
+  h = mix32(h, d.pointerX);
+  h = mix32(h, d.pointerY);
+  h = mix32(h, w.accQ);
   for (let i = 0; i < st.capacity; i++) {
     if (st.alive[i] === 0) continue;
     h = mix32(h, st.x[i]);
