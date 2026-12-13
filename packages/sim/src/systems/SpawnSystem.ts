@@ -21,18 +21,23 @@ export const RESPAWN_TICKS = 90;
 /** Каждая третья волна — со Снайпером-Призмой. */
 const PRISM_EVERY = 3;
 
+const point = new Float64Array(2);
+
 function pickSpawnPoint(w: World, out: Float64Array): void {
   const st = w.store;
   const player = w.playerIndex;
   const rng = w.rng[2];
 
-  const minX = WALL_MARGIN_Q;
-  const maxX = w.arenaW - WALL_MARGIN_Q;
-  const minY = WALL_MARGIN_Q;
-  const maxY = w.arenaH - WALL_MARGIN_Q;
+  const inset = w.wallInsetQ;
+  const minX = inset + WALL_MARGIN_Q;
+  const maxX = w.arenaW - inset - WALL_MARGIN_Q;
+  const minY = inset + WALL_MARGIN_Q;
+  const maxY = w.arenaH - inset - WALL_MARGIN_Q;
 
   out[0] = (minX + maxX) >> 1;
   out[1] = (minY + maxY) >> 1;
+
+  if (maxX <= minX || maxY <= minY) return;
 
   for (let attempt = 0; attempt < 32; attempt++) {
     const cx = rng.rangeQ(minX, maxX);
@@ -53,8 +58,6 @@ function pickSpawnPoint(w: World, out: Float64Array): void {
     }
   }
 }
-
-const point = new Float64Array(2);
 
 export function spawnShard(w: World): number {
   const st = w.store;
@@ -100,6 +103,9 @@ export function spawnPrism(w: World): number {
 export function updateSpawns(w: World): void {
   const st = w.store;
   const d = w.run;
+
+  // Пока сектор зачищен или стены сжимаются, новые враги не появляются.
+  if (d.compressing || d.sectorCleared || d.runOver) return;
 
   let enemies = 0;
   for (let i = 0; i < st.capacity; i++) {
