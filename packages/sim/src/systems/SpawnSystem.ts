@@ -23,9 +23,16 @@ import { BOSS5_HP, BOSS5_RADIUS } from '../ai/archetypes/BossGuard';
 const MIN_DIST_FROM_PLAYER_Q = fromInt(300);
 const WALL_MARGIN_Q = fromInt(70);
 export const RESPAWN_TICKS = 90;
+/** Пока стены сжимаются, враги появляются быстрее — цель достижима. */
+export const COMPRESS_RESPAWN_TICKS = 40;
 
 const point = new Float64Array(2);
 
+/**
+ * Точка появления всегда внутри текущих стен: учитывается wallInsetQ.
+ * Когда арена сжата, минимальная дистанция от игрока тоже уменьшается,
+ * иначе отбраковка не находит места и враг появляется вплотную.
+ */
 function pickSpawnPoint(w: World, out: Float64Array): void {
   const st = w.store;
   const player = w.playerIndex;
@@ -42,6 +49,9 @@ function pickSpawnPoint(w: World, out: Float64Array): void {
 
   if (maxX <= minX || maxY <= minY) return;
 
+  const halfMin = Math.min(maxX - minX, maxY - minY) >> 1;
+  const minDist = Math.min(MIN_DIST_FROM_PLAYER_Q, halfMin);
+
   for (let attempt = 0; attempt < 32; attempt++) {
     const cx = rng.rangeQ(minX, maxX);
     const cy = rng.rangeQ(minY, maxY);
@@ -54,7 +64,7 @@ function pickSpawnPoint(w: World, out: Float64Array): void {
 
     const dx = cx - st.x[player];
     const dy = cy - st.y[player];
-    if (dx * dx + dy * dy >= MIN_DIST_FROM_PLAYER_Q * MIN_DIST_FROM_PLAYER_Q) {
+    if (dx * dx + dy * dy >= minDist * minDist) {
       out[0] = cx;
       out[1] = cy;
       return;
@@ -140,7 +150,6 @@ export function spawnSingularity(w: World): number {
   return idx;
 }
 
-/** Ткач — сразу пара узлов с противоположными фазами орбиты. */
 export function spawnWeaverPair(w: World): void {
   const st = w.store;
   pickSpawnPoint(w, point);
@@ -162,7 +171,6 @@ export function spawnWeaverPair(w: World): void {
   }
 }
 
-/** Босс 5-го сектора: один, по центру верхней трети арены. */
 export function spawnBossGuard(w: World): number {
   const st = w.store;
   const idx = st.spawn(
@@ -181,7 +189,6 @@ export function spawnBossGuard(w: World): number {
   return idx;
 }
 
-/** Выбор врага по сектору и номеру волны — детерминированно. */
 function pickKind(w: World): number {
   const d = w.run;
   const s = d.sectorIndex;
@@ -194,13 +201,17 @@ function pickKind(w: World): number {
   return KIND_SHARD;
 }
 
+/**
+ * Волны. Спавн НЕ блокируется сжатием арены: иначе при недобитой цели
+ * игрок оставался без врагов и погибал от стен. Точки появления при
+ * этом всегда внутри сузившихся границ.
+ */
 export function updateSpawns(w: World): void {
   const st = w.store;
   const d = w.run;
 
-  if (d.compressing || d.sectorCleared || d.runOver) return;
+  if (d.sectorCleared || d.runOver) return;
 
-  // Босс-сектор: один босс вместо волн.
   if (d.sectorIndex % 5 === 0) {
     if (!d.bossSpawned) {
       spawnBossGuard(w);
@@ -240,5 +251,5 @@ export function updateSpawns(w: World): void {
       break;
   }
 
-  d.spawnCooldownTicks = RESPAWN_TICKS;
+  d.spawnCooldownTicks = d.compressing ? COMPRESS_RESPAWN_TICKS : RESPAWN_TICKS;
 }
