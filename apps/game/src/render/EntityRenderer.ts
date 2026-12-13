@@ -44,6 +44,7 @@ const PARRY_COLOR = 0x00f3ff;
 
 const WALL_NORMAL = { r: 0.35, g: 0.85, b: 0.95 };
 const WALL_HOT = { r: 1.0, g: 0.28, b: 0.2 };
+const WALL_CLOSING = { r: 1.0, g: 0.42, b: 0.1 };
 
 export class EntityRenderer {
   private readonly pts = new Float64Array(16);
@@ -53,11 +54,15 @@ export class EntityRenderer {
 
   constructor(private readonly proj: Projection) {}
 
-  drawArena(glow: Batch, core: Batch, overheatTicks: number): void {
-    const x0 = this.proj.ox;
-    const y0 = this.proj.oy;
-    const x1 = this.proj.ox + this.proj.arenaPxW;
-    const y1 = this.proj.oy + this.proj.arenaPxH;
+  drawArena(glow: Batch, core: Batch, overheatTicks: number, wallInsetQ: number): void {
+    const insetPx = this.proj.metersToPx(wallInsetQ / Q);
+
+    const x0 = this.proj.ox + insetPx;
+    const y0 = this.proj.oy + insetPx;
+    const x1 = this.proj.ox + this.proj.arenaPxW - insetPx;
+    const y1 = this.proj.oy + this.proj.arenaPxH - insetPx;
+
+    if (x1 <= x0 || y1 <= y0) return;
 
     const w = this.wall;
     w[0] = x0; w[1] = y0;
@@ -66,16 +71,17 @@ export class EntityRenderer {
     w[6] = x0; w[7] = y1;
 
     const hot = overheatTicks > 0;
-    const c = hot ? WALL_HOT : WALL_NORMAL;
+    const closing = wallInsetQ > 0;
+    const c = hot ? WALL_HOT : closing ? WALL_CLOSING : WALL_NORMAL;
 
     strokePolyline(glow, core, w, 4, true, {
       r: c.r,
       g: c.g,
       b: c.b,
-      width: hot ? 2.2 : 1.4,
-      glowWidth: hot ? 16 : 8,
-      glowAlpha: hot ? 0.75 : 0.35,
-      coreAlpha: hot ? 1 : 0.7,
+      width: hot || closing ? 2.2 : 1.4,
+      glowWidth: hot || closing ? 16 : 8,
+      glowAlpha: hot || closing ? 0.75 : 0.35,
+      coreAlpha: hot || closing ? 1 : 0.7,
     });
   }
 
