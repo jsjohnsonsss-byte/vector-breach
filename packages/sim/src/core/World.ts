@@ -129,7 +129,6 @@ export class World {
       this.store.hp[p] += fromInt(1);
       this.store.sides[p] = sidesForHp(this.store.hp[p] >> 10);
     } else {
-      // Апгрейд случайного имеющегося модуля.
       const owned: number[] = [];
       for (let i = 0; i < d.cardLevels.length; i++) {
         if (d.cardLevels[i] > 0 && d.cardLevels[i] < 3) owned.push(i);
@@ -182,6 +181,7 @@ export class World {
     d.killsSincePulse = 0;
     d.pulseTicks = 0;
     d.pulseCooldown = 0;
+    d.pulseCount = 0;
     d.hitStopTicks = 0;
     d.parryCount = 0;
     d.parryFlashTicks = 0;
