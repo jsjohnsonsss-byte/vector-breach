@@ -1,4 +1,4 @@
-import { ONE, fromInt } from '../math/Fx';
+import { ONE, fromFloat, fromInt } from '../math/Fx';
 import { deriveStreams, Rng, STREAM_COUNT } from '../math/Rng';
 import { CommandBuffer } from './Command';
 import { EntityStore, FACTION_PLAYER, KIND_PLAYER } from './EntityStore';
@@ -50,7 +50,7 @@ export class World {
 
     this.store = new EntityStore();
     this.commands = new CommandBuffer();
-    this.run = new RunState();
+    this.run = new RunState(this.store.capacity);
 
     const streams = deriveStreams(this.runSeed);
     const rng: Rng[] = [];
@@ -109,6 +109,12 @@ export class World {
     d.kills = 0;
     d.score = 0;
     d.spawnCooldownTicks = 0;
+    d.waveIndex = 0;
+    d.pulseTicks = 0;
+    d.pulseCooldown = 0;
+    d.hitStopTicks = 0;
+    d.parryCount = 0;
+    d.trail.clear();
     d.dragActive = false;
     d.aiming = false;
     d.pathCount = 0;
