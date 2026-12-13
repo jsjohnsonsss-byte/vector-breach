@@ -6,9 +6,11 @@ import { BtLatency } from './BtLatency';
 import { AudioLifecycle, type LifecycleTarget } from './AudioLifecycle';
 import { intensityFor } from './AdaptiveLayers';
 import { DEFAULT_TRACK, type TrackDef } from './Track';
-import { fade, glide } from './dsp/Envelope';
+import { fade, glide, pluck } from './dsp/Envelope';
+import { semitoneFreq } from './dsp/Pentatonic';
 
 export type MusicMode = 'hub' | 'run';
+export type LayerId = 'bass' | 'drums' | 'arp' | 'pad' | 'lead';
 
 export interface AudioFrame {
   aiming: boolean;
@@ -88,7 +90,6 @@ export class AudioEngine implements LifecycleTarget {
     if (this.ctx.state === 'suspended') void this.ctx.resume();
   }
 
-  /** Смена трека из студии админки — применяется на лету. */
   setTrack(track: TrackDef): void {
     this.track = track;
     this.seq?.setTrack(track);
@@ -96,6 +97,137 @@ export class AudioEngine implements LifecycleTarget {
 
   getTrack(): TrackDef {
     return this.track;
+  }
+
+  /**
+   * Предпрослушивание слоя: короткий фрагмент из четырёх шагов.
+   * Позволяет услышать слой сразу, не полагаясь на описание.
+   */
+  preview(layer: LayerId): void {
+    this.unlock();
+
+    const ctx = this.ctx;
+    const out = this.musicBus;
+    if (ctx === null || out === null) return;
+
+    const tr = this.track;
+    const t0 = ctx.currentTime + 0.02;
+    const stepSec = 60 / Math.max(30, tr.bpm) / 4;
+    const root = tr.root;
+    const dur = stepSec * 3 * Math.max(0.3, tr.decay);
+
+    if (layer === 'bass') {
+      for (let i = 0; i < 4; i++) {
+        this.prevTone(ctx, out, tr.bassWave, semitoneFreq(55, root), t0 + i * stepSec * 4, dur, tr.bassGain, tr.bassCutoff, tr.detune * 0.25);
+      }
+      return;
+    }
+
+    if (layer === 'drums') {
+      for (let i = 0; i < 4; i++) {
+        this.prevKick(ctx, out, t0 + i * stepSec * 4, tr.drumsGain);
+        this.prevHat(ctx, out, t0 + i * stepSec * 4 + stepSec * 2, tr.drumsGain * 0.16 * tr.hatDrive);
+      }
+      return;
+    }
+
+    if (layer === 'arp') {
+      const deg = [0, 3, 7, 10];
+      for (let i = 0; i < 8; i++) {
+        this.prevTone(
+          ctx, out, tr.arpWave,
+          semitoneFreq(55 * Math.pow(2, tr.arpOctave), root + deg[i % 4]),
+          t0 + i * stepSec * 2,
+          dur * 0.6,
+          tr.arpGain,
+          tr.cutoff,
+          tr.detune,
+        );
+      }
+      return;
+    }
+
+    if (layer === 'pad') {
+      this.prevTone(ctx, out, tr.padWave, semitoneFreq(110, root + 3), t0, dur * 3, tr.padGain, tr.cutoff * 0.6, 0);
+      this.prevTone(ctx, out, tr.padWave, semitoneFreq(110, root + 7), t0, dur * 3, tr.padGain * 0.8, tr.cutoff * 0.6, 0);
+      return;
+    }
+
+    this.prevTone(ctx, out, tr.leadWave, semitoneFreq(220, root + 12), t0, dur * 3, tr.leadGain, tr.leadCutoff, tr.detune);
+  }
+
+  private prevTone(
+    ctx: AudioContext,
+    out: AudioNode,
+    type: OscillatorType,
+    freq: number,
+    time: number,
+    dur: number,
+    peak: number,
+    cutoff: number,
+    detune: number,
+  ): void {
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    const f = ctx.createBiquadFilter();
+
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, time);
+    if (detune !== 0) osc.detune.setValueAtTime(detune, time);
+
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(cutoff, time);
+    f.Q.setValueAtTime(5, time);
+
+    pluck(g.gain, time, peak, 0.01, dur);
+    osc.connect(f);
+    f.connect(g);
+    g.connect(out);
+    osc.start(time);
+    osc.stop(time + dur + 0.08);
+  }
+
+  private prevKick(ctx: AudioContext, out: AudioNode, time: number, gain: number): void {
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(118, time);
+    osc.frequency.exponentialRampToValueAtTime(42, time + 0.13);
+
+    pluck(g.gain, time, gain, 0.004, 0.16);
+    osc.connect(g);
+    g.connect(out);
+    osc.start(time);
+    osc.stop(time + 0.24);
+  }
+
+  private prevHat(ctx: AudioContext, out: AudioNode, time: number, gain: number): void {
+    const len = Math.floor(ctx.sampleRate * 0.06);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+
+    let s = 0x2468ace;
+    for (let i = 0; i < len; i++) {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      data[i] = (s / 4294967296) * 2 - 1;
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const f = ctx.createBiquadFilter();
+    f.type = 'highpass';
+    f.frequency.setValueAtTime(7000, time);
+
+    const g = ctx.createGain();
+    pluck(g.gain, time, gain, 0.002, 0.045);
+
+    src.connect(f);
+    f.connect(g);
+    g.connect(out);
+    src.start(time);
+    src.stop(time + 0.09);
   }
 
   setVolumes(masterPercent: number, musicPercent: number, sfxPercent: number): void {
