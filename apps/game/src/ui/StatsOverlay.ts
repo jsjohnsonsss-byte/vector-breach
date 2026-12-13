@@ -1,9 +1,5 @@
 import type { World } from '@vb/sim';
 
-/**
- * Счётчики забега: сектор, таймер, цель, счёт, парирования.
- * Текст — только DOM, чтобы не тащить в рендерер шрифтовой атлас.
- */
 export class StatsOverlay {
   private readonly root: HTMLDivElement;
   private acc = 0;
@@ -49,8 +45,9 @@ export class StatsOverlay {
       timer = `${m}:${s < 10 ? '0' : ''}${s}`;
     }
 
+    const boss = d.sectorIndex % 5 === 0 ? '  ·  БОСС' : '';
     const text =
-      `СЕКТОР ${d.sectorIndex}  ·  ${timer}\n` +
+      `СЕКТОР ${d.sectorIndex}${boss}  ·  ${timer}\n` +
       `ЦЕЛЬ ${d.sectorKills}/${d.sectorTargetKills}  ·  СЧЁТ ${d.score}  ·  ПАРИЙ ${d.parryCount}`;
 
     if (text === this.last) return;
