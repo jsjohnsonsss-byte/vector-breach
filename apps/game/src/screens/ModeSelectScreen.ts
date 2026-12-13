@@ -1,0 +1,184 @@
+import { DIFFICULTIES, MODE_DEFS } from '@vb/sim';
+import type { ModeStore } from '../modes/ModeStore';
+import { t } from '../ui/i18n';
+
+export interface ModeSelectHandlers {
+  onBack: () => void;
+  onStart: (mode: number, difficulty: number) => void;
+}
+
+/** Выбор режима и сложности с личными рекордами. */
+export class ModeSelectScreen {
+  private readonly root: HTMLDivElement;
+  private readonly body: HTMLDivElement;
+  private readonly store: ModeStore;
+  private readonly handlers: ModeSelectHandlers;
+
+  private selectedMode = 0;
+  private selectedDiff = 1;
+
+  constructor(host: HTMLElement, store: ModeStore, handlers: ModeSelectHandlers) {
+    this.store = store;
+    this.handlers = handlers;
+
+    this.root = document.createElement('div');
+    this.root.style.cssText = [
+      'position:fixed', 'inset:0', 'display:none', 'flex-direction:column',
+      'background:rgba(4,6,10,0.98)', 'z-index:9991',
+      'font-family:ui-monospace,monospace', 'color:#9fe9f2', 'pointer-events:auto',
+    ].join(';');
+
+    const head = document.createElement('div');
+    head.style.cssText = [
+      'display:flex', 'align-items:center', 'gap:12px',
+      'padding:calc(12px + env(safe-area-inset-top)) 16px 12px',
+      'border-bottom:1px solid rgba(0,243,255,0.18)',
+    ].join(';');
+
+    const back = document.createElement('button');
+    back.textContent = t('back');
+    back.style.cssText = [
+      'padding:8px 14px', 'border-radius:7px', 'background:transparent',
+      'border:1px solid rgba(0,243,255,0.45)', 'color:#00F3FF',
+      'font:700 12px/1 ui-monospace,monospace', 'letter-spacing:0.14em', 'cursor:pointer',
+    ].join(';');
+    back.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      handlers.onBack();
+    });
+
+    const caption = document.createElement('div');
+    caption.textContent = t('modes');
+    caption.style.cssText = 'font:700 13px/1 ui-monospace,monospace;letter-spacing:0.18em';
+
+    head.appendChild(back);
+    head.appendChild(caption);
+
+    this.body = document.createElement('div');
+    this.body.style.cssText = [
+      'flex:1', 'overflow-y:auto',
+      'padding:14px 14px calc(24px + env(safe-area-inset-bottom))',
+      '-webkit-overflow-scrolling:touch',
+    ].join(';');
+
+    this.root.appendChild(head);
+    this.root.appendChild(this.body);
+    host.appendChild(this.root);
+  }
+
+  setVisible(visible: boolean): void {
+    this.root.style.display = visible ? 'flex' : 'none';
+    if (visible) this.render();
+  }
+
+  setDifficulty(diff: number): void {
+    this.selectedDiff = diff;
+    if (this.root.style.display !== 'none') this.render();
+  }
+
+  private render(): void {
+    this.body.textContent = '';
+
+    for (const def of MODE_DEFS) {
+      const rec = this.store.get(def.id, this.selectedDiff);
+      const active = def.id === this.selectedMode;
+
+      const card = document.createElement('button');
+      card.style.cssText = [
+        'display:block', 'width:100%', 'text-align:left',
+        'padding:11px 12px', 'margin-bottom:7px', 'border-radius:8px',
+        `border:1px solid ${active ? 'rgba(0,243,255,0.85)' : 'rgba(0,243,255,0.16)'}`,
+        `background:${active ? 'rgba(0,40,52,0.45)' : 'rgba(0,0,0,0.35)'}`,
+        'cursor:pointer',
+      ].join(';');
+      card.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        this.selectedMode = def.id;
+        this.render();
+      });
+
+      const name = document.createElement('div');
+      name.textContent = def.name;
+      name.style.cssText =
+        `color:${active ? '#00F3FF' : 'rgba(191,239,245,0.72)'};` +
+        'font:700 12px/1.2 ui-monospace,monospace;letter-spacing:0.1em';
+
+      const hint = document.createElement('div');
+      hint.textContent = def.hint;
+      hint.style.cssText =
+        'margin-top:4px;color:rgba(191,239,245,0.4);font:9px/1.4 ui-monospace,monospace';
+
+      const best = document.createElement('div');
+      const depth = def.id === 1 ? `  ·  ${t('depth')} ${rec.bestDepth}` : '';
+      best.textContent =
+        `${t('modeBest')} ${rec.bestScore}${depth}  ·  ${t('modeWins')} ${rec.wins}`;
+      best.style.cssText =
+        'margin-top:5px;color:rgba(0,255,156,0.65);font:9px/1 ui-monospace,monospace';
+
+      card.appendChild(name);
+      card.appendChild(hint);
+      card.appendChild(best);
+      this.body.appendChild(card);
+    }
+
+    const diffHead = document.createElement('div');
+    diffHead.textContent = t('difficulty');
+    diffHead.style.cssText = [
+      'margin:16px 0 7px', 'color:rgba(0,243,255,0.75)',
+      'font:700 10px/1 ui-monospace,monospace', 'letter-spacing:0.22em',
+    ].join(';');
+    this.body.appendChild(diffHead);
+
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:5px;flex-wrap:wrap';
+
+    for (const diff of DIFFICULTIES) {
+      const active = diff.id === this.selectedDiff;
+      const b = document.createElement('button');
+      b.textContent = diff.name;
+      b.style.cssText = [
+        'flex:1 0 30%', 'padding:9px 4px', 'border-radius:6px', 'cursor:pointer',
+        'background:transparent',
+        `border:1px solid ${active ? 'rgba(255,179,0,0.85)' : 'rgba(191,239,245,0.18)'}`,
+        `color:${active ? '#FFB300' : 'rgba(191,239,245,0.6)'}`,
+        'font:700 8px/1 ui-monospace,monospace', 'letter-spacing:0.08em',
+      ].join(';');
+      b.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        this.selectedDiff = diff.id;
+        this.render();
+      });
+      row.appendChild(b);
+    }
+
+    this.body.appendChild(row);
+
+    const diffHint = document.createElement('div');
+    const d = DIFFICULTIES.find((x) => x.id === this.selectedDiff);
+    diffHint.textContent = d === undefined ? '' : d.hint;
+    diffHint.style.cssText =
+      'margin-top:7px;color:rgba(191,239,245,0.35);font:9px/1.4 ui-monospace,monospace';
+    this.body.appendChild(diffHint);
+
+    const note = document.createElement('div');
+    note.textContent = t('modesHint');
+    note.style.cssText =
+      'margin-top:10px;color:rgba(191,239,245,0.35);font:9px/1.5 ui-monospace,monospace';
+    this.body.appendChild(note);
+
+    const start = document.createElement('button');
+    start.textContent = t('startMode');
+    start.style.cssText = [
+      'width:100%', 'margin-top:14px', 'padding:13px', 'border-radius:9px',
+      'background:transparent', 'border:1.5px solid rgba(0,243,255,0.85)',
+      'color:#00F3FF', 'font:700 12px/1 ui-monospace,monospace',
+      'letter-spacing:0.16em', 'cursor:pointer',
+      'box-shadow:0 0 22px rgba(0,243,255,0.22) inset',
+    ].join(';');
+    start.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      this.handlers.onStart(this.selectedMode, this.selectedDiff);
+    });
+    this.body.appendChild(start);
+  }
+}
