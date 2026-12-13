@@ -25,7 +25,6 @@ export class TutorialDirector {
   private readonly onFinish: (completed: boolean) => void;
 
   private prevKills = 0;
-  private prevParry = 0;
   private prevDashCount = 0;
   private prevAiming = false;
 
@@ -56,7 +55,6 @@ export class TutorialDirector {
 
     const d = w.run;
     this.prevKills = d.kills;
-    this.prevParry = d.parryCount;
     this.prevDashCount = d.dashCount;
     this.prevAiming = d.aiming;
 
@@ -112,7 +110,6 @@ export class TutorialDirector {
     const done = step.done(w, this.ctx);
 
     this.prevKills = d.kills;
-    this.prevParry = d.parryCount;
     this.prevDashCount = d.dashCount;
     this.prevAiming = d.aiming;
 
