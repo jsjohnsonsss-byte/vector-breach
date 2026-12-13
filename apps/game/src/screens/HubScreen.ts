@@ -7,6 +7,7 @@ export interface HubActions {
   onTutorial: () => void;
   onProfile: () => void;
   onChat: () => void;
+  onRating: () => void;
   onSettings: () => void;
   onAdmin: () => void;
 }
@@ -32,7 +33,7 @@ export class HubScreen {
       'background:radial-gradient(circle at 50% 38%, rgba(0,40,55,0.55), rgba(5,5,8,0.94) 70%)',
       'z-index:9990',
       'font-family:ui-monospace,monospace',
-      'padding:24px',
+      'padding:20px',
       'box-sizing:border-box',
       'text-align:center',
       'pointer-events:auto',
@@ -41,7 +42,7 @@ export class HubScreen {
     const title = document.createElement('div');
     title.style.cssText = [
       'color:#00F3FF',
-      'font:700 28px/1.1 ui-monospace,monospace',
+      'font:700 26px/1.1 ui-monospace,monospace',
       'letter-spacing:0.14em',
       'text-shadow:0 0 18px rgba(0,243,255,0.55), 0 0 46px rgba(0,243,255,0.22)',
     ].join(';');
@@ -58,38 +59,47 @@ export class HubScreen {
 
     this.record = document.createElement('div');
     this.record.style.cssText = [
-      'margin-top:20px',
-      'padding:10px 14px',
+      'margin-top:18px',
+      'padding:9px 13px',
       'border:1px solid rgba(0,243,255,0.22)',
       'border-radius:8px',
       'background:rgba(0,0,0,0.5)',
       'color:#9fe9f2',
-      'font:11px/1.7 ui-monospace,monospace',
+      'font:10px/1.65 ui-monospace,monospace',
       'letter-spacing:0.05em',
       'white-space:pre-line',
-      'min-width:210px',
+      'min-width:214px',
     ].join(';');
 
     const play = this.button(t('play'), true, actions.onPlay);
-    play.style.marginTop = '18px';
+    play.style.marginTop = '16px';
 
     const tutorial = this.button(t('tutorial'), false, actions.onTutorial);
     tutorial.style.marginTop = '8px';
 
-    const row = document.createElement('div');
-    row.style.cssText = 'display:flex;gap:8px;margin-top:8px';
+    const rowA = document.createElement('div');
+    rowA.style.cssText = 'display:flex;gap:8px;margin-top:8px';
 
     const profile = this.button(t('profile'), false, actions.onProfile);
     profile.style.minWidth = '101px';
 
+    const rating = this.button(t('rating'), false, actions.onRating);
+    rating.style.minWidth = '101px';
+
+    rowA.appendChild(profile);
+    rowA.appendChild(rating);
+
+    const rowB = document.createElement('div');
+    rowB.style.cssText = 'display:flex;gap:8px;margin-top:8px';
+
     const chat = this.button(t('chat'), false, actions.onChat);
     chat.style.minWidth = '101px';
 
-    row.appendChild(profile);
-    row.appendChild(chat);
-
     const settings = this.button(t('settings'), false, actions.onSettings);
-    settings.style.marginTop = '8px';
+    settings.style.minWidth = '101px';
+
+    rowB.appendChild(chat);
+    rowB.appendChild(settings);
 
     this.adminBtn = this.button(t('admin'), false, () => this.onAdminRef());
     this.adminBtn.style.marginTop = '8px';
@@ -100,8 +110,8 @@ export class HubScreen {
     const phones = document.createElement('div');
     phones.textContent = t('headphones');
     phones.style.cssText = [
-      'margin-top:20px',
-      'padding:6px 12px',
+      'margin-top:16px',
+      'padding:5px 11px',
       'border:1px solid rgba(0,243,255,0.3)',
       'border-radius:20px',
       'color:rgba(0,243,255,0.8)',
@@ -110,25 +120,15 @@ export class HubScreen {
       'background:rgba(0,20,26,0.5)',
     ].join(';');
 
-    const hint = document.createElement('div');
-    hint.style.cssText = [
-      'margin-top:14px',
-      'color:rgba(191,239,245,0.45)',
-      'font:10px/1.5 ui-monospace,monospace',
-      'letter-spacing:0.08em',
-    ].join(';');
-    hint.textContent = t('hintHub');
-
     this.root.appendChild(title);
     this.root.appendChild(sub);
     this.root.appendChild(this.record);
     this.root.appendChild(play);
     this.root.appendChild(tutorial);
-    this.root.appendChild(row);
-    this.root.appendChild(settings);
+    this.root.appendChild(rowA);
+    this.root.appendChild(rowB);
     this.root.appendChild(this.adminBtn);
     this.root.appendChild(phones);
-    this.root.appendChild(hint);
     host.appendChild(this.root);
   }
 
