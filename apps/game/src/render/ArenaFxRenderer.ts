@@ -16,7 +16,6 @@ export class ArenaFxRenderer {
   private readonly seg = new Float64Array(4);
   private readonly diamond = new Float64Array(8);
   private readonly ring = new Float64Array(40);
-  private readonly thick = new Float64Array(8);
 
   constructor(private readonly proj: Projection) {}
 
@@ -48,7 +47,6 @@ export class ArenaFxRenderer {
     for (const [ax, ay, bx, by, flashIdx] of edges) {
       const flash = world.wallFlash[flashIdx] / WALL_FLASH_TICKS;
 
-      // Широкая мягкая подложка — «свечение 2020-х».
       s[0] = ax; s[1] = ay; s[2] = bx; s[3] = by;
       strokePolyline(glow, core, s, 2, false, {
         r: baseR, g: baseG, b: baseB,
@@ -58,7 +56,6 @@ export class ArenaFxRenderer {
         coreAlpha: 0.6,
       });
 
-      // Вспышка удара: ярко-белая полоса поверх.
       if (flash > 0) {
         s[0] = ax; s[1] = ay; s[2] = bx; s[3] = by;
         strokePolyline(glow, core, s, 2, false, {
@@ -70,7 +67,6 @@ export class ArenaFxRenderer {
         });
       }
 
-      // Градиентные импульсы по ребру.
       for (let k = 0; k < EDGE_DIV / 6; k++) {
         const phase = (t * 0.38 + k / (EDGE_DIV / 6) + flashIdx * 0.11) % 1;
         const len = 0.055 + 0.02 * Math.sin(t * 2 + k);
@@ -125,9 +121,6 @@ export class ArenaFxRenderer {
       const flash = f.rectFlash[k] / 16;
       const breathe = 0.55 + 0.45 * pulse;
 
-      // Тело плиты: тёмная стеклянная заливка.
-      s[0] = left; s[1] = top; s[2] = right; s[3] = top;
-      s[4] = right; s[5] = top; s[6] = right; s[7] = bottom;
       fillSegment(fill, left, top, right, top, hpx, 0.045, 0.06, 0.10, 1);
       fillSegment(fill, left, bottom, right, bottom, hpx, 0.045, 0.06, 0.10, 1);
 
@@ -149,18 +142,15 @@ export class ArenaFxRenderer {
         });
       }
 
-      // Внутренние линии решётки.
       for (let g = 1; g < 3; g++) {
         const gy = top + (hpx * g) / 3;
         fillSegment(glow, left + 3, gy, right - 3, gy, 1, 0.3, 0.7, 0.8, 0.12 + flash * 0.2);
       }
 
-      // Сканирующая линия.
       const scan = (t * 0.32 + k * 0.19) % 1;
       const sy = top + hpx * scan;
       fillSegment(core, left + 2, sy, right - 2, sy, 1.3, 0.6, 1, 1, 0.42 + flash * 0.4);
 
-      // Ядро-ромб.
       const sz = Math.min(wpx, hpx) * 0.15 * (0.85 + 0.3 * pulse);
       const dm = this.diamond;
       dm[0] = cx; dm[1] = cy - sz;
@@ -197,7 +187,6 @@ export class ArenaFxRenderer {
         coreAlpha: 0.8,
       });
 
-      // Второе кольцо поменьше — глубина.
       for (let i = 0; i < SIDES; i++) {
         const a = -spin * 1.4 + (i / SIDES) * Math.PI * 2;
         this.ring[i * 2] = hx + Math.cos(a) * hr * 0.6;
