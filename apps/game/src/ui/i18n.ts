@@ -6,6 +6,7 @@ const DICT = {
   settings: 'НАСТРОЙКИ',
   profile: 'ПРОФИЛЬ',
   chat: 'ЧАТ',
+  clan: 'КЛАН',
   rating: 'РЕЙТИНГ',
   admin: 'АДМИНКА',
   account: 'АККАУНТ',
@@ -51,11 +52,7 @@ const DICT = {
   verified: 'ПРОВЕРЕН',
   unverified: 'НЕ ПРОВЕРЕН',
   boardEmpty: 'Пока пусто — пройди забег',
-  boardNote: 'ЭТАЛОН — ориентир для сравнения, не живой игрок. Мировой рейтинг подключается вместе с сервером.',
-  submitOk: 'забег отправлен',
-  submitFail: 'забег не принят',
-  verifyOk: 'реплей совпал',
-  verifyFail: 'реплей не совпал',
+  boardNote: 'ЭТАЛОН — ориентир для сравнения, не живой игрок. Мировой рейтинг подключается с сервером.',
 } as const;
 
 export type I18nKey = keyof typeof DICT;
