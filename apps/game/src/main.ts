@@ -1,4 +1,5 @@
 import { World, runSelfCheck } from '@vb/sim';
+import { AudioEngine } from '@vb/audio';
 import { createSurface } from './gl/Context';
 import { Program, SOLID_VS, SOLID_FS } from './gl/Program';
 import { Batch } from './gl/Batch';
@@ -30,6 +31,7 @@ import { AndroidBridge } from './platform/AndroidBridge';
 import { FixedClock } from './game/FixedClock';
 import { InputSampler } from './game/InputSampler';
 import { InputQuantizer } from './game/InputQuantizer';
+import { AudioBridge } from './game/AudioBridge';
 
 const RUN_SEED = 20261213;
 
@@ -67,6 +69,9 @@ function boot(): void {
   const save = new SaveStore();
   const settings = new SettingsStore(save);
 
+  const audio = new AudioEngine();
+  const audioBridge = new AudioBridge(audio);
+
   const proj = new Projection();
   const entities = new EntityRenderer(proj);
   const trajectory = new TrajectoryRenderer(proj);
@@ -84,9 +89,15 @@ function boot(): void {
   });
   new InputSampler(canvas, (kind, sx, sy) => quantizer.on(kind, sx, sy));
 
+  // Аудио разблокируется первым же касанием (требование WebView).
+  const unlockAudio = (): void => audio.unlock();
+  canvas.addEventListener('pointerdown', unlockAudio, { passive: true });
+  window.addEventListener('pointerdown', unlockAudio, { passive: true });
+
   let screen: ScreenId = 'hub';
   let deathCommitted = false;
   let overlayShown = false;
+  let volAcc = 0;
 
   const menuButton = new RunMenuButton(host, () => showHub());
 
@@ -140,6 +151,11 @@ function boot(): void {
     () => save.resetProgress(),
   );
 
+  function pushVolumes(): void {
+    const s = settings.current;
+    audio.setVolumes(s.masterVolume, s.musicVolume, s.sfxVolume);
+  }
+
   function startRun(forceTutorial: boolean): void {
     if (world.run.dead) world.restart();
     settings.applyToWorld(world);
@@ -153,6 +169,10 @@ function boot(): void {
     cardPick.hide();
     terminal.hide();
     menuButton.setVisible(true);
+
+    audio.setMode('run');
+    audioBridge.reset(world);
+    pushVolumes();
 
     if (forceTutorial || !save.data.flags.tutorialSeen) tutorial.begin(world);
     else tutorial.stop();
@@ -169,6 +189,9 @@ function boot(): void {
     hub.setVisible(true);
     settingsScreen.setVisible(false);
     death.setVisible(false);
+
+    audio.setMode('hub');
+    audio.ui();
   }
 
   function showSettings(): void {
@@ -179,9 +202,11 @@ function boot(): void {
     menuButton.setVisible(false);
     hub.setVisible(false);
     settingsScreen.setVisible(true);
+    audio.ui();
   }
 
   showHub();
+  pushVolumes();
 
   const snap: DiagnosticsSnapshot = {
     fps: 0, frameMs: 0, drawCalls: 0, vertices: 0, dpr: 1, cssW: 0, cssH: 0,
@@ -209,6 +234,8 @@ function boot(): void {
       for (let i = 0; i < steps; i++) world.step();
       if (tutorial.active) tutorial.tick(world);
 
+      audioBridge.tick(world, rawMs);
+
       const r = world.run;
       if (r.pendingCardPick && !overlayShown) {
         overlayShown = true;
@@ -233,6 +260,20 @@ function boot(): void {
         deathCommitted = false;
       }
     }
+
+    // Громкости подтягиваются раз в полсекунды — настройки меняются редко.
+    volAcc += rawMs;
+    if (volAcc >= 500) {
+      volAcc = 0;
+      pushVolumes();
+    }
+
+    audio.update(rawMs, {
+      aiming: world.run.aiming,
+      overdriveMult: world.run.overdriveQ / 1024,
+      running: screen === 'run' && !world.run.pendingCardPick && !world.run.pendingTerminal,
+      dead: world.run.dead,
+    });
 
     fpsAccum += rawMs;
     fpsFrames++;
