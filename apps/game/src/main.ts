@@ -1,4 +1,8 @@
-import { World, ReplayRecorder, runSelfCheck, startBossFight, endBossFight } from '@vb/sim';
+import {
+  World, ReplayRecorder, runSelfCheck, startBossFight, GhostWorld,
+  difficultyById, stageFirstLevel,
+} from '@vb/sim';
+import type { RunReplay } from '@vb/sim';
 import { AudioEngine } from '@vb/audio';
 import { createSurface } from './gl/Context';
 import { Program, SOLID_VS, SOLID_FS } from './gl/Program';
@@ -13,6 +17,8 @@ import { ArcRenderer } from './render/ArcRenderer';
 import { HealthBarRenderer } from './render/HealthBarRenderer';
 import { SectorTrackRenderer } from './render/SectorTrackRenderer';
 import { HudRenderer } from './render/HudRenderer';
+import { ArenaFxRenderer } from './render/ArenaFxRenderer';
+import { GhostRenderer } from './render/GhostRenderer';
 import { Projection } from './render/Projection';
 import { setPlayerPalette } from './render/palette';
 import { Diagnostics, type DiagnosticsSnapshot } from './debug/Diagnostics';
@@ -40,6 +46,8 @@ import { LeaderboardScreen } from './screens/LeaderboardScreen';
 import { ClanScreen } from './screens/ClanScreen';
 import { ClanCreateScreen } from './screens/ClanCreateScreen';
 import { TreeScreen } from './screens/TreeScreen';
+import { ModeSelectScreen } from './screens/ModeSelectScreen';
+import { StageSelectScreen } from './screens/StageSelectScreen';
 import { AdminScreen } from './admin/AdminScreen';
 import { AdminAccess } from './admin/AdminAccess';
 import { AdminStore } from './admin/AdminStore';
@@ -57,9 +65,11 @@ import { AccountService } from './account/AccountService';
 import { LeaderboardService } from './leaderboard/LeaderboardService';
 import { ClanSystem } from './clan/ClanSystem';
 import { TreeStore } from './progression/TreeStore';
+import { ModeStore } from './modes/ModeStore';
 import { ProgressEngine } from './meta/ProgressEngine';
 import { paletteHex } from './meta/cosmetics';
 import { ChatStub } from './chat/ChatStub';
+import { loadBestEntry, saveBestReplay } from './duel/BestRun';
 
 const RUN_SEED = 20261213;
 
@@ -76,6 +86,8 @@ type ScreenId =
   | 'clan'
   | 'clanCreate'
   | 'tree'
+  | 'modes'
+  | 'stages'
   | 'admin';
 
 function boot(): void {
@@ -104,13 +116,13 @@ function boot(): void {
   new SimCheckPanel(host, simReport);
 
   const det = checkDeterminism(RUN_SEED, 10000);
-  const world = new World({ runSeed: RUN_SEED });
   const clock = new FixedClock(8);
 
   const save = new SaveStore();
   const settings = new SettingsStore(save);
   const progress = new ProgressEngine();
   const tree = new TreeStore(save);
+  const modeStore = new ModeStore();
 
   const adminAccess = new AdminAccess(save);
   const adminStore = new AdminStore(save);
@@ -135,6 +147,8 @@ function boot(): void {
   const arcs = new ArcRenderer(proj);
   const bars = new HealthBarRenderer(proj);
   const sectorTrack = new SectorTrackRenderer();
+  const arenaFx = new ArenaFxRenderer(proj);
+  const ghostRenderer = new GhostRenderer(proj);
   const hud = new HudRenderer(proj);
   const worldPanel = new WorldPanel(host, det);
   const stats = new StatsOverlay(host);
@@ -143,6 +157,13 @@ function boot(): void {
   const toast = new AchievementToast(host);
   const backdrop = new HubBackdrop(host);
   const bossHud = new BossHud(host, { onFinish: () => finishBossFight() });
+
+  let currentMode = 0;
+  let currentDiff = 1;
+  let world = new World({ runSeed: RUN_SEED, mode: 0, difficulty: 1 });
+
+  let ghost: GhostWorld | null = null;
+  let ghostTarget = 0;
 
   const quantizer = new InputQuantizer(
     {
@@ -198,7 +219,7 @@ function boot(): void {
   const menuButton = new RunMenuButton(host, () => showHub());
 
   const death = new DeathOverlay(host, {
-    onRestart: () => startRun(false),
+    onRestart: () => startRun(currentMode, currentDiff, false, 1),
     onHub: () => showHub(),
   });
 
@@ -237,15 +258,24 @@ function boot(): void {
     showHub();
   });
 
+  function setDifficulty(diff: number): void {
+    currentDiff = diff;
+    hub.setDifficulty(diff);
+    modesScreen.setDifficulty(diff);
+    stageScreen.setContext(diff);
+  }
+
   const hub = new HubScreen(host, {
-    onPlay: () => startRun(false),
-    onTutorial: () => startRun(true),
+    onPlay: () => startRun(0, currentDiff, false, 1),
+    onModes: () => showModes(),
+    onTutorial: () => startRun(0, currentDiff, true, 1),
     onProfile: () => showProfile(),
     onChat: () => showChat(),
     onClan: () => showClan(),
     onRating: () => showRating(),
     onSettings: () => showSettings(),
     onAdmin: () => showAdmin(),
+    onDifficulty: (diff) => setDifficulty(diff),
   });
 
   const settingsScreen = new SettingsScreen(host, settings, {
@@ -279,9 +309,7 @@ function boot(): void {
     host,
     account,
     () => showProfile(),
-    () => {
-      hub.refresh(save.data);
-    },
+    () => hub.refresh(save.data),
   );
 
   const ratingScreen = new LeaderboardScreen(
@@ -295,6 +323,23 @@ function boot(): void {
 
   const treeScreen = new TreeScreen(host, tree, () => showProfile(), () => {
     hub.refresh(save.data);
+  });
+
+  const modesScreen = new ModeSelectScreen(host, modeStore, {
+    onBack: () => showHub(),
+    onStart: (mode, diff) => {
+      currentDiff = diff;
+      hub.setDifficulty(diff);
+      stageScreen.setContext(diff);
+
+      if (mode === 1) showStages(1);
+      else startRun(mode, diff, false, 1);
+    },
+  });
+
+  const stageScreen = new StageSelectScreen(host, modeStore, {
+    onBack: () => showModes(),
+    onStart: (stage) => startRun(1, currentDiff, false, stageFirstLevel(stage)),
   });
 
   const clanScreen = new ClanScreen(
@@ -325,6 +370,8 @@ function boot(): void {
     accountScreen.setVisible(false);
     ratingScreen.setVisible(false);
     treeScreen.setVisible(false);
+    modesScreen.setVisible(false);
+    stageScreen.setVisible(false);
     clanScreen.setVisible(false);
     clanCreateScreen.setVisible(false);
     adminScreen.setVisible(false);
@@ -339,11 +386,26 @@ function boot(): void {
     audio.setVolumes(s.masterVolume, s.musicVolume, s.sfxVolume);
   }
 
-  function startRun(forceTutorial: boolean): void {
+  function startRun(mode: number, diff: number, forceTutorial: boolean, startLevel: number): void {
     bossMode = false;
     bossHud.setVisible(false);
 
-    if (world.run.dead || world.run.bossFight) world.restart();
+    currentMode = mode;
+    currentDiff = diff;
+
+    world = new World({ runSeed: RUN_SEED, mode, difficulty: diff, startLevel });
+
+    ghost = null;
+    ghostTarget = 0;
+
+    if (mode === 6) {
+      const best = loadBestEntry();
+      if (best !== null) {
+        ghost = new GhostWorld(best.replay);
+        ghostTarget = best.score;
+      }
+    }
+
     settings.applyToWorld(world);
     tree.applyToWorld(world);
     clock.reset();
@@ -360,18 +422,20 @@ function boot(): void {
     audioBridge.reset(world);
     pushVolumes();
 
-    if (forceTutorial || !save.data.flags.tutorialSeen) tutorial.begin(world);
+    if (mode === 0 && (forceTutorial || !save.data.flags.tutorialSeen)) tutorial.begin(world);
     else tutorial.stop();
   }
 
-  /** Отдельный бой с клановым боссом: 45 секунд в арене. */
+  /** Босс клана живёт в собственном мире и не касается основного. */
   function startBossFightRun(): void {
     if (!clanSystem.inClan) return;
 
     hideAll();
     screen = 'run';
     bossMode = true;
+    ghost = null;
 
+    world = new World({ runSeed: RUN_SEED, mode: 0, difficulty: currentDiff });
     startBossFight(world);
     settings.applyToWorld(world);
     tree.applyToWorld(world);
@@ -387,7 +451,7 @@ function boot(): void {
     pushVolumes();
   }
 
-  /** Запись результата боя и выход: попытка списывается только здесь. */
+  /** Выход из боя: результат пишется один раз, мир создаётся заново. */
   function finishBossFight(): void {
     if (!bossMode) return;
 
@@ -396,10 +460,57 @@ function boot(): void {
     console.info(`[boss] ${msg}`);
 
     recorder.stop();
-    endBossFight(world);
     bossHud.setVisible(false);
     bossMode = false;
+
+    // Чистый мир вместо очищенного: исключает любые остатки боя.
+    world = new World({ runSeed: RUN_SEED, mode: currentMode, difficulty: currentDiff });
+    clock.reset();
+
     showClan();
+  }
+
+  function commitRunResult(): void {
+    const r = world.run;
+    const win = r.victory;
+
+    save.recordRun({
+      score: r.score,
+      sector: r.sectorIndex,
+      kills: r.kills,
+      parries: r.parryCount,
+      cash: r.cash,
+    });
+    toast.push(progress.applyRun(world, save));
+
+    clanSystem.onRun({
+      score: r.score,
+      kills: r.kills,
+      parries: r.parryCount,
+      sectors: r.sectorIndex,
+    });
+
+    modeStore.record(currentMode, currentDiff, r.score, r.sectorIndex, r.endlessDepth, win);
+
+    const replay: RunReplay | null = recorder.finish(world);
+    if (replay !== null) saveBestReplay(replay, r.score);
+
+    const base = {
+      seed: RUN_SEED,
+      score: r.score,
+      sector: r.sectorIndex,
+      kills: r.kills,
+      parries: r.parryCount,
+      verified: false,
+    };
+
+    window.setTimeout(() => {
+      void leaderboard.submit(replay, RUN_SEED, base).then((out) => {
+        console.info(
+          `[submit] rank=${out.result.rank} ${out.result.reason} · verify ${out.verifyReason} ${out.verifyMs.toFixed(0)}ms`,
+        );
+      });
+    }, 80);
   }
 
   function showHub(): void {
@@ -435,6 +546,21 @@ function boot(): void {
     hideAll();
     screen = 'tree';
     treeScreen.setVisible(true);
+    audio.ui();
+  }
+
+  function showModes(): void {
+    hideAll();
+    screen = 'modes';
+    modesScreen.setVisible(true);
+    audio.ui();
+  }
+
+  function showStages(diff: number): void {
+    hideAll();
+    screen = 'stages';
+    stageScreen.setContext(diff);
+    stageScreen.setVisible(true);
     audio.ui();
   }
 
@@ -493,6 +619,7 @@ function boot(): void {
     audio.ui();
   }
 
+  setDifficulty(currentDiff);
   showHub();
   pushVolumes();
 
@@ -522,6 +649,8 @@ function boot(): void {
       for (let i = 0; i < steps; i++) world.step();
       if (!bossMode && tutorial.active) tutorial.tick(world);
 
+      if (ghost !== null) ghost.sync(world.tick);
+
       audioBridge.tick(world, rawMs);
 
       if (bossMode) {
@@ -537,46 +666,12 @@ function boot(): void {
           terminal.show(world);
         }
 
-        if (r.dead && !deathCommitted) {
+        const over = r.dead || r.victory;
+        if (over && !deathCommitted) {
           deathCommitted = true;
-          if (!tutorial.active) {
-            save.recordRun({
-              score: r.score,
-              sector: r.sectorIndex,
-              kills: r.kills,
-              parries: r.parryCount,
-              cash: r.cash,
-            });
-            toast.push(progress.applyRun(world, save));
-
-            clanSystem.onRun({
-              score: r.score,
-              kills: r.kills,
-              parries: r.parryCount,
-              sectors: r.sectorIndex,
-            });
-
-            const replay = recorder.finish(world);
-            const base = {
-              seed: RUN_SEED,
-              score: r.score,
-              sector: r.sectorIndex,
-              kills: r.kills,
-              parries: r.parryCount,
-              verified: false,
-            };
-
-            window.setTimeout(() => {
-              void leaderboard.submit(replay, RUN_SEED, base).then((out) => {
-                console.info(
-                  `[submit] rank=${out.result.rank} ${out.result.reason} · verify ${out.verifyReason} ${out.verifyMs.toFixed(0)}ms`,
-                );
-              });
-            }, 80);
-          } else {
-            recorder.stop();
-          }
-        } else if (!r.dead) {
+          if (!tutorial.active) commitRunResult();
+          else recorder.stop();
+        } else if (!over) {
           deathCommitted = false;
         }
       }
@@ -626,13 +721,24 @@ function boot(): void {
     draws += bGlow.drawCalls;
     verts += bGlow.vertexCount;
 
+    // Живая рамка арены вместо статичной.
     bGlow.begin();
     bCore.begin();
-    entities.drawArena(bGlow, bCore, world.run.overheatTicks, world.wallInsetQ);
+    arenaFx.drawBorder(world, bGlow, bCore, t, pulse);
     bGlow.flush('add', w, h);
     bCore.flush('add', w, h);
     draws += bGlow.drawCalls + bCore.drawCalls;
     verts += bGlow.vertexCount + bCore.vertexCount;
+
+    bFill.begin();
+    bGlow.begin();
+    bCore.begin();
+    arenaFx.drawObstacles(world, bFill, bGlow, bCore, t, pulse);
+    bFill.flush('normal', w, h);
+    bGlow.flush('add', w, h);
+    bCore.flush('add', w, h);
+    draws += bFill.drawCalls + bGlow.drawCalls + bCore.drawCalls;
+    verts += bFill.vertexCount + bGlow.vertexCount + bCore.vertexCount;
 
     bGlow.begin();
     bCore.begin();
@@ -661,6 +767,16 @@ function boot(): void {
     bCore.flush('add', w, h);
     draws += bFill.drawCalls + bGlow.drawCalls + bCore.drawCalls;
     verts += bFill.vertexCount + bGlow.vertexCount + bCore.vertexCount;
+
+    if (ghost !== null && ghost.alive) {
+      bGlow.begin();
+      bCore.begin();
+      ghostRenderer.draw(ghost.x, ghost.y, ghost.angle, bGlow, bCore, pulse);
+      bGlow.flush('add', w, h);
+      bCore.flush('add', w, h);
+      draws += bGlow.drawCalls + bCore.drawCalls;
+      verts += bGlow.vertexCount + bCore.vertexCount;
+    }
 
     bFill.begin();
     bGlow.begin();
@@ -721,6 +837,9 @@ function boot(): void {
       death.update(world);
     }
 
+    void difficultyById;
+    void ghostTarget;
+
     requestAnimationFrame(frame);
   };
 
@@ -730,6 +849,8 @@ function boot(): void {
       else showHub();
     } else if (screen === 'hub') {
       diag.toggle();
+    } else if (screen === 'stages') {
+      showModes();
     } else {
       showHub();
     }
