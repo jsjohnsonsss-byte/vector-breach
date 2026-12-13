@@ -2,8 +2,12 @@ import type { World } from '@vb/sim';
 import { DEATH_LOCK_TICKS } from '@vb/sim';
 import { t } from './i18n';
 
-/** Курс Кэш → Биты (GL-11): 40 Кэша = 1 Бит. */
 const CASH_PER_BIT = 40;
+
+/** Тики плавного появления: 0.25 с на элемент. */
+const FADE_TITLE = 30;
+const FADE_STATS = 26;
+const STATS_DELAY = 22;
 
 export interface DeathActions {
   onRestart: () => void;
@@ -11,21 +15,19 @@ export interface DeathActions {
 }
 
 /**
- * Экран результатов: оттенок, заголовок, сводка, кнопки.
- * Пока блокировка рестарта не истекла, кнопки скрыты — нельзя
- * перезапуститься мгновенно после смерти.
+ * Экран результатов. Показывается сам, без внешнего вызова: пока
+ * run.dead — видим, иначе скрыт. Текст появляется поочерёдно, поэтому
+ * прочитать его успеваешь, а кнопки открываются после замка рестарта.
  */
 export class DeathOverlay {
   private readonly root: HTMLDivElement;
-  private readonly tint: HTMLDivElement;
   private readonly title: HTMLDivElement;
   private readonly stats: HTMLDivElement;
   private readonly hint: HTMLDivElement;
   private readonly actions: HTMLDivElement;
 
-  private lastTitle = '';
+  private visible = false;
   private lastStats = '';
-  private lastHint = '';
 
   constructor(host: HTMLElement, handlers: DeathActions) {
     this.root = document.createElement('div');
@@ -39,63 +41,66 @@ export class DeathOverlay {
       'text-align:center',
       'pointer-events:none',
       'z-index:9994',
-    ].join(';');
-
-    this.tint = document.createElement('div');
-    this.tint.style.cssText = [
-      'position:absolute',
-      'inset:0',
-      'background:radial-gradient(circle at 50% 45%, rgba(255,0,85,0.16), rgba(5,5,8,0.88) 72%)',
-      'transition:opacity 260ms linear',
+      'font-family:ui-monospace,monospace',
+      'background:radial-gradient(circle at 50% 45%, rgba(255,0,85,0.16), rgba(5,5,8,0.92) 72%)',
     ].join(';');
 
     this.title = document.createElement('div');
+    this.title.textContent = 'ВЗЛОМ ПРОВАЛЕН';
     this.title.style.cssText = [
-      'position:relative',
       'color:#FF0055',
-      'font:700 22px/1.25 ui-monospace,monospace',
-      'letter-spacing:0.12em',
-      'text-shadow:0 0 14px rgba(255,0,85,0.65)',
+      'font:700 23px/1.25 ui-monospace,monospace',
+      'letter-spacing:0.14em',
+      'text-shadow:0 0 16px rgba(255,0,85,0.7)',
       'padding:0 16px',
+      'opacity:0',
+      'transition:opacity 220ms linear',
+    ].join(';');
+
+    const sub = document.createElement('div');
+    sub.textContent = 'ROOT ACCESS DENIED';
+    sub.style.cssText = [
+      'margin-top:7px',
+      'color:rgba(191,239,245,0.45)',
+      'font:9px/1 ui-monospace,monospace',
+      'letter-spacing:0.32em',
     ].join(';');
 
     this.stats = document.createElement('div');
     this.stats.style.cssText = [
-      'position:relative',
-      'margin-top:14px',
+      'margin-top:18px',
       'color:#BFEFF5',
-      'font:12px/1.65 ui-monospace,monospace',
+      'font:12px/1.7 ui-monospace,monospace',
       'letter-spacing:0.05em',
       'white-space:pre-line',
-      'opacity:0.9',
-      'padding:0 20px',
+      'opacity:0',
+      'transition:opacity 220ms linear',
     ].join(';');
 
     this.hint = document.createElement('div');
+    this.hint.textContent = 'Нажми, чтобы перезапустить';
     this.hint.style.cssText = [
-      'position:relative',
-      'margin-top:16px',
-      'color:#BFEFF5',
-      'font:12px/1.4 ui-monospace,monospace',
-      'letter-spacing:0.08em',
-      'opacity:0.85',
-      'padding:0 24px',
+      'margin-top:18px',
+      'color:#00F3FF',
+      'font:11px/1.4 ui-monospace,monospace',
+      'letter-spacing:0.1em',
+      'opacity:0',
+      'transition:opacity 200ms linear',
     ].join(';');
 
     this.actions = document.createElement('div');
     this.actions.style.cssText = [
-      'position:relative',
       'display:none',
       'gap:10px',
-      'margin-top:22px',
+      'margin-top:18px',
       'pointer-events:auto',
     ].join(';');
 
     this.actions.appendChild(this.button(t('restart'), true, handlers.onRestart));
     this.actions.appendChild(this.button(t('toHub'), false, handlers.onHub));
 
-    this.root.appendChild(this.tint);
     this.root.appendChild(this.title);
+    this.root.appendChild(sub);
     this.root.appendChild(this.stats);
     this.root.appendChild(this.hint);
     this.root.appendChild(this.actions);
@@ -106,10 +111,10 @@ export class DeathOverlay {
     const b = document.createElement('button');
     b.textContent = label;
     b.style.cssText = [
-      'min-width:138px',
+      'min-width:140px',
       'padding:12px 16px',
       'border-radius:8px',
-      'background:transparent',
+      'background:rgba(0,0,0,0.4)',
       `border:1.5px solid ${primary ? 'rgba(0,243,255,0.85)' : 'rgba(191,239,245,0.3)'}`,
       `color:${primary ? '#00F3FF' : 'rgba(191,239,245,0.78)'}`,
       'font:700 12px/1 ui-monospace,monospace',
@@ -123,26 +128,55 @@ export class DeathOverlay {
     return b;
   }
 
+  /** Внешнее принудительное скрытие (старт забега, выход в меню). */
   setVisible(visible: boolean): void {
-    this.root.style.display = visible ? 'flex' : 'none';
+    if (visible) return; // показать может только update()
+    this.hide();
+  }
+
+  private hide(): void {
+    if (!this.visible) return;
+    this.visible = false;
+    this.root.style.display = 'none';
+    this.title.style.opacity = '0';
+    this.stats.style.opacity = '0';
+    this.hint.style.opacity = '0';
+    this.actions.style.display = 'none';
+    this.lastStats = '';
   }
 
   update(world: World): void {
     const d = world.run;
-    const ready = d.deathTicks >= DEATH_LOCK_TICKS;
 
-    const title = ready ? 'ВЗЛОМ ПРОВАЛЕН' : 'СИСТЕМА ВОССТАНАВЛИВАЕТСЯ';
-    if (title !== this.lastTitle) {
-      this.lastTitle = title;
-      this.title.textContent = title;
-      this.title.style.color = ready ? '#FF0055' : '#8b93a3';
+    if (!d.dead) {
+      this.hide();
+      return;
     }
+
+    if (!this.visible) {
+      this.visible = true;
+      this.root.style.display = 'flex';
+      this.title.style.opacity = '0';
+      this.stats.style.opacity = '0';
+      this.hint.style.opacity = '0';
+      this.actions.style.display = 'none';
+      this.lastStats = '';
+    }
+
+    const ticks = d.deathTicks;
+
+    // Шаг 1: заголовок.
+    this.title.style.opacity = String(clamp01(ticks / FADE_TITLE));
+
+    // Шаг 2: сводка.
+    const statsAlpha = clamp01((ticks - STATS_DELAY) / FADE_STATS);
+    this.stats.style.opacity = String(statsAlpha);
 
     const bits = Math.floor(d.cash / CASH_PER_BIT);
     const peak = (d.bestOverdriveQ / 1024).toFixed(1);
     const stats =
-      `СЕКТОР ${d.sectorIndex}   ·   УБИТО ${d.kills}\n` +
-      `СЧЁТ ${d.score}   ·   ПАРИЙ ${d.parryCount}\n` +
+      `СЕКТОР ${d.sectorIndex}   ·   УНИЧТОЖЕНО ${d.kills}\n` +
+      `СЧЁТ ${d.score}   ·   ПАРИРОВАНО ${d.parryCount}\n` +
       `КЭШ ${d.cash}   ·   БИТЫ +${bits}\n` +
       `ПИК ПЕРЕГРЕВА x${peak}`;
     if (stats !== this.lastStats) {
@@ -150,12 +184,13 @@ export class DeathOverlay {
       this.stats.textContent = stats;
     }
 
-    const hint = ready ? 'Или нажми на экран' : 'секунду…';
-    if (hint !== this.lastHint) {
-      this.lastHint = hint;
-      this.hint.textContent = hint;
-    }
-
+    // Шаг 3: подсказка и кнопки — только после замка рестарта.
+    const ready = ticks >= DEATH_LOCK_TICKS;
+    this.hint.style.opacity = ready ? '1' : '0';
     this.actions.style.display = ready ? 'flex' : 'none';
   }
+}
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
 }
