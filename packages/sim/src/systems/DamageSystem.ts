@@ -30,24 +30,23 @@ import type { World } from '../core/World';
 export const DASH_BASE_DAMAGE = 100;
 const BOUNCE_MULT_Q = [1024, 1536, 2048, 2560];
 
-/** Временная неуязвимость после урона: 1.2 секунды. */
 export const INVULN_TICKS = 144;
-/** Замок рестарта: 1.6 секунды, чтобы успеть прочитать экран смерти. */
+/** Замок рестарта: 1.58 секунды, чтобы успеть прочитать экран смерти. */
 export const DEATH_LOCK_TICKS = 190;
 
 const CASH_BY_KIND = [0, 0, 10, 20, 25, 40, 35, 250, 0];
 const BASTION_PUSH_Q = fromFloat(18);
 
-/** Радиус гравитационного поля: 150 единиц. */
+/** Радиус гравитационного поля «Сингулярного следа». */
 export const FIELD_RADIUS_Q = fromInt(150);
-/** Радиус ядра чёрной дыры: 54 единицы. */
-export const HOLE_RADIUS_Q = fromInt(54);
-/** Радиус притяжения снарядов: 150 единиц. */
-export const HOLE_PULL_RADIUS_Q = fromInt(150);
+/** Чёрная дыра: случайный радиус в этих пределах. */
+export const HOLE_MIN_RADIUS_Q = fromInt(38);
+export const HOLE_MAX_RADIUS_Q = fromInt(92);
+/** Радиус притяжения снарядов = радиус ядра × 2. */
+export const HOLE_PULL_FACTOR_Q = 2048;
 
 const dir = new Float64Array(2);
 
-/** Урон рывка с учётом отскоков, «Сверхпроводимости» и «Кэш-инжекции». */
 export function dashDamageQ(w: World): number {
   const d = w.run;
   const b = d.dashBounces < 0 ? 0 : d.dashBounces > 3 ? 3 : d.dashBounces;
@@ -75,7 +74,10 @@ function massBonusQ(w: World, i: number): number {
   if (d.gravTicks > 0 && length(d.gravX - st.x[i], d.gravY - st.y[i]) <= FIELD_RADIUS_Q) {
     return 1024 + d.mods.massDistortQ;
   }
-  if (d.holeTicks > 0 && length(d.holeX - st.x[i], d.holeY - st.y[i]) <= FIELD_RADIUS_Q) {
+  if (
+    d.holeTicks > 0 &&
+    length(d.holeX - st.x[i], d.holeY - st.y[i]) <= mul(d.holeRadiusQ, HOLE_PULL_FACTOR_Q)
+  ) {
     return 1024 + d.mods.massDistortQ;
   }
   return 1024;
@@ -219,7 +221,6 @@ export function checkSectorGoal(w: World): void {
   w.wallInsetQ = 0;
 }
 
-/** «Инерционный таран»: конус 180 единиц в точке окончания рывка. */
 export function applyRam(w: World): void {
   const d = w.run;
   if (d.mods.ramDamageQ <= 0) return;
