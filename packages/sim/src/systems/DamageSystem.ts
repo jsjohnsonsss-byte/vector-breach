@@ -1,12 +1,19 @@
-import { fromInt } from '../math/Fx';
-import { length } from '../math/VecFx';
+import { fromFloat, fromInt, mul } from '../math/Fx';
+import { dot, length, normInto } from '../math/VecFx';
 import {
   FACTION_ENEMY,
   FACTION_PLAYER,
+  KIND_BASTION,
+  KIND_BOSS,
   KIND_PROJECTILE,
+  KIND_SINGULARITY,
+  KIND_WEAVER,
 } from '../core/EntityStore';
 import { SECTOR_TRANSITION_TICKS } from '../core/RunState';
 import { sidesForHp } from '../rules/hpFigures';
+import { isShieldFacing } from '../ai/archetypes/Bastion';
+import { killWeaverPair } from '../ai/archetypes/Weaver';
+import { SINGULARITY_CORE_Q } from '../ai/archetypes/Singularity';
 import {
   OVERDRIVE_KILL_Q,
   OVERDRIVE_RICOCHET_Q,
@@ -16,23 +23,24 @@ import {
 } from './OverdriveSystem';
 import type { World } from '../core/World';
 
-/** Базовый урон рывка (Глава 5 GDD, таблица урона). */
 export const DASH_BASE_DAMAGE = 100;
-/** Множитель урона по числу отскоков: 0 → 1.0, 1 → 1.5, 2 → 2.0, 3+ → 2.5. */
 const BOUNCE_MULT_Q = [1024, 1536, 2048, 2560];
-/** Неуязвимость после урона: 1.2 секунды. */
 export const INVULN_TICKS = 144;
-/** Пауза перед возможностью рестарта после смерти. */
 export const DEATH_LOCK_TICKS = 72;
-/** Кэш за уничтожение по виду сущности (индексация по KIND_*). */
+
+/** Кэш по виду сущности (индексация по KIND_*). */
 const CASH_BY_KIND = [0, 0, 10, 20, 25, 40, 35, 250, 0];
+
+/** Отброс игрока при ударе в щит Бастиона. */
+const BASTION_PUSH_Q = fromFloat(18);
+
+const dir = new Float64Array(2);
 
 export function dashDamageQ(bounces: number): number {
   const b = bounces < 0 ? 0 : bounces > 3 ? 3 : bounces;
   return Math.floor((DASH_BASE_DAMAGE * BOUNCE_MULT_Q[b]) / 1024) * 1024;
 }
 
-/** Смерть игрока: используется и уроном, и сжатием стен. */
 function killPlayer(w: World): void {
   const st = w.store;
   const d = w.run;
@@ -53,7 +61,6 @@ function killPlayer(w: World): void {
   st.vy[player] = 0;
 }
 
-/** Игрока раздавило сжавшимися стенами. */
 export function crushPlayer(w: World): void {
   const st = w.store;
   const player = w.playerIndex;
@@ -62,7 +69,6 @@ export function crushPlayer(w: World): void {
   killPlayer(w);
 }
 
-/** Единая точка снятия грани здоровья у игрока. */
 function damagePlayer(w: World): void {
   const st = w.store;
   const d = w.run;
@@ -78,28 +84,31 @@ function damagePlayer(w: World): void {
   if (st.hp[player] <= 0) killPlayer(w);
 }
 
-/** Награда за уничтожение: счёт, Кэш, Перегрев, заряд рывка. */
-function rewardKill(w: World, kind: number, ricochet: boolean): void {
+function rewardKill(w: World, kind: number, ricochet: boolean, noCash: boolean): void {
   const d = w.run;
 
   d.kills++;
-  d.sectorKills++;
   d.score += 10;
-
   bumpOverdrive(w, ricochet ? OVERDRIVE_RICOCHET_Q : OVERDRIVE_KILL_Q);
 
-  const base = kind < CASH_BY_KIND.length ? CASH_BY_KIND[kind] : 0;
-  d.cash += Math.floor((base * cashMultiplierQ(w)) / 1024);
+  if (!noCash) {
+    const base = kind < CASH_BY_KIND.length ? CASH_BY_KIND[kind] : 0;
+    d.cash += Math.floor((base * cashMultiplierQ(w)) / 1024);
+  }
 
   if (d.charges < d.maxCharges) {
     d.charges++;
     if (d.charges >= d.maxCharges) d.rechargeTicks = 0;
   }
 
-  checkSectorGoal(w);
+  // В босс-секторе цель закрывает только сам босс, не подкрепление.
+  const bossSector = d.sectorIndex % 5 === 0;
+  if (!bossSector || kind === KIND_BOSS) {
+    d.sectorKills++;
+    checkSectorGoal(w);
+  }
 }
 
-/** Достигнута цель сектора — запускаем переход к следующему. */
 function checkSectorGoal(w: World): void {
   const d = w.run;
   if (d.sectorCleared || d.runOver) return;
@@ -111,11 +120,6 @@ function checkSectorGoal(w: World): void {
   w.wallInsetQ = 0;
 }
 
-/**
- * Единственная точка нанесения урона. Здесь же — защита от двойного
- * срабатывания: контакт обрабатывается один раз за тик на пару
- * «игрок ↔ враг», иначе при касании двух врагов урон удвоился бы.
- */
 export function resolveDamage(w: World): void {
   const st = w.store;
   const d = w.run;
@@ -143,17 +147,53 @@ export function resolveDamage(w: World): void {
 
     const touch = pr + st.radius[i];
     const dist = length(px - st.x[i], py - st.y[i]);
+
+    // Сингулярность: касание ядра снимает грань даже в рывке.
+    if (st.kind[i] === KIND_SINGULARITY) {
+      if (dist <= SINGULARITY_CORE_Q + pr) {
+        if (dashing && d.dashBounces >= 2) {
+          st.hp[i] -= dashDamageQ(d.dashBounces);
+          st.flash[i] = 6;
+          if (st.hp[i] <= 0) {
+            st.kill(i);
+            rewardKill(w, KIND_SINGULARITY, true, false);
+          }
+          continue;
+        }
+        if (d.invulnTicks > 0) continue;
+        damagePlayer(w);
+      }
+      continue;
+    }
+
     if (dist > touch) continue;
 
     if (dashing) {
+      // Бастион прикрыт щитом: удар в лоб отбрасывает игрока.
+      if (st.kind[i] === KIND_BASTION && isShieldFacing(w, i, px, py)) {
+        st.flash[i] = 4;
+        normInto(dir, 0, px - st.x[i], py - st.y[i]);
+        const cur = w.playerIndex;
+        if (cur >= 0) {
+          st.vx[cur] = mul(dir[0], BASTION_PUSH_Q);
+          st.vy[cur] = mul(dir[1], BASTION_PUSH_Q);
+        }
+        d.dashTicks = 0;
+        continue;
+      }
+
+      // Сингулярность уязвима только к рывку с 2+ отскоками (обработано выше).
       const dmg = dashDamageQ(d.dashBounces);
+      const wasBounces = d.dashBounces;
       st.hp[i] -= dmg;
       st.flash[i] = 6;
 
       if (st.hp[i] <= 0) {
         const kind = st.kind[i];
+        const noCash = st.dmg[i] === 1;
         st.kill(i);
-        rewardKill(w, kind, d.dashBounces >= 1);
+        if (kind === KIND_WEAVER) killWeaverPair(w, i);
+        rewardKill(w, kind, wasBounces >= 1, noCash);
       }
       continue;
     }
@@ -179,7 +219,6 @@ export function resolveDamage(w: World): void {
 
     if (st.faction[i] !== FACTION_PLAYER) continue;
 
-    // Отражённый снаряд: попадание по врагу наносит его урон.
     for (let j = 0; j < st.capacity; j++) {
       if (st.alive[j] === 0) continue;
       if (st.faction[j] !== FACTION_ENEMY) continue;
@@ -195,14 +234,67 @@ export function resolveDamage(w: World): void {
       if (st.hp[j] <= 0) {
         const kind = st.kind[j];
         st.kill(j);
-        rewardKill(w, kind, false);
+        if (kind === KIND_WEAVER) killWeaverPair(w, j);
+        rewardKill(w, kind, false, false);
       }
       break;
     }
   }
+
+  // 3. Лазер Ткача между узлами.
+  resolveWeaverLaser(w, px, py, pr);
+  void dot;
 }
 
-/** Рестарт разрешён только спустя короткую задержку. */
+/** Отрезок между двумя узлами Ткача смертелен при пересечении. */
+function resolveWeaverLaser(w: World, px: number, py: number, pr: number): void {
+  const st = w.store;
+  const d = w.run;
+  if (d.invulnTicks > 0) return;
+
+  let a = -1;
+  let b = -1;
+
+  for (let i = 0; i < st.capacity; i++) {
+    if (st.alive[i] === 0) continue;
+    if (st.kind[i] !== KIND_WEAVER) continue;
+    if (a < 0) a = i;
+    else if (b < 0) {
+      b = i;
+      break;
+    }
+  }
+
+  if (a < 0 || b < 0) return;
+
+  if (segmentDistance(st.x[a], st.y[a], st.x[b], st.y[b], px, py) <= pr + fromInt(4)) {
+    damagePlayer(w);
+  }
+}
+
+function segmentDistance(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  px: number,
+  py: number,
+): number {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const apx = px - ax;
+  const apy = py - ay;
+
+  const abLen = abx * abx + aby * aby;
+  if (abLen === 0) return length(apx, apy);
+
+  let t = (apx * abx + apy * aby) / abLen;
+  if (t < 0) t = 0;
+  else if (t > 1) t = 1;
+
+  return length(px - (ax + abx * t), py - (ay + aby * t));
+}
+
 export function canRestart(w: World): boolean {
   const d = w.run;
   return d.dead && d.deathTicks >= DEATH_LOCK_TICKS;
