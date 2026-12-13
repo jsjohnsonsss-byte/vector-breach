@@ -50,11 +50,7 @@ export function updateCompression(w: World): void {
   compressEnemies(w);
 }
 
-/**
- * Сжатие действует на всех, а не только на игрока: врагов вдавливает
- * внутрь сужающейся арены, а когда места не остаётся — уничтожает.
- * Без этого они оставались за стеной и цели недостижимы.
- */
+/** Сжатие давит и врагов: за стеной никто не остаётся. */
 function compressEnemies(w: World): void {
   const st = w.store;
   const inset = w.wallInsetQ;
@@ -71,7 +67,6 @@ function compressEnemies(w: World): void {
     const minY = inset + r;
     const maxY = w.arenaH - inset - r;
 
-    // Места для врага больше нет — стены его раздавили.
     if (maxX <= minX || maxY <= minY) {
       st.kill(i);
       continue;
@@ -119,6 +114,11 @@ export function advanceSector(w: World): void {
   d.gravTicks = 0;
   d.freezeTicks = 0;
 
+  // Новая арена — новая дыра, но не мгновенно.
+  d.holeTicks = 0;
+  d.holeRadiusQ = 0;
+  d.holeCooldown = 90;
+
   const bossSector = d.sectorIndex % 5 === 0;
   d.sectorTargetKills = bossSector ? 1 : d.sectorTargetKills + SECTOR_KILL_STEP;
   d.sectorTicks = bossSector ? BOSS_SECTOR_DURATION_TICKS : SECTOR_DURATION_TICKS;
@@ -130,11 +130,4 @@ export function advanceSector(w: World): void {
   d.spawnCooldownTicks = 60;
 
   w.wallInsetQ = 0;
-
-  if (d.mods.blackHole) {
-    const rng = w.rng[6];
-    d.holeTicks = d.sectorTicks;
-    d.holeX = rng.rangeQ(fromInt(240), w.arenaW - fromInt(240));
-    d.holeY = rng.rangeQ(fromInt(340), w.arenaH - fromInt(340));
-  }
 }
