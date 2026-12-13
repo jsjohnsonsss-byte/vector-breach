@@ -3,7 +3,6 @@ import type { Batch } from '../gl/Batch';
 import type { Projection } from './Projection';
 import { fillSegment } from './NeonStroke';
 
-const Q = 1024;
 const SEGMENTS = 6;
 const MAX_SEGMENTS = 4;
 
@@ -12,8 +11,7 @@ const path = new Float64Array((SEGMENTS + 1) * 2);
 
 /**
  * «Дуговой разряд»: рваная молния от игрока к поражённым врагам.
- * Симуляция записывает отрезки в буфер, рендерер только рисует —
- * поэтому попадание видно, даже если враг далеко.
+ * Симуляция записывает отрезки в буфер, рендерер только рисует.
  */
 export class ArcRenderer {
   constructor(private readonly proj: Projection) {}
