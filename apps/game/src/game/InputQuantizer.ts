@@ -7,8 +7,12 @@ import {
 } from '@vb/sim';
 import type { SamplerKind } from './InputSampler';
 
-/** Тап: не дольше 0.14 с и смещение меньше 35 единиц. */
-const TAP_MAX_MS = 140;
+/**
+ * Тап: не дольше 220 мс и смещение меньше 35 единиц.
+ * Было 140 мс по GDD, но реальные нажатия на телефоне длятся 150–300 мс,
+ * из-за чего команда тапа вообще не создавалась и импульс не выпускался.
+ */
+const TAP_MAX_MS = 220;
 const TAP_MAX_MOVE_Q = 35 * 1024;
 
 export interface CommandSink {
