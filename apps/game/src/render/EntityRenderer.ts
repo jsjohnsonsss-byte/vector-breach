@@ -1,3 +1,4 @@
+import { playerColorHex } from './palette';
 import type { World } from '@vb/sim';
 import {
   ANGLE_TURN,
@@ -116,8 +117,10 @@ export class EntityRenderer {
       if (sides < 3 || sides > 8) continue;
 
       const c =
-        kind === KIND_PROJECTILE && st.faction[i] === FACTION_PLAYER
-          ? PARRY_COLOR
+      kind === KIND_PROJECTILE && st.faction[i] === FACTION_PLAYER
+         ? PARRY_COLOR
+         : kind === KIND_PLAYER
+            ? playerColorHex()
           : COLORS[kind];
       const r = ((c >> 16) & 255) / 255;
       const g = ((c >> 8) & 255) / 255;
