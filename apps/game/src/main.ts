@@ -14,6 +14,7 @@ import { HealthBarRenderer } from './render/HealthBarRenderer';
 import { SectorTrackRenderer } from './render/SectorTrackRenderer';
 import { HudRenderer } from './render/HudRenderer';
 import { Projection } from './render/Projection';
+import { setPlayerPalette } from './render/palette';
 import { Diagnostics, type DiagnosticsSnapshot } from './debug/Diagnostics';
 import { SimCheckPanel } from './debug/SimCheckPanel';
 import { WorldPanel } from './debug/WorldPanel';
@@ -23,10 +24,15 @@ import { OverdriveHud } from './ui/OverdriveHud';
 import { DeathOverlay } from './ui/DeathOverlay';
 import { RunMenuButton } from './ui/RunMenuButton';
 import { ContentPanel } from './ui/ContentPanel';
+import { AchievementToast } from './ui/AchievementToast';
 import { HubScreen } from './screens/HubScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { CardPickScreen } from './screens/CardPickScreen';
 import { TerminalScreen } from './screens/TerminalScreen';
+import { ProfileScreen } from './screens/ProfileScreen';
+import { AchievementsScreen } from './screens/AchievementsScreen';
+import { CosmeticsScreen } from './screens/CosmeticsScreen';
+import { ChatScreen } from './screens/ChatScreen';
 import { TutorialDirector } from './tutorial/TutorialDirector';
 import { SaveStore } from './save/SaveStore';
 import { SettingsStore } from './settings/SettingsStore';
@@ -37,10 +43,20 @@ import { InputQuantizer } from './game/InputQuantizer';
 import { AudioBridge } from './game/AudioBridge';
 import { LocalApi } from './net/LocalApi';
 import { ConfigService } from './net/ConfigService';
+import { ProgressEngine } from './meta/ProgressEngine';
+import { paletteHex } from './meta/cosmetics';
+import { ChatStub } from './chat/ChatStub';
 
 const RUN_SEED = 20261213;
 
-type ScreenId = 'hub' | 'settings' | 'run';
+type ScreenId =
+  | 'hub'
+  | 'settings'
+  | 'run'
+  | 'profile'
+  | 'achievements'
+  | 'cosmetics'
+  | 'chat';
 
 function boot(): void {
   const canvas = document.getElementById('stage') as HTMLCanvasElement | null;
@@ -73,6 +89,9 @@ function boot(): void {
 
   const save = new SaveStore();
   const settings = new SettingsStore(save);
+  const progress = new ProgressEngine();
+
+  setPlayerPalette(paletteHex(save.data.meta.palette));
 
   const audio = new AudioEngine();
   const audioBridge = new AudioBridge(audio);
@@ -91,6 +110,7 @@ function boot(): void {
   const stats = new StatsOverlay(host);
   const overdrive = new OverdriveHud(host);
   const contentPanel = new ContentPanel(host);
+  const toast = new AchievementToast(host);
 
   const quantizer = new InputQuantizer(world.commands, (sx, sy, out) => {
     proj.toArenaQ(sx, sy, out);
@@ -101,7 +121,6 @@ function boot(): void {
   canvas.addEventListener('pointerdown', unlockAudio, { passive: true });
   window.addEventListener('pointerdown', unlockAudio, { passive: true });
 
-  // Контент-как-данные: пак накладывается на реестр при старте.
   contentPanel.setPending();
   const configService = new ConfigService();
   void configService
@@ -121,6 +140,8 @@ function boot(): void {
       console.error('[content] загрузка не удалась', err);
       contentPanel.set({ version: 0, enemies: 0, fromCache: false, errors: ['загрузка не удалась'] });
     });
+
+  const chat = new ChatStub();
 
   let screen: ScreenId = 'hub';
   let deathCommitted = false;
@@ -169,6 +190,8 @@ function boot(): void {
   const hub = new HubScreen(host, {
     onPlay: () => startRun(false),
     onTutorial: () => startRun(true),
+    onProfile: () => showProfile(),
+    onChat: () => showChat(),
     onSettings: () => showSettings(),
   });
 
@@ -178,6 +201,34 @@ function boot(): void {
     () => showHub(),
     () => save.resetProgress(),
   );
+
+  const profileScreen = new ProfileScreen(host, save, {
+    onBack: () => showHub(),
+    onAchievements: () => showAchievements(),
+    onCosmetics: () => showCosmetics(),
+  });
+
+  const achievementsScreen = new AchievementsScreen(host, save, () => showProfile());
+
+  const cosmeticsScreen = new CosmeticsScreen(host, save, {
+    onBack: () => showProfile(),
+    onPaletteChanged: (hex) => setPlayerPalette(hex),
+  });
+
+  const chatScreen = new ChatScreen(host, chat, () => showHub());
+
+  function hideAll(): void {
+    hub.setVisible(false);
+    settingsScreen.setVisible(false);
+    profileScreen.setVisible(false);
+    achievementsScreen.setVisible(false);
+    cosmeticsScreen.setVisible(false);
+    chatScreen.setVisible(false);
+    death.setVisible(false);
+    cardPick.hide();
+    terminal.hide();
+    menuButton.setVisible(false);
+  }
 
   function pushVolumes(): void {
     const s = settings.current;
@@ -190,12 +241,9 @@ function boot(): void {
     clock.reset();
     deathCommitted = false;
     overlayShown = false;
+
+    hideAll();
     screen = 'run';
-    hub.setVisible(false);
-    settingsScreen.setVisible(false);
-    death.setVisible(false);
-    cardPick.hide();
-    terminal.hide();
     menuButton.setVisible(true);
 
     audio.unlock();
@@ -208,29 +256,51 @@ function boot(): void {
   }
 
   function showHub(): void {
-    screen = 'hub';
     tutorial.stop();
     overlayShown = false;
-    cardPick.hide();
-    terminal.hide();
-    menuButton.setVisible(false);
+    hideAll();
+    screen = 'hub';
+
     hub.refresh(save.data);
     hub.setVisible(true);
-    settingsScreen.setVisible(false);
-    death.setVisible(false);
 
     audio.setMode('hub');
     audio.ui();
   }
 
   function showSettings(): void {
-    screen = 'settings';
     tutorial.stop();
-    cardPick.hide();
-    terminal.hide();
-    menuButton.setVisible(false);
-    hub.setVisible(false);
+    hideAll();
+    screen = 'settings';
     settingsScreen.setVisible(true);
+    audio.ui();
+  }
+
+  function showProfile(): void {
+    hideAll();
+    screen = 'profile';
+    profileScreen.setVisible(true);
+    audio.ui();
+  }
+
+  function showAchievements(): void {
+    hideAll();
+    screen = 'achievements';
+    achievementsScreen.setVisible(true);
+    audio.ui();
+  }
+
+  function showCosmetics(): void {
+    hideAll();
+    screen = 'cosmetics';
+    cosmeticsScreen.setVisible(true);
+    audio.ui();
+  }
+
+  function showChat(): void {
+    hideAll();
+    screen = 'chat';
+    chatScreen.setVisible(true);
     audio.ui();
   }
 
@@ -284,11 +354,15 @@ function boot(): void {
             parries: r.parryCount,
             cash: r.cash,
           });
+          toast.push(progress.applyRun(world, save));
         }
       } else if (!r.dead) {
         deathCommitted = false;
       }
     }
+
+    if (screen === 'chat') chatScreen.tick(rawMs);
+    toast.tick(rawMs);
 
     volAcc += rawMs;
     if (volAcc >= 500) {
@@ -430,8 +504,8 @@ function boot(): void {
 
   window.addEventListener('vb:back', () => {
     if (screen === 'run') showHub();
-    else if (screen === 'settings') showHub();
-    else diag.toggle();
+    else if (screen === 'hub') diag.toggle();
+    else showHub();
   });
   window.addEventListener('vb:gl-lost', () => console.error('WebGL контекст потерян'));
 
