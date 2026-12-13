@@ -1,14 +1,14 @@
 import { fromInt } from '../math/Fx';
 import { applyCardTexts } from '../cards/registry';
-import { KIND_BOSS } from '../core/EntityStore';
+import { KIND_BOSS, KIND_NPC } from '../core/EntityStore';
 import { DEFAULT_BALANCE, DEFAULT_ENEMIES } from './DefaultContent';
 import type { BalanceNumbers, CardTextData, EnemyStats } from './ContentTypes';
 
 const TICKS = 120;
 
 /**
- * Реестр активного контента. Системы читают отсюда, поэтому подмена
- * пака сразу меняет игру. По умолчанию внутри — встроенные значения.
+ * Реестр активного контента. Классические архетипы лежат в byKind,
+ * блочные НПС — в отдельном массиве npcs, ссылка идёт через defIndex.
  */
 export class ContentRegistry {
   balance: BalanceNumbers = DEFAULT_BALANCE;
@@ -19,19 +19,30 @@ export class ContentRegistry {
 
   private byKind: Array<EnemyStats | null> = [];
   private ordered: EnemyStats[] = [];
+  private npcs: EnemyStats[] = [];
 
   constructor() {
     this.applyEnemies(DEFAULT_ENEMIES);
   }
 
   applyEnemies(list: EnemyStats[]): void {
-    const byKind: Array<EnemyStats | null> = [null, null, null, null, null, null, null, null, null];
+    const byKind: Array<EnemyStats | null> = new Array(10).fill(null);
+    const npcs: EnemyStats[] = [];
+
     for (const e of list) {
+      if (e.kind === KIND_NPC) {
+        npcs.push(e);
+        continue;
+      }
       if (e.kind >= 0 && e.kind < byKind.length) byKind[e.kind] = e;
     }
 
     this.byKind = byKind;
-    this.ordered = list.slice().sort((a, b) => a.priority - b.priority);
+    this.npcs = npcs.slice().sort((a, b) => a.priority - b.priority);
+    this.ordered = list
+      .filter((e) => e.kind !== KIND_NPC)
+      .slice()
+      .sort((a, b) => a.priority - b.priority);
     this.enemyVersion++;
   }
 
@@ -50,11 +61,36 @@ export class ContentRegistry {
     return this.byKind[kind];
   }
 
+  npcAt(index: number): EnemyStats | null {
+    if (index < 0 || index >= this.npcs.length) return null;
+    return this.npcs[index];
+  }
+
+  npcCount(): number {
+    return this.npcs.length;
+  }
+
+  /** Все включённые НПС. */
+  npcList(): EnemyStats[] {
+    const out: EnemyStats[] = [];
+    for (const e of this.npcs) if (e.enabled) out.push(e);
+    return out;
+  }
+
+  /** Индекс НПС в массиве (для defIndex при спавне). */
+  npcIndexOf(def: EnemyStats): number {
+    for (let i = 0; i < this.npcs.length; i++) {
+      if (this.npcs[i].id === def.id) return i;
+    }
+    return -1;
+  }
+
   specials(): EnemyStats[] {
     const out: EnemyStats[] = [];
     for (const e of this.ordered) {
       if (!e.enabled) continue;
       if (e.kind === KIND_BOSS) continue;
+      if (e.kind === KIND_NPC) continue;
       if (e.every <= 0) continue;
       out.push(e);
     }
@@ -65,6 +101,7 @@ export class ContentRegistry {
     for (const e of this.ordered) {
       if (!e.enabled) continue;
       if (e.kind === KIND_BOSS) continue;
+      if (e.kind === KIND_NPC) continue;
       if (e.every !== 0) continue;
       return e;
     }
@@ -74,6 +111,7 @@ export class ContentRegistry {
   count(): number {
     let n = 0;
     for (const e of this.ordered) if (e.enabled) n++;
+    for (const e of this.npcs) if (e.enabled) n++;
     return n;
   }
 
@@ -81,8 +119,6 @@ export class ContentRegistry {
     const e = this.enemy(kind);
     return e === null ? 0 : e.cost;
   }
-
-  // — Производные значения в тиках и Q10 —
 
   sectorTicks(): number {
     return Math.round(this.balance.sectorDurationSec * TICKS);
@@ -138,8 +174,6 @@ export class ContentRegistry {
 }
 
 export const contentRegistry = new ContentRegistry();
-
-// — Удобные обёртки для UI и систем —
 
 export function sectorTicks(): number {
   return contentRegistry.sectorTicks();
