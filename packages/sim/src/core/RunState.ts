@@ -10,14 +10,23 @@ export const SECTOR_TRANSITION_TICKS = 240;
 export const SECTOR_BASE_KILLS = 6;
 export const SECTOR_KILL_STEP = 2;
 
-/** Бой с клановым боссом: 45 секунд. */
 export const BOSS_FIGHT_TICKS = 5400;
 
 export class RunState {
+  // — Режим и сложность —
+  mode = 0;
+  difficulty = 1;
+  startLevel = 1;
+  endlessDepth = 1;
+  deathless = true;
+  victory = false;
+  checkpointSector = 0;
+  puzzleDashes = 0;
+
   // — Ввод —
   dragActive = false;
   aiming = false;
-  mode = 0;
+  mode2 = 0;
   anchorX = 0;
   anchorY = 0;
   pointerX = 0;
@@ -83,15 +92,14 @@ export class RunState {
   compressing = false;
   runOver = false;
 
-  // — Босс в секторе —
+  // — Босс сектора —
   bossSpawned = false;
   bossRingQ = 0;
 
-  // — Клановый босс: отдельный режим боя —
+  // — Клановый босс —
   bossFight = false;
   bossFightOver = false;
   bossFightTicks = 0;
-  /** Накопленный урон по боссу за этот бой (единицы). */
   bossFightDamage = 0;
   bossFightAbility = 0;
   bossFightAbilityTimer = 0;
@@ -117,7 +125,7 @@ export class RunState {
   pendingTerminal = false;
   afterPickTerminal = false;
 
-  // — Дерево: характеристики и узлы КОНТУРА —
+  // — Дерево —
   readonly attrs = new Int32Array(3);
   readonly boostLevels = new Int32Array(BOOST_COUNT);
   readonly bonuses = new Bonuses();
