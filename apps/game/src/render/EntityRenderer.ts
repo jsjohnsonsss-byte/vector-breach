@@ -1,6 +1,7 @@
 import type { World } from '@vb/sim';
 import {
   ANGLE_TURN,
+  FACTION_PLAYER,
   KIND_BASTION,
   KIND_BOSS,
   KIND_PLAYER,
@@ -37,6 +38,9 @@ COLORS[KIND_SINGULARITY] = 0x8a2bff;
 COLORS[KIND_WEAVER] = 0xff0055;
 COLORS[KIND_BOSS] = 0xff7700;
 COLORS[KIND_PROJECTILE] = 0xff2e6a;
+
+/** Отражённый снаряд перекрашивается в цвет игрока (Глава 2.5). */
+const PARRY_COLOR = 0x00f3ff;
 
 const WALL_NORMAL = { r: 0.35, g: 0.85, b: 0.95 };
 const WALL_HOT = { r: 1.0, g: 0.28, b: 0.2 };
@@ -104,7 +108,10 @@ export class EntityRenderer {
       const sides = kind === KIND_PLAYER ? sidesForHp(hp) : st.sides[i];
       if (sides < 3 || sides > 8) continue;
 
-      const c = COLORS[kind];
+      const c =
+        kind === KIND_PROJECTILE && st.faction[i] === FACTION_PLAYER
+          ? PARRY_COLOR
+          : COLORS[kind];
       const r = ((c >> 16) & 255) / 255;
       const g = ((c >> 8) & 255) / 255;
       const b = (c & 255) / 255;
@@ -180,7 +187,6 @@ export class EntityRenderer {
     const ringR = Math.max(10, this.proj.metersToPx(34));
     const SIDES = 12;
 
-    // Чёрное кольцо-изолятор, чтобы не сливаться с фоном.
     const ring = this.ring;
     for (let k = 0; k < SIDES; k++) {
       const a = (k / SIDES) * TAU;
@@ -199,7 +205,6 @@ export class EntityRenderer {
       coreAlpha: 0.95,
     });
 
-    // Крест: горизонтальная планка.
     const s = ringR * 0.42;
     const l = this.seg;
 
@@ -212,7 +217,6 @@ export class EntityRenderer {
       glowAlpha: 0.5 + 0.4 * pulse, coreAlpha: 1,
     });
 
-    // Крест: вертикальная планка.
     l[0] = px; l[1] = py - s;
     l[2] = px; l[3] = py + s;
     fillSegment(fill, px, py - s, px, py + s, 6, DARK_R, DARK_G, DARK_B, 1);
