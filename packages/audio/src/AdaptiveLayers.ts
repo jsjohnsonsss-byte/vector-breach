@@ -1,15 +1,16 @@
 /**
- * Слои музыки подключаются по множителю Перегрева (Глава 7.1):
- *   1) бас   — всегда
- *   2) ударные — всегда
- *   3) арпеджио — с x2.0
- *   4) ведущий — с x4.0
- * quality < 1 отбрасывает верхние слои при просадке fps.
+ * Плотность музыки: 0 — минимум, 4 — максимум. Растёт плавно вместе
+ * с множителем Перегрева, а при просадке fps верхние уровни отсекаются,
+ * чтобы не появился треск.
  */
-export function activeLayers(overdriveMult: number, quality: number): boolean[] {
-  const bass = true;
-  const drums = true;
-  const arp = overdriveMult >= 2 && quality >= 0.45;
-  const lead = overdriveMult >= 4 && quality >= 0.75;
-  return [bass, drums, arp, lead];
+export function intensityFor(overdriveMult: number, quality: number): number {
+  let level = 0;
+  if (overdriveMult >= 2) level = 1;
+  if (overdriveMult >= 3.5) level = 2;
+  if (overdriveMult >= 5.5) level = 3;
+  if (overdriveMult >= 8) level = 4;
+
+  if (quality < 0.45) return Math.min(level, 1);
+  if (quality < 0.75) return Math.min(level, 2);
+  return level;
 }
