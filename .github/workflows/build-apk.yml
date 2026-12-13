@@ -27,6 +27,27 @@ jobs:
           path: ~/.android/debug.keystore
           key: vb-debug-keystore-v1
 
+      - name: Restore Gradle caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: vb-gradle-cache-v1
+          restore-keys: |
+            vb-gradle-cache-v1
+
+      - name: Gradle global settings
+        run: |
+          mkdir -p ~/.gradle
+          cat > ~/.gradle/gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          org.gradle.parallel=true
+          org.gradle.caching=true
+          org.gradle.internal.repository.max.tentatives=8
+          org.gradle.internal.repository.initial.backoff=800
+          EOF
+
       - name: Install dependencies
         run: |
           if [ -f package-lock.json ]; then
@@ -58,7 +79,17 @@ jobs:
         working-directory: apps/game/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          for attempt in 1 2 3; do
+            echo "=== Gradle attempt $attempt ==="
+            if ./gradlew assembleDebug --no-daemon --stacktrace \
+                 -I ../../../gradle-mirrors.init.gradle; then
+              exit 0
+            fi
+            echo "=== attempt $attempt failed, пауза 25 с ==="
+            sleep 25
+          done
+          echo "=== Gradle не собрался после 3 попыток ==="
+          exit 1
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
