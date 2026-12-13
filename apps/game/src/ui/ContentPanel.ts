@@ -11,7 +11,6 @@ export interface ContentStatus {
  */
 export class ContentPanel {
   private readonly el: HTMLDivElement;
-  private acc = 0;
 
   constructor(host: HTMLElement) {
     this.el = document.createElement('div');
@@ -41,7 +40,6 @@ export class ContentPanel {
   }
 
   set(status: ContentStatus): void {
-    this.acc = 0;
     const bad = status.errors.length > 0;
     const tag = bad ? `CNT ERR ${status.errors.length}` : 'CNT';
     this.el.textContent = `${tag} v${status.version} · ${status.enemies} вр.${status.fromCache ? ' · кэш' : ''}`;
