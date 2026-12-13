@@ -21,6 +21,12 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Restore debug keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: vb-debug-keystore-v1
+
       - name: Install dependencies
         run: |
           if [ -f package-lock.json ]; then
@@ -38,6 +44,12 @@ jobs:
           if [ ! -d android ]; then npx cap add android; fi
           npx cap sync android
 
+      - name: Apply Android overrides
+        run: |
+          DEST=apps/game/android/app/src/main/java/com/vectorbreach/game
+          mkdir -p "$DEST"
+          cp android-overrides/MainActivity.java "$DEST/MainActivity.java"
+
       - name: Stamp version code
         working-directory: apps/game/android
         run: sed -i "s/versionCode [0-9]*/versionCode ${{ github.run_number }}/" app/build.gradle
@@ -46,7 +58,7 @@ jobs:
         working-directory: apps/game/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
