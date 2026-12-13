@@ -1,13 +1,18 @@
 import type { World } from '@vb/sim';
+import { PLAYER_MAX_HP } from '@vb/sim';
 import type { Batch } from '../gl/Batch';
 import type { Projection } from './Projection';
 import { strokePolyline, fillSegment } from './NeonStroke';
 
 const Q = 1024;
+const BAR_W = 56;
+const BAR_H = 4;
+const BAR_GAP = 3;
 
 /**
- * Диегетический HUD: заряды рывка — вращающиеся узлы внутри контура
- * персонажа. Шкалы здоровья нет: здоровье — это сама фигура игрока.
+ * Диегетический HUD: заряды рывка вокруг игрока и полоска здоровья
+ * над ним. Форма фигуры остаётся главным индикатором, полоска —
+ * точная расшифровка для тех, кто хочет видеть числа.
  */
 export class HudRenderer {
   private readonly node = new Float64Array(8);
@@ -53,6 +58,41 @@ export class HudRenderer {
         glowAlpha: active ? 0.5 + 0.4 * pulse : 0.12,
         coreAlpha: active ? 0.95 : 0.25,
       });
+    }
+  }
+
+  /** Сегментная полоска здоровья над персонажем. */
+  drawHealth(world: World, fill: Batch, glow: Batch, core: Batch): void {
+    const st = world.store;
+    const p = world.playerIndex;
+    if (p < 0 || !st.isAlive(p)) return;
+
+    const px = this.proj.toScreenX(st.x[p]);
+    const py = this.proj.toScreenY(st.y[p]);
+    const r = (st.radius[p] / Q) * this.proj.scale;
+    const y = py - r * 1.55 - 10;
+
+    const hp = Math.max(0, st.hp[p] >> 10);
+    const total = PLAYER_MAX_HP;
+    const segW = (BAR_W - BAR_GAP * (total - 1)) / total;
+    const x0 = px - BAR_W / 2;
+
+    fillSegment(fill, x0, y, x0 + BAR_W, y, BAR_H + 2, 0.04, 0.05, 0.07, 0.8);
+
+    for (let i = 0; i < total; i++) {
+      const sx = x0 + i * (segW + BAR_GAP);
+      const filled = i < hp;
+
+      if (filled) {
+        const low = hp <= 2;
+        const cr = low ? 1.0 : 0.0;
+        const cg = low ? 0.1 : 0.95;
+        const cb = low ? 0.3 : 1.0;
+        fillSegment(core, sx, y, sx + segW, y, BAR_H, cr, cg, cb, 0.95);
+        fillSegment(glow, sx, y, sx + segW, y, BAR_H * 2.6, cr, cg, cb, 0.22);
+      } else {
+        fillSegment(fill, sx, y, sx + segW, y, BAR_H, 0.18, 0.22, 0.26, 0.55);
+      }
     }
   }
 }
