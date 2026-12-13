@@ -1,10 +1,8 @@
 import type { World } from '@vb/sim';
-import { DEATH_LOCK_TICKS } from '@vb/sim';
+import { cashPerBit, deathLockTicks } from '@vb/sim';
 import { t } from './i18n';
 
-const CASH_PER_BIT = 40;
-
-/** Тики плавного появления: 0.25 с на элемент. */
+/** Тики плавного появления. */
 const FADE_TITLE = 30;
 const FADE_STATS = 26;
 const STATS_DELAY = 22;
@@ -15,9 +13,8 @@ export interface DeathActions {
 }
 
 /**
- * Экран результатов. Показывается сам, без внешнего вызова: пока
- * run.dead — видим, иначе скрыт. Текст появляется поочерёдно, поэтому
- * прочитать его успеваешь, а кнопки открываются после замка рестарта.
+ * Экран результатов. Показывается сам при run.dead, текст появляется
+ * поочерёдно, кнопки открываются после замка рестарта из баланса.
  */
 export class DeathOverlay {
   private readonly root: HTMLDivElement;
@@ -128,9 +125,8 @@ export class DeathOverlay {
     return b;
   }
 
-  /** Внешнее принудительное скрытие (старт забега, выход в меню). */
   setVisible(visible: boolean): void {
-    if (visible) return; // показать может только update()
+    if (visible) return;
     this.hide();
   }
 
@@ -165,14 +161,12 @@ export class DeathOverlay {
 
     const ticks = d.deathTicks;
 
-    // Шаг 1: заголовок.
     this.title.style.opacity = String(clamp01(ticks / FADE_TITLE));
 
-    // Шаг 2: сводка.
     const statsAlpha = clamp01((ticks - STATS_DELAY) / FADE_STATS);
     this.stats.style.opacity = String(statsAlpha);
 
-    const bits = Math.floor(d.cash / CASH_PER_BIT);
+    const bits = Math.floor(d.cash / cashPerBit());
     const peak = (d.bestOverdriveQ / 1024).toFixed(1);
     const stats =
       `СЕКТОР ${d.sectorIndex}   ·   УНИЧТОЖЕНО ${d.kills}\n` +
@@ -184,8 +178,7 @@ export class DeathOverlay {
       this.stats.textContent = stats;
     }
 
-    // Шаг 3: подсказка и кнопки — только после замка рестарта.
-    const ready = ticks >= DEATH_LOCK_TICKS;
+    const ready = ticks >= deathLockTicks();
     this.hint.style.opacity = ready ? '1' : '0';
     this.actions.style.display = ready ? 'flex' : 'none';
   }
