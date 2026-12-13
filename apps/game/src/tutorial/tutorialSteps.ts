@@ -3,7 +3,6 @@ import type { World } from '@vb/sim';
 /** Что произошло в мире с прошлой проверки шага. */
 export interface TutorialContext {
   killsGained: boolean;
-  ricochetKill: boolean;
   cancelledDash: boolean;
 }
 
@@ -15,9 +14,9 @@ export interface TutorialStep {
 }
 
 /**
- * Восемь шагов обучения. Каждый — данные: текст плюс чистое условие
- * завершения. Никакой логики в самих шагах нет, поэтому их можно
- * переставлять и редактировать, не трогая код.
+ * Семь шагов обучения. Каждый — данные: текст плюс чистое условие
+ * завершения. Шаг с рикошетом убран: при текущей механике он слишком
+ * сложен для первого прохождения.
  */
 export const TUTORIAL_STEPS: TutorialStep[] = [
   {
@@ -51,20 +50,14 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     done: (_w, c) => c.cancelledDash,
   },
   {
-    id: 'ricochet',
-    title: 'ШАГ 6 · РИКОШЕТ',
-    hint: 'Убей врага после двух отскоков от стен',
-    done: (_w, c) => c.ricochetKill,
-  },
-  {
     id: 'overdrive',
-    title: 'ШАГ 7 · ПЕРЕГРЕВ',
+    title: 'ШАГ 6 · ПЕРЕГРЕВ',
     hint: 'Не останавливайся: множитель растёт за каждое убийство',
     done: (w) => w.run.overdriveQ >= 1638,
   },
   {
     id: 'finale',
-    title: 'ШАГ 8 · ГРАНИ',
+    title: 'ШАГ 7 · ГРАНИ',
     hint: 'Грани фигуры — это здоровье. Обучение завершено',
     done: () => false,
   },
