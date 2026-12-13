@@ -1,13 +1,19 @@
 import type { World } from '@vb/sim';
 import { DEATH_LOCK_TICKS } from '@vb/sim';
+import { t } from './i18n';
 
-/** Курс Кэш → Биты (GL-11): 40 Кэша = 1 Бит, без боссов. */
+/** Курс Кэш → Биты (GL-11): 40 Кэша = 1 Бит. */
 const CASH_PER_BIT = 40;
 
+export interface DeathActions {
+  onRestart: () => void;
+  onHub: () => void;
+}
+
 /**
- * Экран результатов: оттенок, заголовок, сводка забега и подсказка.
- * Пока блокировка рестарта не истекла, показываем «восстановление»,
- * чтобы игрок не бил по экрану впустую.
+ * Экран результатов: оттенок, заголовок, сводка, кнопки.
+ * Пока блокировка рестарта не истекла, кнопки скрыты — нельзя
+ * перезапуститься мгновенно после смерти.
  */
 export class DeathOverlay {
   private readonly root: HTMLDivElement;
@@ -15,12 +21,13 @@ export class DeathOverlay {
   private readonly title: HTMLDivElement;
   private readonly stats: HTMLDivElement;
   private readonly hint: HTMLDivElement;
+  private readonly actions: HTMLDivElement;
 
   private lastTitle = '';
   private lastStats = '';
   private lastHint = '';
 
-  constructor(host: HTMLElement) {
+  constructor(host: HTMLElement, handlers: DeathActions) {
     this.root = document.createElement('div');
     this.root.style.cssText = [
       'position:fixed',
@@ -75,28 +82,53 @@ export class DeathOverlay {
       'padding:0 24px',
     ].join(';');
 
+    this.actions = document.createElement('div');
+    this.actions.style.cssText = [
+      'position:relative',
+      'display:none',
+      'gap:10px',
+      'margin-top:22px',
+      'pointer-events:auto',
+    ].join(';');
+
+    this.actions.appendChild(this.button(t('restart'), true, handlers.onRestart));
+    this.actions.appendChild(this.button(t('toHub'), false, handlers.onHub));
+
     this.root.appendChild(this.tint);
     this.root.appendChild(this.title);
     this.root.appendChild(this.stats);
     this.root.appendChild(this.hint);
+    this.root.appendChild(this.actions);
     host.appendChild(this.root);
+  }
+
+  private button(label: string, primary: boolean, onTap: () => void): HTMLButtonElement {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.style.cssText = [
+      'min-width:138px',
+      'padding:12px 16px',
+      'border-radius:8px',
+      'background:transparent',
+      `border:1.5px solid ${primary ? 'rgba(0,243,255,0.85)' : 'rgba(191,239,245,0.3)'}`,
+      `color:${primary ? '#00F3FF' : 'rgba(191,239,245,0.78)'}`,
+      'font:700 12px/1 ui-monospace,monospace',
+      'letter-spacing:0.14em',
+      'cursor:pointer',
+    ].join(';');
+    b.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      onTap();
+    });
+    return b;
+  }
+
+  setVisible(visible: boolean): void {
+    this.root.style.display = visible ? 'flex' : 'none';
   }
 
   update(world: World): void {
     const d = world.run;
-
-    if (!d.dead) {
-      if (this.root.style.display !== 'none') {
-        this.root.style.display = 'none';
-        this.lastTitle = '';
-        this.lastStats = '';
-        this.lastHint = '';
-      }
-      return;
-    }
-
-    if (this.root.style.display !== 'flex') this.root.style.display = 'flex';
-
     const ready = d.deathTicks >= DEATH_LOCK_TICKS;
 
     const title = ready ? 'ВЗЛОМ ПРОВАЛЕН' : 'СИСТЕМА ВОССТАНАВЛИВАЕТСЯ';
@@ -118,10 +150,12 @@ export class DeathOverlay {
       this.stats.textContent = stats;
     }
 
-    const hint = ready ? 'Нажми, чтобы перезапустить' : 'секунду…';
+    const hint = ready ? 'Или нажми на экран' : 'секунду…';
     if (hint !== this.lastHint) {
       this.lastHint = hint;
       this.hint.textContent = hint;
     }
+
+    this.actions.style.display = ready ? 'flex' : 'none';
   }
 }
