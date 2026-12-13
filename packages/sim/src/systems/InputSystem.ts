@@ -17,14 +17,11 @@ import {
   DASH_MIN_DIST_Q,
   tryDash,
 } from './DashSystem';
+import { canRestart } from './DamageSystem';
 
-/** Порог, после которого начинается прицеливание и замедление. */
 export const AIM_THRESHOLD_Q = fromInt(35);
-/** Возврат пальца ближе этого радиуса отменяет рывок. */
 export const CANCEL_RADIUS_Q = fromInt(25);
-/** Кольцо Фокуса: 2.5 секунды прицеливания. */
 export const FOCUS_MAX_TICKS = 300;
-/** Замедление до 15% от нормальной скорости мира. */
 export const SLOW_SCALE_Q = fromFloat(0.15);
 
 const aimDir = new Float64Array(2);
@@ -65,6 +62,17 @@ export function updateInput(w: World): void {
     const ax = cmds.axOf(i);
     const ay = cmds.ayOf(i);
 
+    if (kind === CMD_TAP) {
+      // Тап: либо рестарт после смерти, либо импульс (подключается в S5).
+      if (d.dead) {
+        if (canRestart(w)) d.restartRequested = true;
+        continue;
+      }
+      continue;
+    }
+
+    if (d.dead) continue;
+
     if (kind === CMD_DRAG_BEGIN) {
       clampAnchor(ax, ay, w.arenaW, w.arenaH, anchor);
       d.anchorX = anchor[0];
@@ -96,20 +104,17 @@ export function updateInput(w: World): void {
       d.dragActive = false;
       d.aiming = false;
       d.pathCount = 0;
-    } else if (kind === CMD_TAP) {
-      // Импульс-парирование подключается в S5.
     }
   }
 
   cmds.dropBefore(w.tick + 1);
 
-  if (d.dragActive) {
+  if (d.dragActive && !d.dead) {
     refreshAiming(w);
 
     if (d.aiming) {
       d.focusTicks++;
       if (d.focusTicks >= FOCUS_MAX_TICKS) {
-        // Кольцо Фокуса обнулилось — принудительный сброс без рывка.
         d.dragActive = false;
         d.aiming = false;
         d.pathCount = 0;
