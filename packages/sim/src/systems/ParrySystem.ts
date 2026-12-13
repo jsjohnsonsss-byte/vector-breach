@@ -5,8 +5,9 @@ import {
   FACTION_PLAYER,
   KIND_PROJECTILE,
 } from '../core/EntityStore';
-import type { World } from '../core/World';
 import { PROJ_PARRY_DAMAGE_Q, PROJ_SPEED_RETURN_Q } from './ProjectileSystem';
+import { OVERDRIVE_PARRY_Q, bumpOverdrive } from './OverdriveSystem';
+import type { World } from '../core/World';
 
 /** Радиус кольца импульса: 130 единиц. */
 export const PULSE_RADIUS_Q = fromInt(130);
@@ -62,9 +63,7 @@ function resolvePulse(w: World): void {
     } else {
       const ages = Math.min(d.trail.count(i), PARRY_HISTORY_TICKS);
       for (let age = 0; age < ages; age++) {
-        if (
-          length(px - d.trail.x(i, age), py - d.trail.y(i, age)) <= rr
-        ) {
+        if (length(px - d.trail.x(i, age), py - d.trail.y(i, age)) <= rr) {
           hit = true;
           break;
         }
@@ -99,6 +98,7 @@ function reflect(w: World, i: number): void {
 
   d.parryCount++;
   d.hitStopTicks = HITSTOP_TICKS;
+  bumpOverdrive(w, OVERDRIVE_PARRY_Q);
 }
 
 function findTarget(
