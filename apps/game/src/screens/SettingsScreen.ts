@@ -31,6 +31,7 @@ export class SettingsScreen {
       'z-index:9991',
       'font-family:ui-monospace,monospace',
       'color:#9fe9f2',
+      'pointer-events:auto',
     ].join(';');
 
     const head = document.createElement('div');
