@@ -9,16 +9,9 @@ import {
   KIND_WEAVER,
 } from '../core/EntityStore';
 import type { World } from '../core/World';
-import { SHARD_HP, SHARD_RADIUS } from '../ai/archetypes/Shard';
-import {
-  PRISM_HP,
-  PRISM_RADIUS,
-  PRISM_SHOT_INTERVAL_TICKS,
-} from '../ai/archetypes/Prism';
-import { BASTION_HP, BASTION_RADIUS } from '../ai/archetypes/Bastion';
-import { SINGULARITY_HP, SINGULARITY_RADIUS } from '../ai/archetypes/Singularity';
-import { WEAVER_HP, WEAVER_RADIUS } from '../ai/archetypes/Weaver';
-import { BOSS5_HP, BOSS5_RADIUS } from '../ai/archetypes/BossGuard';
+import { PRISM_SHOT_INTERVAL_TICKS } from '../ai/archetypes/Prism';
+import { contentRegistry } from '../content/ContentRegistry';
+import type { EnemyStats } from '../content/ContentTypes';
 
 const MIN_DIST_FROM_PLAYER_Q = fromInt(300);
 const WALL_MARGIN_Q = fromInt(70);
@@ -30,8 +23,8 @@ const point = new Float64Array(2);
 
 /**
  * Точка появления всегда внутри текущих стен: учитывается wallInsetQ.
- * Когда арена сжата, минимальная дистанция от игрока тоже уменьшается,
- * иначе отбраковка не находит места и враг появляется вплотную.
+ * На сжатой арене минимальная дистанция от игрока автоматически
+ * уменьшается, иначе отбраковка не находит места.
  */
 function pickSpawnPoint(w: World, out: Float64Array): void {
   const st = w.store;
@@ -72,139 +65,128 @@ function pickSpawnPoint(w: World, out: Float64Array): void {
   }
 }
 
-export function spawnShard(w: World): number {
+/** Общий код появления: параметры берутся из пака контента. */
+function spawnFromPack(w: World, def: EnemyStats): number {
   const st = w.store;
   pickSpawnPoint(w, point);
 
   const idx = st.spawn(
-    KIND_SHARD,
+    def.kind,
     FACTION_ENEMY,
     point[0],
     point[1],
-    fromInt(SHARD_RADIUS),
-    fromInt(SHARD_HP),
+    fromInt(def.radius),
+    fromInt(def.hp),
   );
   if (idx < 0) return -1;
 
-  st.sides[idx] = 3;
-  st.spin[idx] = 420;
+  st.sides[idx] = def.sides;
+  st.spin[idx] = def.spin;
   return idx;
 }
 
-export function spawnPrism(w: World): number {
-  const st = w.store;
-  pickSpawnPoint(w, point);
+function defOrNull(kind: number): EnemyStats | null {
+  const e = contentRegistry.enemy(kind);
+  if (e === null || !e.enabled) return null;
+  return e;
+}
 
-  const idx = st.spawn(
-    KIND_PRISM,
-    FACTION_ENEMY,
-    point[0],
-    point[1],
-    fromInt(PRISM_RADIUS),
-    fromInt(PRISM_HP),
-  );
+export function spawnShard(w: World): number {
+  const def = defOrNull(KIND_SHARD);
+  return def === null ? -1 : spawnFromPack(w, def);
+}
+
+export function spawnPrism(w: World): number {
+  const def = defOrNull(KIND_PRISM);
+  if (def === null) return -1;
+
+  const idx = spawnFromPack(w, def);
   if (idx < 0) return -1;
 
-  st.sides[idx] = 4;
-  st.spin[idx] = 0;
-  st.aiState[idx] = 0;
-  st.aiTimer[idx] = PRISM_SHOT_INTERVAL_TICKS;
+  w.store.aiState[idx] = 0;
+  w.store.aiTimer[idx] = PRISM_SHOT_INTERVAL_TICKS;
   return idx;
 }
 
 export function spawnBastion(w: World): number {
-  const st = w.store;
-  pickSpawnPoint(w, point);
-
-  const idx = st.spawn(
-    KIND_BASTION,
-    FACTION_ENEMY,
-    point[0],
-    point[1],
-    fromInt(BASTION_RADIUS),
-    fromInt(BASTION_HP),
-  );
-  if (idx < 0) return -1;
-
-  st.sides[idx] = 4;
-  st.spin[idx] = 0;
-  return idx;
+  const def = defOrNull(KIND_BASTION);
+  return def === null ? -1 : spawnFromPack(w, def);
 }
 
 export function spawnSingularity(w: World): number {
-  const st = w.store;
-  pickSpawnPoint(w, point);
-
-  const idx = st.spawn(
-    KIND_SINGULARITY,
-    FACTION_ENEMY,
-    point[0],
-    point[1],
-    fromInt(SINGULARITY_RADIUS),
-    fromInt(SINGULARITY_HP),
-  );
-  if (idx < 0) return -1;
-
-  st.sides[idx] = 6;
-  st.spin[idx] = 90;
-  return idx;
+  const def = defOrNull(KIND_SINGULARITY);
+  return def === null ? -1 : spawnFromPack(w, def);
 }
 
 export function spawnWeaverPair(w: World): void {
+  const def = defOrNull(KIND_WEAVER);
+  if (def === null) return;
+
   const st = w.store;
   pickSpawnPoint(w, point);
 
   for (let role = 0; role < 2; role++) {
     const idx = st.spawn(
-      KIND_WEAVER,
+      def.kind,
       FACTION_ENEMY,
       point[0],
       point[1],
-      fromInt(WEAVER_RADIUS),
-      fromInt(WEAVER_HP),
+      fromInt(def.radius),
+      fromInt(def.hp),
     );
     if (idx < 0) return;
 
-    st.sides[idx] = 3;
-    st.spin[idx] = 500;
+    st.sides[idx] = def.sides;
+    st.spin[idx] = def.spin;
     st.aiState[idx] = role;
   }
 }
 
 export function spawnBossGuard(w: World): number {
+  const def = defOrNull(KIND_BOSS);
+  if (def === null) return -1;
+
   const st = w.store;
   const idx = st.spawn(
-    KIND_BOSS,
+    def.kind,
     FACTION_ENEMY,
     w.arenaW >> 1,
     Math.floor(w.arenaH * 0.28),
-    fromInt(BOSS5_RADIUS),
-    fromInt(BOSS5_HP),
+    fromInt(def.radius),
+    fromInt(def.hp),
   );
   if (idx < 0) return -1;
 
-  st.sides[idx] = 6;
-  st.spin[idx] = 110;
+  st.sides[idx] = def.sides;
+  st.spin[idx] = def.spin;
   st.aiTimer[idx] = 180;
   return idx;
 }
 
+/** Выбор врага по правилам пака: сектор, каждая N-я волна, приоритет. */
 function pickKind(w: World): number {
   const d = w.run;
-  const s = d.sectorIndex;
-  const wv = d.waveIndex;
 
-  if (s >= 4 && wv % 9 === 0) return KIND_SINGULARITY;
-  if (s >= 4 && wv % 7 === 0) return KIND_WEAVER;
-  if (s >= 3 && wv % 4 === 0) return KIND_BASTION;
-  if (wv % 3 === 0) return KIND_PRISM;
-  return KIND_SHARD;
+  for (const def of contentRegistry.specials()) {
+    if (d.sectorIndex < def.minSector) continue;
+    if (d.waveIndex % def.every === 0) return def.kind;
+  }
+
+  const fb = contentRegistry.fallback();
+  return fb === null ? KIND_SHARD : fb.kind;
 }
 
+const SPAWNERS: Record<number, (w: World) => void> = {
+  [KIND_SHARD]: (w) => void spawnShard(w),
+  [KIND_PRISM]: (w) => void spawnPrism(w),
+  [KIND_BASTION]: (w) => void spawnBastion(w),
+  [KIND_SINGULARITY]: (w) => void spawnSingularity(w),
+  [KIND_WEAVER]: (w) => spawnWeaverPair(w),
+};
+
 /**
- * Волны. Спавн НЕ блокируется сжатием арены: иначе при недобитой цели
- * игрок оставался без врагов и погибал от стен. Точки появления при
- * этом всегда внутри сузившихся границ.
+ * Волны. Спавн не блокируется сжатием арены: иначе при недобитой цели
+ * игрок оставался без врагов. Точки всегда внутри текущих границ.
  */
 export function updateSpawns(w: World): void {
   const st = w.store;
@@ -233,23 +215,10 @@ export function updateSpawns(w: World): void {
   }
 
   d.waveIndex++;
-  switch (pickKind(w)) {
-    case KIND_SINGULARITY:
-      spawnSingularity(w);
-      break;
-    case KIND_WEAVER:
-      spawnWeaverPair(w);
-      break;
-    case KIND_BASTION:
-      spawnBastion(w);
-      break;
-    case KIND_PRISM:
-      spawnPrism(w);
-      break;
-    default:
-      spawnShard(w);
-      break;
-  }
+  const kind = pickKind(w);
+  const spawner = SPAWNERS[kind];
+  if (spawner !== undefined) spawner(w);
+  else spawnShard(w);
 
   d.spawnCooldownTicks = d.compressing ? COMPRESS_RESPAWN_TICKS : RESPAWN_TICKS;
 }
