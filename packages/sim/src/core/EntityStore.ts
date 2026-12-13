@@ -49,6 +49,15 @@ export class EntityStore {
   readonly spin: Int32Array;
   readonly lifeTicks: Int32Array;
 
+  /** Состояние ИИ и таймер состояния (в тиках). */
+  readonly aiState: Uint8Array;
+  readonly aiTimer: Int32Array;
+  /** Зафиксированное направление атаки (Q10, нормализованное). */
+  readonly aimDX: Int32Array;
+  readonly aimDY: Int32Array;
+  /** Вспышка попадания: >0 — сущность подсвечена белым. */
+  readonly flash: Uint8Array;
+
   aliveCount = 0;
 
   constructor(capacity: number = MAX_ENTITIES) {
@@ -70,11 +79,18 @@ export class EntityStore {
     this.angle = new Int32Array(capacity);
     this.spin = new Int32Array(capacity);
     this.lifeTicks = new Int32Array(capacity);
+
+    this.aiState = new Uint8Array(capacity);
+    this.aiTimer = new Int32Array(capacity);
+    this.aimDX = new Int32Array(capacity);
+    this.aimDY = new Int32Array(capacity);
+    this.flash = new Uint8Array(capacity);
   }
 
   clear(): void {
     this.alive.fill(0);
     this.kind.fill(KIND_NONE);
+    this.flash.fill(0);
     this.pool.reset();
     this.aliveCount = 0;
   }
@@ -97,7 +113,7 @@ export class EntityStore {
     this.kind[i] = kind;
     this.alive[i] = 1;
     this.faction[i] = faction;
-    this.sides[i] = 5;
+    this.sides[i] = 3;
 
     this.x[i] = x;
     this.y[i] = y;
@@ -108,7 +124,13 @@ export class EntityStore {
     this.maxHp[i] = hp;
     this.angle[i] = 0;
     this.spin[i] = 0;
-    this.lifeTicks[i] = -1; // -1 = живёт до явного уничтожения
+    this.lifeTicks[i] = -1;
+
+    this.aiState[i] = 0;
+    this.aiTimer[i] = 0;
+    this.aimDX[i] = 0;
+    this.aimDY[i] = 0;
+    this.flash[i] = 0;
 
     this.aliveCount++;
     return i;
@@ -121,6 +143,9 @@ export class EntityStore {
     this.alive[index] = 0;
     this.kind[index] = KIND_NONE;
     this.lifeTicks[index] = -1;
+    this.aiState[index] = 0;
+    this.aiTimer[index] = 0;
+    this.flash[index] = 0;
     this.aliveCount--;
     this.pool.release(index);
   }
