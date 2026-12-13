@@ -1,3 +1,5 @@
+import { cashPerBit } from '@vb/sim';
+
 const KEY = 'vb.save.v1';
 
 export interface RunResult {
@@ -27,9 +29,8 @@ function fresh(): SaveData {
 }
 
 /**
- * Локальное сохранение. Пишется атомарно на уровне ключа: при битом
- * JSON возвращаемся к чистым данным, не роняя игру. Облачная синхронизация
- * появится вместе с аккаунтами.
+ * Локальное сохранение. Пишется через JSON в localStorage: при битом
+ * содержимом возвращаемся к чистым данным, не роняя игру.
  */
 export class SaveStore {
   data: SaveData;
@@ -62,18 +63,18 @@ export class SaveStore {
     try {
       localStorage.setItem(KEY, JSON.stringify(this.data));
     } catch {
-      // приватный режим или переполнение — играем дальше без сохранения
+      // приватный режим или переполнение — играем без сохранения
     }
   }
 
-  /** Фиксация итога забега. Курс Кэш → Биты: 40 к 1. */
+  /** Итог забега. Курс Кэш → Биты берётся из баланса (cashPerBit). */
   recordRun(r: RunResult): void {
     const d = this.data;
 
     d.totals.runs++;
     d.totals.kills += r.kills;
     d.totals.parries += r.parries;
-    d.totals.bits += Math.floor(r.cash / 40);
+    d.totals.bits += Math.floor(r.cash / cashPerBit());
 
     if (r.score > d.best.score) d.best.score = r.score;
     if (r.sector > d.best.sector) d.best.sector = r.sector;
@@ -83,7 +84,6 @@ export class SaveStore {
     this.commit();
   }
 
-  /** Сброс прогресса с сохранением настроек. */
   resetProgress(): void {
     const settings = this.data.settings;
     const flags = this.data.flags;
