@@ -5,6 +5,8 @@ import { Batch } from './gl/Batch';
 import { BackgroundGrid } from './render/BackgroundGrid';
 import { EntityRenderer } from './render/EntityRenderer';
 import { TrajectoryRenderer } from './render/TrajectoryRenderer';
+import { ThreatLayer } from './render/ThreatLayer';
+import { HudRenderer } from './render/HudRenderer';
 import { Projection } from './render/Projection';
 import { Diagnostics, type DiagnosticsSnapshot } from './debug/Diagnostics';
 import { SimCheckPanel } from './debug/SimCheckPanel';
@@ -50,9 +52,10 @@ function boot(): void {
   const proj = new Projection();
   const entities = new EntityRenderer(proj);
   const trajectory = new TrajectoryRenderer(proj);
+  const threats = new ThreatLayer(proj);
+  const hud = new HudRenderer(proj);
   const worldPanel = new WorldPanel(host, det);
 
-  // Ввод: экран → арена → привязка к тику.
   const quantizer = new InputQuantizer(world.commands, (sx, sy, out) => {
     proj.toArenaQ(sx, sy, out);
   });
@@ -78,7 +81,6 @@ function boot(): void {
     const dt = Math.min(rawMs, 50) / 1000;
     t += dt;
 
-    // Команды ввода адресуются следующему тику, затем шагаем симуляцию.
     const steps = clock.advance(rawMs);
     quantizer.setTick(world.tick);
     quantizer.flush();
@@ -129,12 +131,22 @@ function boot(): void {
     bFill.begin();
     bGlow.begin();
     bCore.begin();
-    entities.draw(world.store, bFill, bGlow, bCore, pulse);
+    entities.draw(world, bFill, bGlow, bCore, pulse);
+    hud.drawCharges(world, bGlow, pulse);
     bFill.flush('normal', w, h);
     bGlow.flush('add', w, h);
     bCore.flush('add', w, h);
     draws += bFill.drawCalls + bGlow.drawCalls + bCore.drawCalls;
     verts += bFill.vertexCount + bGlow.vertexCount + bCore.vertexCount;
+
+    // Слой угроз — всегда поверх остального.
+    bGlow.begin();
+    bCore.begin();
+    threats.draw(world, bGlow, bCore, pulse);
+    bGlow.flush('add', w, h);
+    bCore.flush('add', w, h);
+    draws += bGlow.drawCalls + bCore.drawCalls;
+    verts += bGlow.vertexCount + bCore.vertexCount;
 
     snap.fps = fps;
     snap.frameMs = rawMs;
