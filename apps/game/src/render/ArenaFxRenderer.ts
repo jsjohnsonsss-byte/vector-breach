@@ -1,60 +1,79 @@
 import type { World } from '@vb/sim';
+import { WALL_FLASH_TICKS } from '@vb/sim';
 import type { Batch } from '../gl/Batch';
 import type { Projection } from './Projection';
 import { fillSegment, strokePolyline } from './NeonStroke';
 
 const Q = 1024;
-const CORNER = 8;
+const CORNER = 9;
+const EDGE_DIV = 26;
 
 /**
- * Живая арена: энергия бежит по рамке, по углам — узлы, барьеры
- * дышат и сканируются, ловушки пульсируют с вращением.
+ * Арена 2020-х: рамка с бегущими градиентными импульсами, вспышки при
+ * ударах, дышащие плиты и вращающиеся ловушки.
  */
 export class ArenaFxRenderer {
   private readonly seg = new Float64Array(4);
   private readonly diamond = new Float64Array(8);
   private readonly ring = new Float64Array(40);
+  private readonly thick = new Float64Array(8);
 
   constructor(private readonly proj: Projection) {}
 
   drawBorder(world: World, glow: Batch, core: Batch, t: number, pulse: number): void {
     const d = world.run;
-    const x0 = this.proj.ox + this.proj.metersToPx(world.wallInsetQ / Q);
-    const y0 = this.proj.oy + this.proj.metersToPx(world.wallInsetQ / Q);
-    const x1 = this.proj.ox + this.proj.arenaPxW - this.proj.metersToPx(world.wallInsetQ / Q);
-    const y1 = this.proj.oy + this.proj.arenaPxH - this.proj.metersToPx(world.wallInsetQ / Q);
+    const insetPx = this.proj.metersToPx(world.wallInsetQ / Q);
+    const x0 = this.proj.ox + insetPx;
+    const y0 = this.proj.oy + insetPx;
+    const x1 = this.proj.ox + this.proj.arenaPxW - insetPx;
+    const y1 = this.proj.oy + this.proj.arenaPxH - insetPx;
     if (x1 <= x0 || y1 <= y0) return;
 
     const closing = world.wallInsetQ > 0;
     const hot = d.overheatTicks > 0;
-    const r = hot ? 1.0 : closing ? 1.0 : 0.35;
-    const g = hot ? 0.28 : closing ? 0.42 : 0.85;
-    const b = hot ? 0.2 : closing ? 0.1 : 0.95;
 
-    const s = this.seg;
+    const baseR = hot ? 1.0 : closing ? 1.0 : 0.35;
+    const baseG = hot ? 0.28 : closing ? 0.42 : 0.85;
+    const baseB = hot ? 0.2 : closing ? 0.1 : 0.95;
+
     const edges: Array<[number, number, number, number, number]> = [
       [x0, y0, x1, y0, 0],
-      [x1, y0, x1, y1, 1],
-      [x1, y1, x0, y1, 2],
-      [x0, y1, x0, y0, 3],
+      [x1, y0, x1, y1, 2],
+      [x1, y1, x0, y1, 3],
+      [x0, y1, x0, y0, 1],
     ];
 
-    const PER_EDGE = 5;
+    const s = this.seg;
 
-    for (const [ax, ay, bx, by, side] of edges) {
+    for (const [ax, ay, bx, by, flashIdx] of edges) {
+      const flash = world.wallFlash[flashIdx] / WALL_FLASH_TICKS;
+
+      // Широкая мягкая подложка — «свечение 2020-х».
       s[0] = ax; s[1] = ay; s[2] = bx; s[3] = by;
       strokePolyline(glow, core, s, 2, false, {
-        r, g, b,
-        width: hot || closing ? 2.4 : 1.4,
-        glowWidth: hot || closing ? 18 : 10,
-        glowAlpha: 0.4 + 0.35 * pulse,
-        coreAlpha: 0.8,
+        r: baseR, g: baseG, b: baseB,
+        width: 2.0 + flash * 3.0,
+        glowWidth: 26 + flash * 26,
+        glowAlpha: 0.28 + 0.3 * pulse + flash * 0.5,
+        coreAlpha: 0.6,
       });
 
-      // Бегущие импульсы по ребру.
-      for (let k = 0; k < PER_EDGE; k++) {
-        const phase = (t * 0.42 + k / PER_EDGE + side * 0.13) % 1;
-        const len = 0.06;
+      // Вспышка удара: ярко-белая полоса поверх.
+      if (flash > 0) {
+        s[0] = ax; s[1] = ay; s[2] = bx; s[3] = by;
+        strokePolyline(glow, core, s, 2, false, {
+          r: 1, g: 1, b: 1,
+          width: 1.6 + flash * 2.4,
+          glowWidth: 18 + flash * 30,
+          glowAlpha: 0.5 * flash,
+          coreAlpha: 0.95 * flash,
+        });
+      }
+
+      // Градиентные импульсы по ребру.
+      for (let k = 0; k < EDGE_DIV / 6; k++) {
+        const phase = (t * 0.38 + k / (EDGE_DIV / 6) + flashIdx * 0.11) % 1;
+        const len = 0.055 + 0.02 * Math.sin(t * 2 + k);
         const a0 = phase;
         const a1 = Math.min(1, phase + len);
         const p0x = ax + (bx - ax) * a0;
@@ -62,34 +81,34 @@ export class ArenaFxRenderer {
         const p1x = ax + (bx - ax) * a1;
         const p1y = ay + (by - ay) * a1;
 
-        fillSegment(glow, p0x, p0y, p1x, p1y, 5, r, g, b, 0.35);
-        fillSegment(core, p0x, p0y, p1x, p1y, 1.6, 1, 1, 1, 0.7);
+        fillSegment(glow, p0x, p0y, p1x, p1y, 6, baseR, baseG, baseB, 0.28);
+        fillSegment(core, p0x, p0y, p1x, p1y, 1.8, 1, 1, 1, 0.75);
       }
     }
 
-    // Узлы в углах.
     const corners: Array<[number, number]> = [
       [x0, y0], [x1, y0], [x1, y1], [x0, y1],
     ];
 
     for (const [cx, cy] of corners) {
-      const sz = CORNER * (0.8 + 0.3 * pulse);
+      const sz = CORNER * (0.85 + 0.25 * pulse);
       const dm = this.diamond;
       dm[0] = cx; dm[1] = cy - sz;
       dm[2] = cx + sz; dm[3] = cy;
       dm[4] = cx; dm[5] = cy + sz;
       dm[6] = cx - sz; dm[7] = cy;
       strokePolyline(glow, core, dm, 4, true, {
-        r: 1, g: 1, b: 1,
-        width: 1.4, glowWidth: 12,
-        glowAlpha: 0.35 + 0.3 * pulse,
-        coreAlpha: 0.85,
+        r: 0.6, g: 1, b: 1,
+        width: 1.5, glowWidth: 16,
+        glowAlpha: 0.4 + 0.3 * pulse,
+        coreAlpha: 0.9,
       });
     }
   }
 
   drawObstacles(world: World, fill: Batch, glow: Batch, core: Batch, t: number, pulse: number): void {
     const f = world.obstacles;
+    const s = this.seg;
 
     for (let k = 0; k < f.rectCount; k++) {
       const o = k * 4;
@@ -103,16 +122,15 @@ export class ArenaFxRenderer {
       const right = cx + wpx / 2;
       const bottom = cy + hpx / 2;
 
-      const s = this.seg;
-
-      // Тёмная заливка плитой.
-      s[0] = left; s[1] = top; s[2] = right; s[3] = top;
-      fillSegment(fill, left, top, right, top, hpx, 0.03, 0.05, 0.08, 1);
-      s[0] = left; s[1] = bottom; s[2] = right; s[3] = bottom;
-
+      const flash = f.rectFlash[k] / 16;
       const breathe = 0.55 + 0.45 * pulse;
 
-      // Рамка плиты.
+      // Тело плиты: тёмная стеклянная заливка.
+      s[0] = left; s[1] = top; s[2] = right; s[3] = top;
+      s[4] = right; s[5] = top; s[6] = right; s[7] = bottom;
+      fillSegment(fill, left, top, right, top, hpx, 0.045, 0.06, 0.10, 1);
+      fillSegment(fill, left, bottom, right, bottom, hpx, 0.045, 0.06, 0.10, 1);
+
       const edges: Array<[number, number, number, number]> = [
         [left, top, right, top],
         [right, top, right, bottom],
@@ -123,19 +141,27 @@ export class ArenaFxRenderer {
       for (const [ax, ay, bx, by] of edges) {
         s[0] = ax; s[1] = ay; s[2] = bx; s[3] = by;
         strokePolyline(glow, core, s, 2, false, {
-          r: 0.45, g: 0.95, b: 1.0,
-          width: 1.6, glowWidth: 14,
-          glowAlpha: 0.3 * breathe, coreAlpha: 0.6,
+          r: 0.45 + flash * 0.55, g: 0.95, b: 1.0,
+          width: 1.6 + flash * 2.2,
+          glowWidth: 14 + flash * 24,
+          glowAlpha: (0.28 + flash * 0.5) * breathe,
+          coreAlpha: 0.6 + flash * 0.35,
         });
       }
 
-      // Сканирующая полоса внутри плиты.
-      const scan = (t * 0.35 + k * 0.17) % 1;
-      const sy = top + hpx * scan;
-      fillSegment(core, left + 2, sy, right - 2, sy, 1.4, 0.55, 1, 1, 0.5);
+      // Внутренние линии решётки.
+      for (let g = 1; g < 3; g++) {
+        const gy = top + (hpx * g) / 3;
+        fillSegment(glow, left + 3, gy, right - 3, gy, 1, 0.3, 0.7, 0.8, 0.12 + flash * 0.2);
+      }
 
-      // Ядро в центре: пульсирующий ромб.
-      const sz = Math.min(wpx, hpx) * 0.16 * (0.85 + 0.3 * pulse);
+      // Сканирующая линия.
+      const scan = (t * 0.32 + k * 0.19) % 1;
+      const sy = top + hpx * scan;
+      fillSegment(core, left + 2, sy, right - 2, sy, 1.3, 0.6, 1, 1, 0.42 + flash * 0.4);
+
+      // Ядро-ромб.
+      const sz = Math.min(wpx, hpx) * 0.15 * (0.85 + 0.3 * pulse);
       const dm = this.diamond;
       dm[0] = cx; dm[1] = cy - sz;
       dm[2] = cx + sz; dm[3] = cy;
@@ -143,8 +169,9 @@ export class ArenaFxRenderer {
       dm[6] = cx - sz; dm[7] = cy;
       strokePolyline(glow, core, dm, 4, true, {
         r: 0.7, g: 1, b: 1,
-        width: 1.2, glowWidth: 10,
-        glowAlpha: 0.45 * breathe, coreAlpha: 0.9,
+        width: 1.2, glowWidth: 12,
+        glowAlpha: 0.4 * breathe + flash * 0.4,
+        coreAlpha: 0.85,
       });
     }
 
@@ -165,17 +192,22 @@ export class ArenaFxRenderer {
 
       strokePolyline(glow, core, this.ring, SIDES, true, {
         r: 1.0, g: 0.25, b: 0.35,
-        width: 1.8, glowWidth: 16,
-        glowAlpha: 0.3 + 0.35 * pulse,
+        width: 1.8, glowWidth: 20,
+        glowAlpha: 0.28 + 0.32 * pulse,
         coreAlpha: 0.8,
       });
 
-      for (let i = 0; i < 4; i++) {
-        const a = -spin * 1.7 + (i / 4) * Math.PI * 2;
-        const ix = hx + Math.cos(a) * hr * 0.45;
-        const iy = hy + Math.sin(a) * hr * 0.45;
-        fillSegment(core, ix, iy, ix + Math.cos(a) * 4, iy + Math.sin(a) * 4, 2, 1, 0.5, 0.55, 0.85);
+      // Второе кольцо поменьше — глубина.
+      for (let i = 0; i < SIDES; i++) {
+        const a = -spin * 1.4 + (i / SIDES) * Math.PI * 2;
+        this.ring[i * 2] = hx + Math.cos(a) * hr * 0.6;
+        this.ring[i * 2 + 1] = hy + Math.sin(a) * hr * 0.6;
       }
+      strokePolyline(glow, glow, this.ring, SIDES, true, {
+        r: 1.0, g: 0.4, b: 0.5,
+        width: 1.0, glowWidth: 10,
+        glowAlpha: 0.18, coreAlpha: 0.3,
+      });
     }
   }
-          }
+}
