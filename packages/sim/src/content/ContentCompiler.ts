@@ -1,7 +1,9 @@
-import { DEFAULT_BALANCE, DEFAULT_ENEMIES } from './DefaultContent';
+import { DEFAULT_BALANCE, DEFAULT_CARD_TEXTS, DEFAULT_ENEMIES } from './DefaultContent';
 import type {
   BalanceNumbers,
   BalancePack,
+  CardTextData,
+  CardsPack,
   EnemyPack,
   EnemyStats,
 } from './ContentTypes';
@@ -15,6 +17,12 @@ export interface EnemyCompile {
 export interface BalanceCompile {
   ok: boolean;
   pack: BalancePack | null;
+  errors: string[];
+}
+
+export interface CardsCompile {
+  ok: boolean;
+  pack: CardsPack | null;
   errors: string[];
 }
 
@@ -41,17 +49,11 @@ function defaultByKind(kind: number): EnemyStats | null {
   return null;
 }
 
-/**
- * Валидация и компиляция пака врагов. Ошибка в одном поле не ломает
- * игру: поле подменяется значением по умолчанию, а проблема попадает
- * в список ошибок, который виден на экране диагностики.
- */
+/** Валидация пака врагов: ошибка в поле не ломает игру. */
 export function compileEnemies(raw: unknown): EnemyCompile {
   const errors: string[] = [];
 
-  if (!isObj(raw)) {
-    return { ok: false, pack: null, errors: ['пак врагов: ожидался объект'] };
-  }
+  if (!isObj(raw)) return { ok: false, pack: null, errors: ['пак врагов: ожидался объект'] };
 
   const rawList = raw['enemies'];
   if (!Array.isArray(rawList)) {
@@ -124,11 +126,7 @@ export function compileEnemies(raw: unknown): EnemyCompile {
     return { ok: false, pack: null, errors: [...errors, 'пак врагов: ни одной валидной записи'] };
   }
 
-  return {
-    ok: true,
-    pack: { version: num(raw['version'], 1), enemies: out },
-    errors,
-  };
+  return { ok: true, pack: { version: num(raw['version'], 1), enemies: out }, errors };
 }
 
 /** Валидация чисел баланса: любое поле можно не указывать. */
@@ -157,6 +155,53 @@ export function compileBalance(raw: unknown): BalanceCompile {
   };
 
   return { ok: true, pack: { version: num(raw['version'], 1), balance }, errors };
+}
+
+/** Валидация текстов карт: неизвестные id отбрасываются. */
+export function compileCards(raw: unknown): CardsCompile {
+  const errors: string[] = [];
+
+  if (!isObj(raw)) return { ok: false, pack: null, errors: ['пак карт: ожидался объект'] };
+
+  const rawList = raw['cards'];
+  if (!Array.isArray(rawList)) {
+    return { ok: false, pack: null, errors: ['пак карт: нет массива cards'] };
+  }
+
+  const out: CardTextData[] = [];
+  const seen = new Set<number>();
+
+  for (let i = 0; i < rawList.length; i++) {
+    const item = rawList[i];
+    if (!isObj(item)) {
+      errors.push(`cards[${i}]: не объект`);
+      continue;
+    }
+
+    const id = num(item['id'], -1);
+    if (id < 1 || id > DEFAULT_CARD_TEXTS.length) {
+      errors.push(`cards[${i}]: id ${String(item['id'])} вне 1…${DEFAULT_CARD_TEXTS.length}`);
+      continue;
+    }
+    if (seen.has(id)) {
+      errors.push(`cards[${i}]: дубликат id ${id}`);
+      continue;
+    }
+
+    const def = DEFAULT_CARD_TEXTS[id - 1];
+    seen.add(id);
+    out.push({
+      id,
+      name: str(item['name'], def.name),
+      short: str(item['short'], def.short),
+    });
+  }
+
+  if (out.length === 0) {
+    return { ok: false, pack: null, errors: [...errors, 'пак карт: ни одной записи'] };
+  }
+
+  return { ok: true, pack: { version: num(raw['version'], 1), cards: out }, errors };
 }
 
 function clamp(v: number, lo: number, hi: number): number {
