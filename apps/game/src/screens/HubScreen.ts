@@ -1,9 +1,12 @@
 import type { SaveData } from '../save/SaveStore';
+import { titleName } from '../meta/cosmetics';
 import { t } from '../ui/i18n';
 
 export interface HubActions {
   onPlay: () => void;
   onTutorial: () => void;
+  onProfile: () => void;
+  onChat: () => void;
   onSettings: () => void;
 }
 
@@ -33,7 +36,7 @@ export class HubScreen {
     const title = document.createElement('div');
     title.style.cssText = [
       'color:#00F3FF',
-      'font:700 30px/1.1 ui-monospace,monospace',
+      'font:700 28px/1.1 ui-monospace,monospace',
       'letter-spacing:0.14em',
       'text-shadow:0 0 18px rgba(0,243,255,0.55), 0 0 46px rgba(0,243,255,0.22)',
     ].join(';');
@@ -50,7 +53,7 @@ export class HubScreen {
 
     this.record = document.createElement('div');
     this.record.style.cssText = [
-      'margin-top:26px',
+      'margin-top:20px',
       'padding:10px 14px',
       'border:1px solid rgba(0,243,255,0.22)',
       'border-radius:8px',
@@ -59,22 +62,34 @@ export class HubScreen {
       'font:11px/1.7 ui-monospace,monospace',
       'letter-spacing:0.05em',
       'white-space:pre-line',
-      'min-width:200px',
+      'min-width:210px',
     ].join(';');
 
     const play = this.button(t('play'), true, actions.onPlay);
-    play.style.marginTop = '22px';
+    play.style.marginTop = '18px';
 
     const tutorial = this.button(t('tutorial'), false, actions.onTutorial);
-    tutorial.style.marginTop = '10px';
+    tutorial.style.marginTop = '8px';
+
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:8px;margin-top:8px';
+
+    const profile = this.button(t('profile'), false, actions.onProfile);
+    profile.style.minWidth = '101px';
+
+    const chat = this.button(t('chat'), false, actions.onChat);
+    chat.style.minWidth = '101px';
+
+    row.appendChild(profile);
+    row.appendChild(chat);
 
     const settings = this.button(t('settings'), false, actions.onSettings);
-    settings.style.marginTop = '10px';
+    settings.style.marginTop = '8px';
 
     const phones = document.createElement('div');
     phones.textContent = t('headphones');
     phones.style.cssText = [
-      'margin-top:22px',
+      'margin-top:20px',
       'padding:6px 12px',
       'border:1px solid rgba(0,243,255,0.3)',
       'border-radius:20px',
@@ -86,7 +101,7 @@ export class HubScreen {
 
     const hint = document.createElement('div');
     hint.style.cssText = [
-      'margin-top:16px',
+      'margin-top:14px',
       'color:rgba(191,239,245,0.45)',
       'font:10px/1.5 ui-monospace,monospace',
       'letter-spacing:0.08em',
@@ -98,6 +113,7 @@ export class HubScreen {
     this.root.appendChild(this.record);
     this.root.appendChild(play);
     this.root.appendChild(tutorial);
+    this.root.appendChild(row);
     this.root.appendChild(settings);
     this.root.appendChild(phones);
     this.root.appendChild(hint);
@@ -109,12 +125,12 @@ export class HubScreen {
     b.textContent = label;
     b.style.cssText = [
       'min-width:210px',
-      'padding:13px 18px',
+      'padding:12px 16px',
       'border-radius:9px',
       'background:transparent',
       `border:1.5px solid ${primary ? 'rgba(0,243,255,0.85)' : 'rgba(0,243,255,0.32)'}`,
       `color:${primary ? '#00F3FF' : 'rgba(191,239,245,0.78)'}`,
-      `font:700 ${primary ? 16 : 13}px/1 ui-monospace,monospace`,
+      `font:700 ${primary ? 15 : 12}px/1 ui-monospace,monospace`,
       'letter-spacing:0.16em',
       `box-shadow:${primary ? '0 0 22px rgba(0,243,255,0.28) inset, 0 0 18px rgba(0,243,255,0.16)' : 'none'}`,
       'cursor:pointer',
@@ -132,7 +148,9 @@ export class HubScreen {
   }
 
   refresh(data: SaveData): void {
+    const title = titleName(data.meta.title);
     this.record.textContent =
+      `${title}   ·   ${t('level')} ${data.progress.level}\n` +
       `${t('record')}  ${data.best.score}\n` +
       `${t('sector')}  ${data.best.sector}   ·   ${t('kills')}  ${data.best.kills}\n` +
       `${t('parries')}  ${data.best.parries}   ·   ${t('bits')}  ${data.totals.bits}`;
