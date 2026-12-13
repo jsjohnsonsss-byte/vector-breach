@@ -1,6 +1,9 @@
+import type { BlockSpec } from '../ai/blocks/BlockTypes';
+
 /**
- * Контент-как-данные. Враги, числа баланса и тексты карт описываются
- * структурами, которые приходят из JSON-паков.
+ * Контент-как-данные: враги, числа баланса и тексты карт.
+ * Классические архетипы имеют kind 2…7 и зашитое поведение.
+ * НПС из блочного конструктора имеют kind 9 и массив blocks.
  */
 
 export interface EnemyStats {
@@ -17,6 +20,10 @@ export interface EnemyStats {
   every: number;
   priority: number;
   enabled: boolean;
+  /** Цвет контура, 0xRRGGBB. Для kind 9 задаётся в паке. */
+  color: number;
+  /** Блоки поведения. Только для kind 9. */
+  blocks: BlockSpec[];
 }
 
 export interface BalanceNumbers {
