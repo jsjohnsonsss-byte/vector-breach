@@ -1,12 +1,8 @@
 import { fromInt } from '../math/Fx';
-import {
-  BOSS_SECTOR_DURATION_TICKS,
-  SECTOR_DURATION_TICKS,
-  SECTOR_KILL_STEP,
-} from '../core/RunState';
 import { FACTION_ENEMY, KIND_PROJECTILE } from '../core/EntityStore';
 import { crushPlayer } from './DamageSystem';
 import { rollOffers } from '../cards/CardSystem';
+import { contentRegistry } from '../content/ContentRegistry';
 import type { World } from '../core/World';
 
 export const COMPRESS_SPEED_Q = fromInt(0.3);
@@ -96,7 +92,7 @@ export function checkCrush(w: World): void {
   }
 }
 
-/** Переход к следующему сектору. Вызывается после карты и терминала. */
+/** Переход к следующему сектору. Длительности и цели — из баланса. */
 export function advanceSector(w: World): void {
   const d = w.run;
   const st = w.store;
@@ -114,14 +110,15 @@ export function advanceSector(w: World): void {
   d.gravTicks = 0;
   d.freezeTicks = 0;
 
-  // Новая арена — новая дыра, но не мгновенно.
   d.holeTicks = 0;
   d.holeRadiusQ = 0;
   d.holeCooldown = 90;
 
   const bossSector = d.sectorIndex % 5 === 0;
-  d.sectorTargetKills = bossSector ? 1 : d.sectorTargetKills + SECTOR_KILL_STEP;
-  d.sectorTicks = bossSector ? BOSS_SECTOR_DURATION_TICKS : SECTOR_DURATION_TICKS;
+  d.sectorTargetKills = bossSector ? 1 : d.sectorTargetKills + contentRegistry.killStep();
+  d.sectorTicks = bossSector
+    ? contentRegistry.bossSectorTicks()
+    : contentRegistry.sectorTicks();
 
   d.sectorCleared = false;
   d.sectorClearTicks = 0;
