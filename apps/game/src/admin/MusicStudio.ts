@@ -1,9 +1,11 @@
-import type { AudioEngine } from '@vb/audio';
+import type { AudioEngine, LayerId } from '@vb/audio';
 import { cloneTrack, stepOn, type TrackDef } from '@vb/audio';
 import { DEFAULT_TRACK } from '@vb/audio';
 import { card, numberField, panel, title } from './ui';
 
 const KEY = 'vb.music.v1';
+
+const WAVES: OscillatorType[] = ['sine', 'triangle', 'square', 'sawtooth'];
 
 function loadTrack(): TrackDef {
   try {
@@ -16,10 +18,7 @@ function loadTrack(): TrackDef {
   }
 }
 
-/**
- * Студия: BPM, тональность, слои, фильтр и пошаговые маски.
- * Любое изменение сразу применяется к играющему треку.
- */
+/** Студия: полный трек + предпрослушивание каждого слоя. */
 export class MusicStudio {
   private readonly root: HTMLDivElement;
   private track: TrackDef;
@@ -72,6 +71,18 @@ export class MusicStudio {
       }),
     );
     base.appendChild(
+      numberField('Свинг, %', this.track.swing, 0, 60, 2, (v) => {
+        this.track.swing = v;
+        this.persist();
+      }),
+    );
+    base.appendChild(
+      numberField('Расстройка, центы', this.track.detune, 0, 40, 1, (v) => {
+        this.track.detune = v;
+        this.persist();
+      }),
+    );
+    base.appendChild(
       numberField('Затухание, ×10', Math.round(this.track.decay * 10), 3, 30, 1, (v) => {
         this.track.decay = v / 10;
         this.persist();
@@ -79,44 +90,140 @@ export class MusicStudio {
     );
     this.root.appendChild(base);
 
-    this.root.appendChild(panel('СЛОИ'));
-    const mix = card();
-    mix.appendChild(this.slider('Бас', this.track.bassGain, (v) => (this.track.bassGain = v)));
-    mix.appendChild(this.slider('Ударные', this.track.drumsGain, (v) => (this.track.drumsGain = v)));
-    mix.appendChild(this.slider('Арпеджио', this.track.arpGain, (v) => (this.track.arpGain = v)));
-    mix.appendChild(this.slider('Подложка', this.track.padGain, (v) => (this.track.padGain = v)));
-    mix.appendChild(this.slider('Ведомая тема', this.track.leadGain, (v) => (this.track.leadGain = v)));
-    mix.appendChild(
-      numberField('Срез фильтра, Гц', this.track.cutoff, 200, 6000, 50, (v) => {
+    this.root.appendChild(panel('СЛОИ И ТЕМБРЫ'));
+
+    const layers: Array<{ id: LayerId; label: string; gain: (v: number) => void; gainVal: number; wave: (w: OscillatorType) => void; waveVal: OscillatorType }> = [
+      {
+        id: 'bass', label: 'БАС', gainVal: this.track.bassGain,
+        gain: (v) => (this.track.bassGain = v),
+        waveVal: this.track.bassWave,
+        wave: (w) => (this.track.bassWave = w),
+      },
+      {
+        id: 'drums', label: 'УДАРНЫЕ', gainVal: this.track.drumsGain,
+        gain: (v) => (this.track.drumsGain = v),
+        waveVal: 'square',
+        wave: () => undefined,
+      },
+      {
+        id: 'arp', label: 'АРПЕДЖИО', gainVal: this.track.arpGain,
+        gain: (v) => (this.track.arpGain = v),
+        waveVal: this.track.arpWave,
+        wave: (w) => (this.track.arpWave = w),
+      },
+      {
+        id: 'pad', label: 'ПОДЛОЖКА', gainVal: this.track.padGain,
+        gain: (v) => (this.track.padGain = v),
+        waveVal: this.track.padWave,
+        wave: (w) => (this.track.padWave = w),
+      },
+      {
+        id: 'lead', label: 'ВЕДОМАЯ', gainVal: this.track.leadGain,
+        gain: (v) => (this.track.leadGain = v),
+        waveVal: this.track.leadWave,
+        wave: (w) => (this.track.leadWave = w),
+      },
+    ];
+
+    for (const l of layers) {
+      const box = card();
+
+      const head = document.createElement('div');
+      head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px';
+      head.appendChild(title(l.label, '#00F3FF'));
+
+      const playBtn = document.createElement('button');
+      playBtn.textContent = '▶ ПРОСЛУШАТЬ';
+      playBtn.style.cssText = [
+        'padding:6px 9px', 'border-radius:6px', 'background:transparent',
+        'border:1px solid rgba(0,255,156,0.6)', 'color:#00FF9C',
+        'font:700 8px/1 ui-monospace,monospace', 'letter-spacing:0.08em', 'cursor:pointer',
+      ].join(';');
+      playBtn.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        this.audio.preview(l.id);
+      });
+      head.appendChild(playBtn);
+
+      box.appendChild(head);
+
+      box.appendChild(this.slider('Громкость', l.gainVal, (v) => l.gain(v)));
+
+      if (l.id !== 'drums') {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:5px;margin-top:8px;flex-wrap:wrap';
+
+        for (const w of WAVES) {
+          const active = l.waveVal === w;
+          const b = document.createElement('button');
+          b.textContent = w.toUpperCase();
+          b.style.cssText = [
+            'flex:1 0 22%', 'padding:6px 4px', 'border-radius:5px', 'cursor:pointer',
+            'background:transparent',
+            `border:1px solid ${active ? 'rgba(0,243,255,0.8)' : 'rgba(191,239,245,0.16)'}`,
+            `color:${active ? '#00F3FF' : 'rgba(191,239,245,0.5)'}`,
+            'font:700 7px/1 ui-monospace,monospace',
+          ].join(';');
+          b.addEventListener('pointerdown', (e) => {
+            e.stopPropagation();
+            l.wave(w);
+            this.persist();
+            this.render();
+          });
+          row.appendChild(b);
+        }
+
+        box.appendChild(row);
+      }
+
+      this.root.appendChild(box);
+    }
+
+    this.root.appendChild(panel('ЧАСТОТЫ СРЕЗА'));
+    const cut = card();
+    cut.appendChild(
+      numberField('Фильтр арпеджио, Гц', this.track.cutoff, 200, 8000, 50, (v) => {
         this.track.cutoff = v;
         this.persist();
       }),
     );
-    this.root.appendChild(mix);
+    cut.appendChild(
+      numberField('Фильтр баса, Гц', this.track.bassCutoff, 100, 2000, 20, (v) => {
+        this.track.bassCutoff = v;
+        this.persist();
+      }),
+    );
+    cut.appendChild(
+      numberField('Фильтр ведомой, Гц', this.track.leadCutoff, 300, 8000, 50, (v) => {
+        this.track.leadCutoff = v;
+        this.persist();
+      }),
+    );
+    cut.appendChild(
+      numberField('Дребезг хэтов, ×10', Math.round(this.track.hatDrive * 10), 4, 20, 1, (v) => {
+        this.track.hatDrive = v / 10;
+        this.persist();
+      }),
+    );
+    this.root.appendChild(cut);
 
     this.root.appendChild(panel('ШАГИ · БОЧКА'));
-    this.root.appendChild(
-      this.grid(this.track.kickMask, (mask) => {
-        this.track.kickMask = mask;
-        this.persist();
-      }),
-    );
+    this.root.appendChild(this.grid(this.track.kickMask, (m) => {
+      this.track.kickMask = m;
+      this.persist();
+    }));
 
     this.root.appendChild(panel('ШАГИ · ХЭТ'));
-    this.root.appendChild(
-      this.grid(this.track.hatMask, (mask) => {
-        this.track.hatMask = mask;
-        this.persist();
-      }),
-    );
+    this.root.appendChild(this.grid(this.track.hatMask, (m) => {
+      this.track.hatMask = m;
+      this.persist();
+    }));
 
     this.root.appendChild(panel('ШАГИ · АРПЕДЖИО'));
-    this.root.appendChild(
-      this.grid(this.track.arpMask, (mask) => {
-        this.track.arpMask = mask;
-        this.persist();
-      }),
-    );
+    this.root.appendChild(this.grid(this.track.arpMask, (m) => {
+      this.track.arpMask = m;
+      this.persist();
+    }));
 
     const reset = document.createElement('button');
     reset.textContent = 'СБРОСИТЬ ТРЕК';
@@ -135,7 +242,7 @@ export class MusicStudio {
     this.root.appendChild(reset);
 
     const note = document.createElement('div');
-    note.textContent = 'Изменения слышны сразу: трек применяется без перезапуска.';
+    note.textContent = 'Изменения слышны сразу. «ПРОСЛУШАТЬ» играет слой отдельно.';
     note.style.cssText =
       'margin-top:10px;color:rgba(191,239,245,0.35);font:9px/1.4 ui-monospace,monospace';
     this.root.appendChild(note);
