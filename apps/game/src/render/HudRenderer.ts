@@ -1,15 +1,13 @@
 import type { World } from '@vb/sim';
-import { ANGLE_TURN } from '@vb/sim';
 import type { Batch } from '../gl/Batch';
 import type { Projection } from './Projection';
 import { strokePolyline, fillSegment } from './NeonStroke';
-import { writeRegularPolygon } from './PolygonFactory';
 
 const Q = 1024;
 
 /**
  * Диегетический HUD: заряды рывка — вращающиеся узлы внутри контура
- * персонажа, шкала здоровья — уже сама фигура. Никаких текстовых шкал.
+ * персонажа. Шкалы здоровья нет: здоровье — это сама фигура игрока.
  */
 export class HudRenderer {
   private readonly node = new Float64Array(8);
@@ -38,7 +36,6 @@ export class HudRenderer {
       const active = k < d.charges;
       const s = active ? 3.6 : 2.0;
 
-      // Ромб-узел: четыре точки.
       const n = this.node;
       n[0] = nx; n[1] = ny - s;
       n[2] = nx + s; n[3] = ny;
@@ -46,6 +43,7 @@ export class HudRenderer {
       n[6] = nx - s; n[7] = ny;
 
       fillSegment(glow, nx - s, ny, nx + s, ny, 1.2, 0, 0.95, 1, active ? 0.5 : 0.14);
+
       strokePolyline(glow, glow, n, 4, true, {
         r: active ? 0.4 : 0.35,
         g: active ? 1 : 0.4,
