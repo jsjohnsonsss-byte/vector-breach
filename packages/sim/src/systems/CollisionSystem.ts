@@ -1,7 +1,9 @@
 import { ONE, div, fromFloat, fromInt, mul } from '../math/Fx';
 import { normInto } from '../math/VecFx';
-import { wrapAngle } from '../core/EntityStore';
-import { SYN_TACHYON, SYN_WORMHOLE, hasSynergy } from '../cards/CardSystem';
+import { FACTION_ENEMY, wrapAngle } from '../core/EntityStore';
+import { SYN_WORMHOLE, hasSynergy } from '../cards/CardSystem';
+import { resolveObstacles } from '../levels/ObstacleSystem';
+import { HIT_X, HIT_Y } from '../levels/ObstacleSystem';
 import type { World } from '../core/World';
 import { DASH_SPEED_Q, OVERHEAT_STREAK, endDash } from './DashSystem';
 
@@ -22,9 +24,17 @@ export function freeStep(w: World, i: number): void {
 
 export function moveEntity(w: World, i: number): void {
   const st = w.store;
-  st.x[i] += st.vx[i];
-  st.y[i] += st.vy[i];
+
+  if (st.faction[i] === FACTION_ENEMY) {
+    st.x[i] += Math.floor((st.vx[i] * w.diffSpeedQ) / 1024);
+    st.y[i] += Math.floor((st.vy[i] * w.diffSpeedQ) / 1024);
+  } else {
+    st.x[i] += st.vx[i];
+    st.y[i] += st.vy[i];
+  }
+
   bounceWalls(w, i);
+  resolveObstacles(w, i);
   st.angle[i] = wrapAngle(st.angle[i] + st.spin[i]);
 }
 
@@ -74,12 +84,6 @@ function bounceWalls(w: World, i: number): void {
   else if (st.y[i] > maxY) st.y[i] = maxY;
 }
 
-/**
- * Шаг рывка с CCD. Ключевое: отскок меняет САМ вектор рывка
- * (d.dashDX/d.dashDY), а не только локальную скорость подшага —
- * раньше направление сбрасывалось каждый подшаг, и персонаж
- * упирался в стену вместо рикошета.
- */
 export function dashStep(w: World): void {
   const st = w.store;
   const i = w.playerIndex;
@@ -157,7 +161,6 @@ export function dashStep(w: World): void {
     st.y[i] += mul(vy, tHit);
     remQ -= tHit;
 
-    // Меняем направление рывка — именно это даёт настоящий рикошет.
     if (side === 1) {
       st.y[i] = minY;
       d.dashDY = -d.dashDY;
@@ -178,7 +181,6 @@ export function dashStep(w: World): void {
     bounces++;
     registerWallHit(w, side);
 
-    // «Червоточина»: вместо отскока — телепорт на противоположную стену.
     if (hasSynergy(w, SYN_WORMHOLE) && d.dashTicks > 0 && d.wormholes < 6) {
       d.wormholes++;
       if (side === 1) st.y[i] = maxY;
@@ -202,9 +204,20 @@ export function dashStep(w: World): void {
     if (remQ <= 0) break;
   }
 
+  // Барьеры: отражают рывок так же, как стены.
+  const mask = resolveObstacles(w, i);
+  if (mask !== 0 && d.dashTicks > 0) {
+    if ((mask & HIT_X) !== 0) d.dashDX = -d.dashDX;
+    if ((mask & HIT_Y) !== 0) d.dashDY = -d.dashDY;
+    bounces++;
+    if (bounces > d.maxBounces) {
+      d.lastDashBounces = bounces;
+      endDash(w);
+    }
+  }
+
   if (d.dashTicks > 0) d.dashBounces = bounces;
   st.angle[i] = wrapAngle(st.angle[i] + st.spin[i]);
-  void SYN_TACHYON;
 }
 
 function clampInside(
