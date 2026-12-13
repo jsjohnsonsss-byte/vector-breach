@@ -3,6 +3,7 @@ import { t } from '../ui/i18n';
 
 export interface HubActions {
   onPlay: () => void;
+  onTutorial: () => void;
   onSettings: () => void;
 }
 
@@ -26,6 +27,8 @@ export class HubScreen {
       'padding:24px',
       'box-sizing:border-box',
       'text-align:center',
+      // #ui имеет pointer-events:none — экран обязан включить их себе сам
+      'pointer-events:auto',
     ].join(';');
 
     const title = document.createElement('div');
@@ -63,6 +66,9 @@ export class HubScreen {
     const play = this.button(t('play'), true, actions.onPlay);
     play.style.marginTop = '22px';
 
+    const tutorial = this.button(t('tutorial'), false, actions.onTutorial);
+    tutorial.style.marginTop = '10px';
+
     const settings = this.button(t('settings'), false, actions.onSettings);
     settings.style.marginTop = '10px';
 
@@ -79,6 +85,7 @@ export class HubScreen {
     this.root.appendChild(sub);
     this.root.appendChild(this.record);
     this.root.appendChild(play);
+    this.root.appendChild(tutorial);
     this.root.appendChild(settings);
     this.root.appendChild(hint);
     host.appendChild(this.root);
@@ -98,6 +105,7 @@ export class HubScreen {
       'letter-spacing:0.16em',
       `box-shadow:${primary ? '0 0 22px rgba(0,243,255,0.28) inset, 0 0 18px rgba(0,243,255,0.16)' : 'none'}`,
       'cursor:pointer',
+      'pointer-events:auto',
     ].join(';');
     b.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
