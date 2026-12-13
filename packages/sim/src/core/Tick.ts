@@ -1,11 +1,11 @@
-import { ONE, fromInt, mul } from '../math/Fx';
+import { ONE } from '../math/Fx';
 import { length, normInto } from '../math/VecFx';
 import { FACTION_PLAYER, KIND_PROJECTILE } from './EntityStore';
 import {
+  FIELD_RADIUS_Q,
   HOLE_MAX_RADIUS_Q,
   HOLE_MIN_RADIUS_Q,
   HOLE_PULL_FACTOR_Q,
-  FIELD_RADIUS_Q,
   resolveDamage,
 } from '../systems/DamageSystem';
 import { updateDash, tickDash } from '../systems/DashSystem';
@@ -17,6 +17,7 @@ import { decayOverdrive } from '../systems/OverdriveSystem';
 import { updatePulse } from '../systems/ParrySystem';
 import { BOSS5_RING_MAX_Q, BOSS5_RING_SPEED_Q } from '../ai/archetypes/BossGuard';
 import { checkCrush, updateCompression, updateSectorTimer } from '../systems/RunDirector';
+import { tickBossFight, updateBossFight } from '../boss/BossFight';
 import type { World } from './World';
 
 export const TICKS_PER_SECOND = 120;
@@ -25,9 +26,8 @@ const PRIME = 0x01000193;
 const RING_BAND_Q = 16 * 1024;
 const RING_DAMAGE_Q = 1024;
 const pull = new Float64Array(2);
-/** Границы появления дыры от краёв арены. */
-const HOLE_MARGIN_X_Q = fromInt(220);
-const HOLE_MARGIN_Y_Q = fromInt(260);
+const HOLE_MARGIN_X_Q = 220 * 1024;
+const HOLE_MARGIN_Y_Q = 260 * 1024;
 
 function mix32(h: number, v: number): number {
   return Math.imul(h ^ v, PRIME) >>> 0;
@@ -37,6 +37,7 @@ export function stepWorld(w: World): void {
   const st = w.store;
   const d = w.run;
 
+  if (d.bossFightOver) return;
   if (d.pendingCardPick || d.pendingTerminal) return;
 
   for (let i = 0; i < st.capacity; i++) {
@@ -58,8 +59,12 @@ export function stepWorld(w: World): void {
   if (d.freezeTicks > 0) d.freezeTicks--;
 
   updateInput(w);
-  updateSectorTimer(w);
-  updateHole(w);
+
+  if (!d.bossFight) {
+    updateSectorTimer(w);
+    updateHole(w);
+  }
+
   decayOverdrive(w);
 
   if (d.hitStopTicks > 0) {
@@ -74,6 +79,7 @@ export function stepWorld(w: World): void {
 
       updateDash(w);
       if (d.freezeTicks === 0) updateAi(w);
+      if (d.bossFight) updateBossFight(w);
 
       for (let i = 0; i < st.capacity; i++) {
         if (st.alive[i] === 0) continue;
@@ -86,8 +92,10 @@ export function stepWorld(w: World): void {
         }
       }
 
-      applyGravityFields(w);
-      pullIntoHole(w);
+      if (!d.bossFight) {
+        applyGravityFields(w);
+        pullIntoHole(w);
+      }
 
       for (let i = 0; i < st.capacity; i++) {
         if (st.alive[i] === 0) continue;
@@ -95,41 +103,23 @@ export function stepWorld(w: World): void {
         d.trail.push(i, st.x[i], st.y[i]);
       }
 
-      updateCompression(w);
-      checkCrush(w);
+      if (!d.bossFight) {
+        updateCompression(w);
+        checkCrush(w);
+      }
+
       if (d.pulseTicks > 0) updatePulse(w);
       if (d.dashTicks > 0) tickDash(w);
       resolveDamage(w);
     }
   }
 
-  if (d.bossRingQ > 0) {
-    d.bossRingQ += BOSS5_RING_SPEED_Q;
-    if (d.bossRingQ > BOSS5_RING_MAX_Q) d.bossRingQ = 0;
-    else {
-      const p = w.playerIndex;
-      if (p >= 0 && st.isAlive(p) && d.dashTicks === 0 && d.invulnTicks === 0) {
-        const dx = st.x[p] - (w.arenaW >> 1);
-        const dy = st.y[p] - (w.arenaH >> 1);
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        const diff = dist - d.bossRingQ;
-        if (diff > -RING_BAND_Q && diff < RING_BAND_Q) {
-          st.hp[p] -= RING_DAMAGE_Q;
-          st.flash[p] = 8;
-          d.invulnTicks = 144;
-          if (st.hp[p] <= 0) {
-            st.hp[p] = 0;
-            d.dead = true;
-            d.deathTicks = 0;
-            d.runOver = true;
-            d.dashTicks = 0;
-          }
-        }
-      }
-    }
+  if (!d.bossFight) {
+    updateBossRing(w);
+    if (!d.dead) updateSpawns(w);
+  } else {
+    tickBossFight(w);
   }
-
-  if (!d.dead) updateSpawns(w);
 
   let h = w.hash;
   h = mix32(h, w.tick);
@@ -149,6 +139,8 @@ export function stepWorld(w: World): void {
   h = mix32(h, d.overdriveQ);
   h = mix32(h, d.cash);
   h = mix32(h, d.bossRingQ);
+  h = mix32(h, d.bossFightDamage);
+  h = mix32(h, d.bossFightTicks);
   h = mix32(h, d.gravTicks);
   h = mix32(h, d.holeTicks);
   h = mix32(h, d.holeRadiusQ);
@@ -168,11 +160,42 @@ export function stepWorld(w: World): void {
   w.tick++;
 }
 
-/**
- * Чёрная дыра живёт циклами: появляется на 2.5–5 с в случайной точке
- * случайного размера, затем исчезает на 2–4 с и появляется в другом
- * месте. Так её нельзя использовать как укрытие на всю арену.
- */
+/** Кольцевой лазер босса сектора (не кланового). */
+function updateBossRing(w: World): void {
+  const d = w.run;
+  const st = w.store;
+
+  if (d.bossRingQ <= 0) return;
+
+  d.bossRingQ += BOSS5_RING_SPEED_Q;
+  if (d.bossRingQ > BOSS5_RING_MAX_Q) {
+    d.bossRingQ = 0;
+    return;
+  }
+
+  const p = w.playerIndex;
+  if (p < 0 || !st.isAlive(p)) return;
+  if (d.dashTicks !== 0 || d.invulnTicks !== 0) return;
+
+  const dx = st.x[p] - (w.arenaW >> 1);
+  const dy = st.y[p] - (w.arenaH >> 1);
+  const dist = Math.sqrt(dx * dx + dy * dy);
+  const diff = dist - d.bossRingQ;
+
+  if (diff > -RING_BAND_Q && diff < RING_BAND_Q) {
+    st.hp[p] -= RING_DAMAGE_Q;
+    st.flash[p] = 8;
+    d.invulnTicks = 144;
+    if (st.hp[p] <= 0) {
+      st.hp[p] = 0;
+      d.dead = true;
+      d.deathTicks = 0;
+      d.runOver = true;
+      d.dashTicks = 0;
+    }
+  }
+}
+
 function updateHole(w: World): void {
   const d = w.run;
 
@@ -207,7 +230,6 @@ function spawnHole(w: World): void {
   d.holeTicks = 300 + rng.nextInt(240);
 }
 
-/** «Сингулярный след»: враги в поле замедляются. */
 function applyGravityFields(w: World): void {
   const d = w.run;
   const st = w.store;
@@ -224,13 +246,12 @@ function applyGravityFields(w: World): void {
   }
 }
 
-/** «Горизонт событий»: дыра втягивает вражеские снаряды и платит Кэшем. */
 function pullIntoHole(w: World): void {
   const d = w.run;
   if (d.holeTicks <= 0) return;
 
   const st = w.store;
-  const pullR = mul(d.holeRadiusQ, HOLE_PULL_FACTOR_Q);
+  const pullR = Math.floor((d.holeRadiusQ * HOLE_PULL_FACTOR_Q) / 1024);
 
   for (let i = 0; i < st.capacity; i++) {
     if (st.alive[i] === 0) continue;
