@@ -39,18 +39,20 @@ COLORS[KIND_WEAVER] = 0xff0055;
 COLORS[KIND_BOSS] = 0xff7700;
 COLORS[KIND_PROJECTILE] = 0xff2e6a;
 
-/** Отражённый снаряд перекрашивается в цвет игрока (Глава 2.5). */
 const PARRY_COLOR = 0x00f3ff;
 
 const WALL_NORMAL = { r: 0.35, g: 0.85, b: 0.95 };
 const WALL_HOT = { r: 1.0, g: 0.28, b: 0.2 };
 const WALL_CLOSING = { r: 1.0, g: 0.42, b: 0.1 };
 
+const SHIELD_POINTS = 13;
+
 export class EntityRenderer {
   private readonly pts = new Float64Array(16);
   private readonly wall = new Float64Array(8);
   private readonly seg = new Float64Array(4);
   private readonly ring = new Float64Array(24);
+  private readonly shield = new Float64Array(SHIELD_POINTS * 2);
 
   constructor(private readonly proj: Projection) {}
 
@@ -90,7 +92,6 @@ export class EntityRenderer {
     const d = world.run;
     const n = st.capacity;
 
-    // Игрок мигает во время неуязвимости.
     const blink = d.invulnTicks > 0 && (world.tick >> 3) % 2 === 0;
 
     for (let i = 0; i < n; i++) {
@@ -129,7 +130,6 @@ export class EntityRenderer {
       const rot = (st.angle[i] / ANGLE_TURN) * TAU;
 
       writeRegularPolygon(this.pts, px, py, pr, sides, rot);
-      // Непрозрачная чёрная заливка внутри контура — объекты не сливаются.
       fill.addConvexFan(px, py, this.pts, sides, DARK_R, DARK_G, DARK_B, 1);
 
       const hit = st.flash[i] > 0;
@@ -142,10 +142,44 @@ export class EntityRenderer {
         glowAlpha: hit ? 0.95 : 0.35 + 0.55 * pulse,
         coreAlpha: 0.92,
       });
+
+      // Щит Бастиона виден: белая дуга на стороне игрока.
+      if (kind === KIND_BASTION && st.aiTimer[i] <= 0) {
+        this.drawShield(px, py, pr, Math.atan2(st.aimDY[i], st.aimDX[i]), glow, core, pulse);
+      }
     }
   }
 
-  /** 2 единицы здоровья: прямая линия вместо многоугольника. */
+  /** Дуга непробиваемого щита Бастиона (сектор 140°). */
+  private drawShield(
+    px: number,
+    py: number,
+    pr: number,
+    angle: number,
+    glow: Batch,
+    core: Batch,
+    pulse: number,
+  ): void {
+    const dist = pr * 1.22;
+    const half = (70 * Math.PI) / 180;
+
+    for (let k = 0; k < SHIELD_POINTS; k++) {
+      const a = angle - half + (half * 2 * k) / (SHIELD_POINTS - 1);
+      this.shield[k * 2] = px + Math.cos(a) * dist;
+      this.shield[k * 2 + 1] = py + Math.sin(a) * dist;
+    }
+
+    strokePolyline(glow, core, this.shield, SHIELD_POINTS, false, {
+      r: 1,
+      g: 1,
+      b: 1,
+      width: 3,
+      glowWidth: 14,
+      glowAlpha: 0.35 + 0.35 * pulse,
+      coreAlpha: 0.9,
+    });
+  }
+
   private drawLineForm(
     i: number,
     st: World['store'],
@@ -179,7 +213,6 @@ export class EntityRenderer {
     });
   }
 
-  /** 1 единица здоровья: пульсирующий крест в непрозрачном чёрном кольце. */
   private drawCritical(
     xQ: number,
     yQ: number,
