@@ -2,11 +2,16 @@ import { ONE, fromInt } from '../math/Fx';
 import { deriveStreams, Rng, STREAM_COUNT } from '../math/Rng';
 import { CommandBuffer } from './Command';
 import { EntityStore, FACTION_PLAYER, KIND_PLAYER } from './EntityStore';
-import { RunState } from './RunState';
+import {
+  RunState,
+  SECTOR_BASE_KILLS,
+  SECTOR_DURATION_TICKS,
+} from './RunState';
 import { stepWorld } from './Tick';
 import { spawnShard } from '../systems/SpawnSystem';
 import { canRestart } from '../systems/DamageSystem';
 import { MAX_CHARGES } from '../systems/DashSystem';
+import { OVERDRIVE_MAX_Q, OVERDRIVE_MIN_Q } from '../systems/OverdriveSystem';
 import { sidesForHp } from '../rules/hpFigures';
 
 export const DEFAULT_ARENA_W = 1080;
@@ -42,6 +47,8 @@ export class World {
   timeScaleQ = ONE;
   /** Аккумулятор дробного шага физики (Q10). */
   accQ = 0;
+  /** Отступ стен при сжатии (Q10). 0 — стены на своих местах. */
+  wallInsetQ = 0;
 
   constructor(init?: WorldInit) {
     this.runSeed = init?.runSeed ?? DEFAULT_RUN_SEED;
@@ -90,6 +97,7 @@ export class World {
     const st = this.store;
     st.clear();
     this.playerIndex = -1;
+    this.wallInsetQ = 0;
 
     const d = this.run;
     d.charges = MAX_CHARGES;
@@ -114,6 +122,19 @@ export class World {
     d.pulseCooldown = 0;
     d.hitStopTicks = 0;
     d.parryCount = 0;
+    d.sectorIndex = 1;
+    d.sectorTicks = SECTOR_DURATION_TICKS;
+    d.sectorKills = 0;
+    d.sectorTargetKills = SECTOR_BASE_KILLS;
+    d.sectorCleared = false;
+    d.sectorClearTicks = 0;
+    d.compressing = false;
+    d.runOver = false;
+    d.overdriveQ = OVERDRIVE_MIN_Q;
+    d.overdriveMaxQ = OVERDRIVE_MAX_Q;
+    d.overdriveIdleTicks = 0;
+    d.bestOverdriveQ = OVERDRIVE_MIN_Q;
+    d.cash = 0;
     d.trail.clear();
     d.dragActive = false;
     d.aiming = false;
