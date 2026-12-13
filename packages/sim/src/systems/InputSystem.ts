@@ -62,16 +62,19 @@ export function updateInput(w: World): void {
     const ax = cmds.axOf(i);
     const ay = cmds.ayOf(i);
 
-    if (kind === CMD_TAP) {
-      // Тап: либо рестарт после смерти, либо импульс (подключается в S5).
-      if (d.dead) {
+    // После смерти рестарт принимает любое отпускание пальца,
+    // а не только короткий тап: тап зарезервирован под боевой импульс.
+    if (d.dead) {
+      if (kind === CMD_DRAG_END || kind === CMD_TAP) {
         if (canRestart(w)) d.restartRequested = true;
-        continue;
       }
       continue;
     }
 
-    if (d.dead) continue;
+    if (kind === CMD_TAP) {
+      // Боевой импульс-парирование подключается в S5.
+      continue;
+    }
 
     if (kind === CMD_DRAG_BEGIN) {
       clampAnchor(ax, ay, w.arenaW, w.arenaH, anchor);
