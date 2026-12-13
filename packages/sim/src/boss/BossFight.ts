@@ -5,6 +5,7 @@ import { BOSS_FIGHT_TICKS } from '../core/RunState';
 import { recompute } from '../cards/CardSystem';
 import { recomputeBonuses } from '../boosts/Boosts';
 import { spawnProjectile } from '../systems/ProjectileSystem';
+import { generateObstacles } from '../levels/LevelGen';
 import type { World } from '../core/World';
 
 export const CLAN_BOSS_RADIUS = 70;
@@ -15,11 +16,12 @@ const RING_PERIOD = 360;
 const SPREAD_PERIOD = 240;
 const SUMMON_PERIOD = 720;
 const MAX_SUMMONS = 4;
+/** Задержка первой атаки: босс не бьёт сразу на старте. */
+const WARMUP_TICKS = 150;
 
 const dir = new Float64Array(2);
 const spread = new Float64Array(2);
 
-/** Запуск отдельного боя с клановым боссом: один юнит в арене. */
 export function startBossFight(w: World): void {
   const st = w.store;
   st.clear();
@@ -28,6 +30,7 @@ export function startBossFight(w: World): void {
   w.accQ = 0;
   w.timeScaleQ = 1024;
   w.commands.clear();
+  w.wallFlash.fill(0);
 
   const d = w.run;
   d.dead = false;
@@ -61,6 +64,8 @@ export function startBossFight(w: World): void {
   d.holeTicks = 0;
   d.holeRadiusQ = 0;
   d.freezeTicks = 0;
+  d.bossSpawned = false;
+  d.bossRingQ = 0;
   d.trail.clear();
   d.dragActive = false;
   d.aiming = false;
@@ -72,9 +77,8 @@ export function startBossFight(w: World): void {
   d.bossFightTicks = BOSS_FIGHT_TICKS;
   d.bossFightDamage = 0;
   d.bossFightAbility = 0;
-  d.bossFightAbilityTimer = 120;
+  d.bossFightAbilityTimer = 0;
 
-  // Карты в бою не действуют, характеристики дерева — действуют.
   recompute(w);
   recomputeBonuses(w);
 
@@ -92,11 +96,13 @@ export function startBossFight(w: World): void {
   if (idx >= 0) {
     st.sides[idx] = 6;
     st.spin[idx] = CLAN_BOSS_SPIN;
-    st.aiTimer[idx] = 180;
+    st.aiTimer[idx] = WARMUP_TICKS;
   }
+
+  // Ловушки и барьеры зависят от сложности — та же арена, что в забеге.
+  generateObstacles(w);
 }
 
-/** Поведение и способности босса. Каждый подшаг физики. */
 export function updateBossFight(w: World): void {
   const st = w.store;
   const d = w.run;
@@ -126,14 +132,15 @@ export function updateBossFight(w: World): void {
 
   if (st.aiTimer[boss] > 0) st.aiTimer[boss]--;
 
-  // Способность 1: расширяющееся кольцо.
-  if (w.tick % RING_PERIOD === 0) {
+  // Атаки начинаются после прогрева и с фазовым сдвигом.
+  const warm = w.tick > WARMUP_TICKS;
+
+  if (warm && w.tick % RING_PERIOD === 30) {
     d.bossFightAbility = 1;
     d.bossFightAbilityTimer = 60;
   }
 
-  // Способность 2: веер из пяти сгустков.
-  if (w.tick % SPREAD_PERIOD === 0 && p >= 0 && st.isAlive(p)) {
+  if (warm && w.tick % SPREAD_PERIOD === 30 && p >= 0 && st.isAlive(p)) {
     normInto(dir, 0, st.x[p] - st.x[boss], st.y[p] - st.y[boss]);
     for (let k = -2; k <= 2; k++) {
       spread[0] = dir[0] - mul(dir[1], k * 190);
@@ -153,8 +160,7 @@ export function updateBossFight(w: World): void {
     }
   }
 
-  // Способность 3: призыв осколков, не больше четырёх одновременно.
-  if (w.tick % SUMMON_PERIOD === 0) {
+  if (warm && w.tick % SUMMON_PERIOD === 120) {
     let count = 0;
     for (let i = 0; i < st.capacity; i++) {
       if (st.alive[i] === 1 && st.kind[i] === KIND_SHARD) count++;
@@ -175,7 +181,6 @@ export function updateBossFight(w: World): void {
   else d.bossFightAbility = 0;
 }
 
-/** Отсчёт времени и условия окончания боя. */
 export function tickBossFight(w: World): void {
   const d = w.run;
   if (!d.bossFight || d.bossFightOver) return;
@@ -196,7 +201,6 @@ export function tickBossFight(w: World): void {
   if (bossHp <= 0 || d.dead) d.bossFightOver = true;
 }
 
-/** Выход из режима боя: обычный забег не затрагивается. */
 export function endBossFight(w: World): void {
   const d = w.run;
   d.bossFight = false;
@@ -212,4 +216,6 @@ export function endBossFight(w: World): void {
   w.store.clear();
   w.wallInsetQ = 0;
   w.commands.clear();
+  w.obstacles.clear();
+  w.wallFlash.fill(0);
 }
