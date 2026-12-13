@@ -9,6 +9,8 @@ const DICT = {
   clan: 'КЛАН',
   rating: 'РЕЙТИНГ',
   modes: 'РЕЖИМЫ',
+  stages: 'ЭТАПЫ',
+  stagesHint: 'Этап из 10 уровней. Каждый следующий злее и плотнее',
   admin: 'АДМИНКА',
   account: 'АККАУНТ',
   achievements: 'ДОСТИЖЕНИЯ',
@@ -58,12 +60,18 @@ const DICT = {
   boardNote: 'ЭТАЛОН — ориентир, не живой игрок. Мировой рейтинг подключается с сервером.',
   difficulty: 'СЛОЖНОСТЬ',
   startMode: 'НАЧАТЬ',
+  locked: 'ЗАКРЫТО',
   modeBest: 'ЛУЧШИЙ',
   modeWins: 'ПОБЕД',
   victory: 'СИСТЕМА ВЗЛОМАНА',
   defeat: 'ВЗЛОМ ПРОВАЛЕН',
   tapRestart: 'Нажми, чтобы перезапустить',
   modesHint: 'Каждый режим считается отдельно по каждой сложности.',
+  ghost: 'ПРИЗРАК',
+  ghostHint: 'Гонка против лучшей записи',
+  ghostScore: 'ПРИЗРАК',
+  myScore: 'ВЫ',
+  noBest: 'Нет записи для призрака — пройди забег',
 } as const;
 
 export type I18nKey = keyof typeof DICT;
