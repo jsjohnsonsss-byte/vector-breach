@@ -57,6 +57,8 @@ export class EntityStore {
   readonly aimDY: Int32Array;
   /** Вспышка попадания: >0 — сущность подсвечена белым. */
   readonly flash: Uint8Array;
+  /** Урон, который нанесёт снаряд при попадании (Q10). */
+  readonly dmg: Int32Array;
 
   aliveCount = 0;
 
@@ -85,12 +87,14 @@ export class EntityStore {
     this.aimDX = new Int32Array(capacity);
     this.aimDY = new Int32Array(capacity);
     this.flash = new Uint8Array(capacity);
+    this.dmg = new Int32Array(capacity);
   }
 
   clear(): void {
     this.alive.fill(0);
     this.kind.fill(KIND_NONE);
     this.flash.fill(0);
+    this.dmg.fill(0);
     this.pool.reset();
     this.aliveCount = 0;
   }
@@ -131,6 +135,7 @@ export class EntityStore {
     this.aimDX[i] = 0;
     this.aimDY[i] = 0;
     this.flash[i] = 0;
+    this.dmg[i] = 0;
 
     this.aliveCount++;
     return i;
@@ -146,6 +151,7 @@ export class EntityStore {
     this.aiState[index] = 0;
     this.aiTimer[index] = 0;
     this.flash[index] = 0;
+    this.dmg[index] = 0;
     this.aliveCount--;
     this.pool.release(index);
   }
