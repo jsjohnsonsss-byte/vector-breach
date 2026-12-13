@@ -2,17 +2,15 @@ import { ONE, fromInt } from '../math/Fx';
 import { deriveStreams, Rng, STREAM_COUNT } from '../math/Rng';
 import { CommandBuffer } from './Command';
 import { EntityStore, FACTION_PLAYER, KIND_PLAYER } from './EntityStore';
-import {
-  RunState,
-  SECTOR_BASE_KILLS,
-  SECTOR_DURATION_TICKS,
-} from './RunState';
+import { RunState, SECTOR_BASE_KILLS, SECTOR_DURATION_TICKS } from './RunState';
 import { stepWorld } from './Tick';
 import { spawnShard } from '../systems/SpawnSystem';
 import { canRestart } from '../systems/DamageSystem';
 import { MAX_CHARGES } from '../systems/DashSystem';
-import { OVERDRIVE_MAX_Q, OVERDRIVE_MIN_Q } from '../systems/OverdriveSystem';
+import { OVERDRIVE_MIN_Q } from '../systems/OverdriveSystem';
 import { sidesForHp } from '../rules/hpFigures';
+import { addCard, recompute, rollOffers } from '../cards/CardSystem';
+import { advanceSector } from '../systems/RunDirector';
 
 export const DEFAULT_ARENA_W = 1080;
 export const DEFAULT_ARENA_H = 1920;
@@ -21,6 +19,9 @@ export const DEFAULT_RUN_SEED = 20261213;
 export const PLAYER_RADIUS = 24;
 export const PLAYER_VISUAL_RADIUS = 28;
 export const PLAYER_MAX_HP = 5;
+
+/** Цена услуг Векторного Терминала. */
+export const TERMINAL_PRICE = 250;
 
 export interface WorldInit {
   runSeed?: number;
@@ -84,6 +85,73 @@ export class World {
     return idx;
   }
 
+  /** Выбор карты из предложенной тройки. */
+  chooseCard(slot: number): void {
+    const d = this.run;
+    if (!d.pendingCardPick) return;
+    if (slot < 0 || slot >= d.offerCount) return;
+
+    addCard(this, d.offerIds[slot]);
+    d.pendingCardPick = false;
+    d.offerCount = 0;
+
+    if (d.afterPickTerminal) {
+      d.afterPickTerminal = false;
+      d.pendingTerminal = true;
+      return;
+    }
+    advanceSector(this);
+  }
+
+  /** Реролл карт за 50 Кэша, два раза за забег. */
+  rerollOffers(): boolean {
+    const d = this.run;
+    if (!d.pendingCardPick) return false;
+    if (d.rerollsLeft <= 0 || d.cash < 50) return false;
+
+    d.cash -= 50;
+    d.rerollsLeft--;
+    rollOffers(this);
+    return true;
+  }
+
+  /** Покупка в Векторном Терминале: 0 — лечение, 1 — апгрейд модуля. */
+  buyTerminal(kind: number): boolean {
+    const d = this.run;
+    if (!d.pendingTerminal) return false;
+    if (d.cash < TERMINAL_PRICE) return false;
+
+    const p = this.playerIndex;
+    if (p < 0) return false;
+
+    if (kind === 0) {
+      if (this.store.hp[p] >= fromInt(PLAYER_MAX_HP)) return false;
+      this.store.hp[p] += fromInt(1);
+      this.store.sides[p] = sidesForHp(this.store.hp[p] >> 10);
+    } else {
+      // Апгрейд случайного имеющегося модуля.
+      const owned: number[] = [];
+      for (let i = 0; i < d.cardLevels.length; i++) {
+        if (d.cardLevels[i] > 0 && d.cardLevels[i] < 3) owned.push(i);
+      }
+      if (owned.length === 0) return false;
+
+      const idx = owned[this.rng[3].nextInt(owned.length)];
+      addCard(this, idx);
+    }
+
+    d.cash -= TERMINAL_PRICE;
+    return true;
+  }
+
+  /** Закрыть терминал и пойти дальше. */
+  closeTerminal(): void {
+    const d = this.run;
+    if (!d.pendingTerminal) return;
+    d.pendingTerminal = false;
+    advanceSector(this);
+  }
+
   restart(): void {
     const st = this.store;
     st.clear();
@@ -98,6 +166,7 @@ export class World {
     d.dashBounces = 0;
     d.lastDashBounces = 0;
     d.dashCount = 0;
+    d.wormholes = 0;
     d.lastSide = 0;
     d.sideStreak = 0;
     d.overheatTicks = 0;
@@ -105,10 +174,12 @@ export class World {
     d.dead = false;
     d.deathTicks = 0;
     d.restartRequested = false;
+    d.rewindUsed = false;
     d.kills = 0;
     d.score = 0;
     d.spawnCooldownTicks = 0;
     d.waveIndex = 0;
+    d.killsSincePulse = 0;
     d.pulseTicks = 0;
     d.pulseCooldown = 0;
     d.hitStopTicks = 0;
@@ -125,16 +196,27 @@ export class World {
     d.bossSpawned = false;
     d.bossRingQ = 0;
     d.overdriveQ = OVERDRIVE_MIN_Q;
-    d.overdriveMaxQ = OVERDRIVE_MAX_Q;
     d.overdriveIdleTicks = 0;
     d.bestOverdriveQ = OVERDRIVE_MIN_Q;
     d.cash = 0;
+    d.cardLevels.fill(0);
+    d.cardCount = 0;
+    d.synergyMask = 0;
+    d.offerCount = 0;
+    d.rerollsLeft = 2;
+    d.pendingCardPick = false;
+    d.pendingTerminal = false;
+    d.afterPickTerminal = false;
+    d.gravTicks = 0;
+    d.holeTicks = 0;
+    d.freezeTicks = 0;
     d.trail.clear();
     d.dragActive = false;
     d.aiming = false;
     d.pathCount = 0;
     d.focusTicks = 0;
 
+    recompute(this);
     this.spawnPlayer();
     spawnShard(this);
   }
