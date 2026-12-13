@@ -1,0 +1,7 @@
+node_modules/
+dist/
+apps/game/android/
+apps/game/dist/
+*.log
+.env
+.DS_Store
