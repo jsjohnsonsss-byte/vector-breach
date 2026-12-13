@@ -1,4 +1,4 @@
-import { World, runSelfCheck } from '@vb/sim';
+import { World, ReplayRecorder, runSelfCheck } from '@vb/sim';
 import { AudioEngine } from '@vb/audio';
 import { createSurface } from './gl/Context';
 import { Program, SOLID_VS, SOLID_FS } from './gl/Program';
@@ -33,6 +33,8 @@ import { ProfileScreen } from './screens/ProfileScreen';
 import { AchievementsScreen } from './screens/AchievementsScreen';
 import { CosmeticsScreen } from './screens/CosmeticsScreen';
 import { ChatScreen } from './screens/ChatScreen';
+import { AccountScreen } from './screens/AccountScreen';
+import { LeaderboardScreen } from './screens/LeaderboardScreen';
 import { AdminScreen } from './admin/AdminScreen';
 import { AdminAccess } from './admin/AdminAccess';
 import { AdminStore } from './admin/AdminStore';
@@ -46,6 +48,8 @@ import { InputQuantizer } from './game/InputQuantizer';
 import { AudioBridge } from './game/AudioBridge';
 import { LocalApi } from './net/LocalApi';
 import { ConfigService } from './net/ConfigService';
+import { AccountService } from './account/AccountService';
+import { LeaderboardService } from './leaderboard/LeaderboardService';
 import { ProgressEngine } from './meta/ProgressEngine';
 import { paletteHex } from './meta/cosmetics';
 import { ChatStub } from './chat/ChatStub';
@@ -60,6 +64,8 @@ type ScreenId =
   | 'achievements'
   | 'cosmetics'
   | 'chat'
+  | 'account'
+  | 'rating'
   | 'admin';
 
 function boot(): void {
@@ -98,6 +104,11 @@ function boot(): void {
   const adminAccess = new AdminAccess(save);
   const adminStore = new AdminStore(save);
 
+  const api = new LocalApi();
+  const account = new AccountService(api, save);
+  const leaderboard = new LeaderboardService(api);
+  const recorder = new ReplayRecorder();
+
   setPlayerPalette(paletteHex(save.data.meta.palette));
 
   const audio = new AudioEngine();
@@ -119,9 +130,19 @@ function boot(): void {
   const contentPanel = new ContentPanel(host);
   const toast = new AchievementToast(host);
 
-  const quantizer = new InputQuantizer(world.commands, (sx, sy, out) => {
-    proj.toArenaQ(sx, sy, out);
-  });
+  // Ввод идёт через композитный приёмник: команда попадает и в симуляцию,
+  // и в лог реплея. Сама симуляция об этом не знает.
+  const quantizer = new InputQuantizer(
+    {
+      push: (tick: number, kind: number, ax: number, ay: number, id: number): boolean => {
+        recorder.pushCommand(tick, kind, ax, ay);
+        return world.commands.push(tick, kind, ax, ay, id);
+      },
+    },
+    (sx, sy, out) => {
+      proj.toArenaQ(sx, sy, out);
+    },
+  );
   new InputSampler(canvas, (kind, sx, sy) => quantizer.on(kind, sx, sy));
 
   const unlockAudio = (): void => audio.unlock();
@@ -131,7 +152,7 @@ function boot(): void {
   contentPanel.setPending();
   const configService = new ConfigService();
   void configService
-    .load(new LocalApi())
+    .load(api)
     .then((res) => {
       contentPanel.set({
         version: res.version,
@@ -139,7 +160,6 @@ function boot(): void {
         fromCache: res.fromCache,
         errors: res.errors,
       });
-      // Снимок паков после загрузки — поверх него лягут правки админки.
       adminStore.captureBase();
       console.info(
         `[content] v${res.version} enemies=${res.enemies} cache=${res.fromCache} errors=${res.errors.length}`,
@@ -150,6 +170,10 @@ function boot(): void {
       contentPanel.set({ version: 0, enemies: 0, fromCache: false, errors: ['загрузка не удалась'] });
       adminStore.captureBase();
     });
+
+  void account.init().then((p) => {
+    console.info(`[account] ${p.nickname} · ${p.id.slice(0, 8)}`);
+  });
 
   const chat = new ChatStub();
 
@@ -168,6 +192,7 @@ function boot(): void {
   const cardPick = new CardPickScreen(
     host,
     (slot) => {
+      recorder.noteMeta(world.tick, 'card', slot);
       world.chooseCard(slot);
       cardPick.hide();
       overlayShown = false;
@@ -181,10 +206,12 @@ function boot(): void {
   const terminal = new TerminalScreen(
     host,
     (kind) => {
+      recorder.noteMeta(world.tick, 'buy', kind);
       world.buyTerminal(kind);
       terminal.show(world);
     },
     () => {
+      recorder.noteMeta(world.tick, 'close', 0);
       world.closeTerminal();
       terminal.hide();
       overlayShown = false;
@@ -202,6 +229,7 @@ function boot(): void {
     onTutorial: () => startRun(true),
     onProfile: () => showProfile(),
     onChat: () => showChat(),
+    onRating: () => showRating(),
     onSettings: () => showSettings(),
     onAdmin: () => showAdmin(),
   });
@@ -210,11 +238,15 @@ function boot(): void {
     onBack: () => showHub(),
     onResetProgress: () => save.resetProgress(),
     tryUnlock: (code) => adminAccess.tryUnlock(code),
-    onUnlocked: () => hub.refresh(save.data),
+    onUnlocked: () => {
+      hub.refresh(save.data);
+      void account.init();
+    },
   });
 
   const profileScreen = new ProfileScreen(host, save, {
     onBack: () => showHub(),
+    onAccount: () => showAccount(),
     onAchievements: () => showAchievements(),
     onCosmetics: () => showCosmetics(),
   });
@@ -228,6 +260,24 @@ function boot(): void {
 
   const chatScreen = new ChatScreen(host, chat, () => showHub());
 
+  const accountScreen = new AccountScreen(
+    host,
+    account,
+    () => showProfile(),
+    () => {
+      hub.refresh(save.data);
+    },
+  );
+
+  const ratingScreen = new LeaderboardScreen(
+    host,
+    {
+      load: () => leaderboard.fetch(RUN_SEED),
+      ownId: () => (account.profile === null ? '' : account.profile.id),
+    },
+    () => showHub(),
+  );
+
   const adminScreen = new AdminScreen(host, adminStore, () => showHub());
 
   function hideAll(): void {
@@ -237,6 +287,8 @@ function boot(): void {
     achievementsScreen.setVisible(false);
     cosmeticsScreen.setVisible(false);
     chatScreen.setVisible(false);
+    accountScreen.setVisible(false);
+    ratingScreen.setVisible(false);
     adminScreen.setVisible(false);
     death.setVisible(false);
     cardPick.hide();
@@ -255,6 +307,7 @@ function boot(): void {
     clock.reset();
     deathCommitted = false;
     overlayShown = false;
+    recorder.begin(RUN_SEED);
 
     hideAll();
     screen = 'run';
@@ -318,6 +371,20 @@ function boot(): void {
     audio.ui();
   }
 
+  function showAccount(): void {
+    hideAll();
+    screen = 'account';
+    accountScreen.setVisible(true);
+    audio.ui();
+  }
+
+  function showRating(): void {
+    hideAll();
+    screen = 'rating';
+    ratingScreen.setVisible(true);
+    audio.ui();
+  }
+
   function showAdmin(): void {
     if (!adminAccess.unlocked) return;
     hideAll();
@@ -377,6 +444,26 @@ function boot(): void {
             cash: r.cash,
           });
           toast.push(progress.applyRun(world, save));
+
+          const replay = recorder.finish(world);
+          const base = {
+            seed: RUN_SEED,
+            score: r.score,
+            sector: r.sectorIndex,
+            kills: r.kills,
+            parries: r.parryCount,
+            verified: false,
+          };
+
+          window.setTimeout(() => {
+            void leaderboard.submit(replay, RUN_SEED, base).then((out) => {
+              console.info(
+                `[submit] rank=${out.result.rank} ${out.result.reason} · verify ${out.verifyReason} ${out.verifyMs.toFixed(0)}ms`,
+              );
+            });
+          }, 80);
+        } else {
+          recorder.stop();
         }
       } else if (!r.dead) {
         deathCommitted = false;
