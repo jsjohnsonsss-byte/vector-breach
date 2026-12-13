@@ -8,6 +8,8 @@ export * from './modes/ModeTypes';
 export * from './modes/ModeDirector';
 export * from './levels/LevelGen';
 export * from './levels/ObstacleSystem';
+export * from './ai/blocks/BlockTypes';
+export * from './ai/BlockAI';
 export * from './ghost/GhostWorld';
 export * from './core/Pool';
 export * from './core/EntityStore';
