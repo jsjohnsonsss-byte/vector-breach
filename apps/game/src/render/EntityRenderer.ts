@@ -1,10 +1,10 @@
-import { playerColorHex } from './palette';
 import type { World } from '@vb/sim';
 import {
   ANGLE_TURN,
   FACTION_PLAYER,
   KIND_BASTION,
   KIND_BOSS,
+  KIND_NPC,
   KIND_PLAYER,
   KIND_PROJECTILE,
   KIND_PRISM,
@@ -13,6 +13,7 @@ import {
   KIND_WEAVER,
   PLAYER_VISUAL_RADIUS,
   PLAYER_RADIUS,
+  contentRegistry,
   isCriticalForm,
   isLineForm,
   sidesForHp,
@@ -21,6 +22,7 @@ import type { Batch } from '../gl/Batch';
 import type { Projection } from './Projection';
 import { strokePolyline, fillSegment } from './NeonStroke';
 import { writeRegularPolygon } from './PolygonFactory';
+import { playerColorHex } from './palette';
 
 const TAU = Math.PI * 2;
 const Q = 1024;
@@ -30,7 +32,7 @@ const DARK_R = 0.019607;
 const DARK_G = 0.019607;
 const DARK_B = 0.031372;
 
-const COLORS = new Int32Array(9);
+const COLORS = new Int32Array(10);
 COLORS[KIND_PLAYER] = 0x00f3ff;
 COLORS[KIND_SHARD] = 0xff0055;
 COLORS[KIND_PRISM] = 0xb44bff;
@@ -39,6 +41,7 @@ COLORS[KIND_SINGULARITY] = 0x8a2bff;
 COLORS[KIND_WEAVER] = 0xff0055;
 COLORS[KIND_BOSS] = 0xff7700;
 COLORS[KIND_PROJECTILE] = 0xff2e6a;
+COLORS[KIND_NPC] = 0xff0055;
 
 const PARRY_COLOR = 0x00f3ff;
 
@@ -78,14 +81,21 @@ export class EntityRenderer {
     const c = hot ? WALL_HOT : closing ? WALL_CLOSING : WALL_NORMAL;
 
     strokePolyline(glow, core, w, 4, true, {
-      r: c.r,
-      g: c.g,
-      b: c.b,
+      r: c.r, g: c.g, b: c.b,
       width: hot || closing ? 2.2 : 1.4,
       glowWidth: hot || closing ? 16 : 8,
       glowAlpha: hot || closing ? 0.75 : 0.35,
       coreAlpha: hot || closing ? 1 : 0.7,
     });
+  }
+
+  /** Цвет НПС берётся из пака контента. */
+  private colorOf(kind: number, defIndex: number): number {
+    if (kind === KIND_NPC) {
+      const def = contentRegistry.npcAt(defIndex);
+      return def === null ? COLORS[KIND_NPC] : def.color;
+    }
+    return COLORS[kind];
   }
 
   draw(world: World, fill: Batch, glow: Batch, core: Batch, pulse: number): void {
@@ -116,12 +126,11 @@ export class EntityRenderer {
       const sides = kind === KIND_PLAYER ? sidesForHp(hp) : st.sides[i];
       if (sides < 3 || sides > 8) continue;
 
-      const c =
-      kind === KIND_PROJECTILE && st.faction[i] === FACTION_PLAYER
-         ? PARRY_COLOR
-         : kind === KIND_PLAYER
-            ? playerColorHex()
-          : COLORS[kind];
+      let c: number;
+      if (kind === KIND_PROJECTILE && st.faction[i] === FACTION_PLAYER) c = PARRY_COLOR;
+      else if (kind === KIND_PLAYER) c = playerColorHex();
+      else c = this.colorOf(kind, st.defIndex[i]);
+
       const r = ((c >> 16) & 255) / 255;
       const g = ((c >> 8) & 255) / 255;
       const b = (c & 255) / 255;
@@ -146,14 +155,12 @@ export class EntityRenderer {
         coreAlpha: 0.92,
       });
 
-      // Щит Бастиона виден: белая дуга на стороне игрока.
       if (kind === KIND_BASTION && st.aiTimer[i] <= 0) {
         this.drawShield(px, py, pr, Math.atan2(st.aimDY[i], st.aimDX[i]), glow, core, pulse);
       }
     }
   }
 
-  /** Дуга непробиваемого щита Бастиона (сектор 140°). */
   private drawShield(
     px: number,
     py: number,
@@ -173,11 +180,8 @@ export class EntityRenderer {
     }
 
     strokePolyline(glow, core, this.shield, SHIELD_POINTS, false, {
-      r: 1,
-      g: 1,
-      b: 1,
-      width: 3,
-      glowWidth: 14,
+      r: 1, g: 1, b: 1,
+      width: 3, glowWidth: 14,
       glowAlpha: 0.35 + 0.35 * pulse,
       coreAlpha: 0.9,
     });
@@ -206,11 +210,8 @@ export class EntityRenderer {
 
     fillSegment(fill, l[0], l[1], l[2], l[3], 10, DARK_R, DARK_G, DARK_B, 1);
     strokePolyline(glow, core, l, 2, false, {
-      r: 0.0,
-      g: 0.953,
-      b: 1.0,
-      width: 3,
-      glowWidth: 14,
+      r: 0.0, g: 0.953, b: 1.0,
+      width: 3, glowWidth: 14,
       glowAlpha: 0.45 + 0.4 * pulse,
       coreAlpha: 0.95,
     });
@@ -238,11 +239,8 @@ export class EntityRenderer {
     fill.addConvexFan(px, py, ring, SIDES, DARK_R, DARK_G, DARK_B, 1);
 
     strokePolyline(glow, core, ring, SIDES, true, {
-      r: 1,
-      g: 1,
-      b: 1,
-      width: 1.6,
-      glowWidth: 10,
+      r: 1, g: 1, b: 1,
+      width: 1.6, glowWidth: 10,
       glowAlpha: 0.4 + 0.45 * pulse,
       coreAlpha: 0.95,
     });
