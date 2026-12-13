@@ -9,18 +9,22 @@ import {
   KIND_SHARD,
   KIND_SINGULARITY,
   KIND_WEAVER,
+  PLAYER_VISUAL_RADIUS,
+  PLAYER_RADIUS,
 } from '@vb/sim';
 import type { Batch } from '../gl/Batch';
+import type { Projection } from './Projection';
 import { strokePolyline } from './NeonStroke';
 import { writeRegularPolygon } from './PolygonFactory';
 
 const TAU = Math.PI * 2;
 const Q = 1024;
+const PLAYER_VISUAL = PLAYER_VISUAL_RADIUS / PLAYER_RADIUS;
+
 const DARK_R = 0.019607;
 const DARK_G = 0.019607;
 const DARK_B = 0.031372;
 
-/** Палитра Главы 1: игрок — циан, угрозы — маджента и оранжевый. */
 const COLORS = new Int32Array(9);
 COLORS[KIND_PLAYER] = 0x00f3ff;
 COLORS[KIND_SHARD] = 0xff0055;
@@ -31,36 +35,20 @@ COLORS[KIND_WEAVER] = 0xff0055;
 COLORS[KIND_BOSS] = 0xff7700;
 COLORS[KIND_PROJECTILE] = 0xff2e6a;
 
-/**
- * Рисует сущности из симуляции. Координаты приходят в Q10-виртуальных
- * единицах и проецируются на экран без потери детерминизма: визуал
- * использует float, симуляция — только целые.
- */
+const WALL_NORMAL = { r: 0.35, g: 0.85, b: 0.95 };
+const WALL_HOT = { r: 1.0, g: 0.28, b: 0.2 };
+
 export class EntityRenderer {
   private readonly pts = new Float64Array(16);
   private readonly wall = new Float64Array(8);
 
-  private scale = 1;
-  private ox = 0;
-  private oy = 0;
-  private arenaPxW = 0;
-  private arenaPxH = 0;
+  constructor(private readonly proj: Projection) {}
 
-  project(cssW: number, cssH: number, arenaW: number, arenaH: number): void {
-    const aw = arenaW / Q;
-    const ah = arenaH / Q;
-    this.scale = Math.min(cssW / aw, cssH / ah);
-    this.arenaPxW = aw * this.scale;
-    this.arenaPxH = ah * this.scale;
-    this.ox = (cssW - this.arenaPxW) * 0.5;
-    this.oy = (cssH - this.arenaPxH) * 0.5;
-  }
-
-  drawArena(glow: Batch, core: Batch): void {
-    const x0 = this.ox;
-    const y0 = this.oy;
-    const x1 = this.ox + this.arenaPxW;
-    const y1 = this.oy + this.arenaPxH;
+  drawArena(glow: Batch, core: Batch, overheatTicks: number): void {
+    const x0 = this.proj.ox;
+    const y0 = this.proj.oy;
+    const x1 = this.proj.ox + this.proj.arenaPxW;
+    const y1 = this.proj.oy + this.proj.arenaPxH;
 
     const w = this.wall;
     w[0] = x0; w[1] = y0;
@@ -68,14 +56,17 @@ export class EntityRenderer {
     w[4] = x1; w[5] = y1;
     w[6] = x0; w[7] = y1;
 
+    const hot = overheatTicks > 0;
+    const c = hot ? WALL_HOT : WALL_NORMAL;
+
     strokePolyline(glow, core, w, 4, true, {
-      r: 0.35,
-      g: 0.85,
-      b: 0.95,
-      width: 1.4,
-      glowWidth: 8,
-      glowAlpha: 0.35,
-      coreAlpha: 0.7,
+      r: c.r,
+      g: c.g,
+      b: c.b,
+      width: hot ? 2.2 : 1.4,
+      glowWidth: hot ? 16 : 8,
+      glowAlpha: hot ? 0.75 : 0.35,
+      coreAlpha: hot ? 1 : 0.7,
     });
   }
 
@@ -88,17 +79,19 @@ export class EntityRenderer {
       const sides = store.sides[i];
       if (sides < 3 || sides > 8) continue;
 
-      const px = this.ox + (store.x[i] / Q) * this.scale;
-      const py = this.oy + (store.y[i] / Q) * this.scale;
-      const pr = (store.radius[i] / Q) * this.scale;
+      const kind = store.kind[i];
+      const px = this.proj.toScreenX(store.x[i]);
+      const py = this.proj.toScreenY(store.y[i]);
+      const basePr = (store.radius[i] / Q) * this.proj.scale;
+      const pr = kind === KIND_PLAYER ? basePr * PLAYER_VISUAL : basePr;
       const rot = (store.angle[i] / ANGLE_TURN) * TAU;
 
       writeRegularPolygon(this.pts, px, py, pr, sides, rot);
 
-      // Непрозрачная чёрная заливка внутри контура — объекты не сливаются.
+      // Непрозрачная чёрная заливка внутри контура (Глава 1, слой 3).
       fill.addConvexFan(px, py, this.pts, sides, DARK_R, DARK_G, DARK_B, 1);
 
-      const c = COLORS[store.kind[i]];
+      const c = COLORS[kind];
       const r = ((c >> 16) & 255) / 255;
       const g = ((c >> 8) & 255) / 255;
       const b = (c & 255) / 255;
