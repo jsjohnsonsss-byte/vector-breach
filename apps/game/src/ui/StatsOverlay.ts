@@ -1,8 +1,8 @@
 import type { World } from '@vb/sim';
 
 /**
- * Счётчики забега: уничтожения, очки, парирования. Текст — только DOM,
- * чтобы не тащить в рендерер шрифтовой атлас ради трёх чисел.
+ * Счётчики забега: сектор, таймер, цель, счёт, парирования.
+ * Текст — только DOM, чтобы не тащить в рендерер шрифтовой атлас.
  */
 export class StatsOverlay {
   private readonly root: HTMLDivElement;
@@ -21,9 +21,10 @@ export class StatsOverlay {
       'border-radius:6px',
       'background:rgba(0,0,0,0.66)',
       'color:#BFEFF5',
-      'font:11px/1.3 ui-monospace,monospace',
+      'font:11px/1.35 ui-monospace,monospace',
       'letter-spacing:0.06em',
-      'white-space:nowrap',
+      'white-space:pre-line',
+      'text-align:center',
       'z-index:9995',
       'pointer-events:none',
     ].join(';');
@@ -37,9 +38,22 @@ export class StatsOverlay {
     this.acc = 0;
 
     const d = world.run;
-    const text = `УБИТО ${d.kills}  ·  СЧЁТ ${d.score}  ·  ПАРИРОВАНО ${d.parryCount}`;
-    if (text === this.last) return;
 
+    let timer: string;
+    if (d.sectorCleared) timer = 'ЗАЧИЩЕН';
+    else if (d.compressing) timer = 'СЖАТИЕ';
+    else {
+      const total = Math.ceil(d.sectorTicks / 120);
+      const m = Math.floor(total / 60);
+      const s = total % 60;
+      timer = `${m}:${s < 10 ? '0' : ''}${s}`;
+    }
+
+    const text =
+      `СЕКТОР ${d.sectorIndex}  ·  ${timer}\n` +
+      `ЦЕЛЬ ${d.sectorKills}/${d.sectorTargetKills}  ·  СЧЁТ ${d.score}  ·  ПАРИЙ ${d.parryCount}`;
+
+    if (text === this.last) return;
     this.last = text;
     this.root.textContent = text;
   }
