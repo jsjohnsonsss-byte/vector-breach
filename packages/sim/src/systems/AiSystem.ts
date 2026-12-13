@@ -1,11 +1,25 @@
-import { FACTION_ENEMY, KIND_PRISM, KIND_SHARD } from '../core/EntityStore';
+import {
+  FACTION_ENEMY,
+  KIND_BASTION,
+  KIND_BOSS,
+  KIND_PRISM,
+  KIND_SHARD,
+  KIND_SINGULARITY,
+  KIND_WEAVER,
+  KIND_PROJECTILE,
+} from '../core/EntityStore';
 import { updateShard } from '../ai/archetypes/Shard';
 import { updatePrism } from '../ai/archetypes/Prism';
+import { updateBastion } from '../ai/archetypes/Bastion';
+import { updateSingularity } from '../ai/archetypes/Singularity';
+import { updateWeaver } from '../ai/archetypes/Weaver';
+import { updateBossGuard } from '../ai/archetypes/BossGuard';
 import type { World } from '../core/World';
 
 /**
- * Единая точка обновления ИИ. Архетип выбирается по виду сущности;
- * новые враги добавляются одной веткой switch.
+ * Единая точка обновления ИИ. Снаряды пропускаются: у них тоже
+ * faction = ENEMY, и раньше они попадали в ветку default, которая
+ * обнуляла их скорость — из-за этого сгустки Призмы висели на месте.
  */
 export function updateAi(w: World): void {
   const st = w.store;
@@ -15,6 +29,7 @@ export function updateAi(w: World): void {
   for (let i = 0; i < st.capacity; i++) {
     if (st.alive[i] === 0) continue;
     if (st.faction[i] !== FACTION_ENEMY) continue;
+    if (st.kind[i] === KIND_PROJECTILE) continue;
 
     switch (st.kind[i]) {
       case KIND_SHARD:
@@ -22,6 +37,18 @@ export function updateAi(w: World): void {
         break;
       case KIND_PRISM:
         updatePrism(w, i, player);
+        break;
+      case KIND_BASTION:
+        updateBastion(w, i, player);
+        break;
+      case KIND_SINGULARITY:
+        updateSingularity(w, i);
+        break;
+      case KIND_WEAVER:
+        updateWeaver(w, i);
+        break;
+      case KIND_BOSS:
+        updateBossGuard(w, i, player);
         break;
       default:
         st.vx[i] = 0;
