@@ -7,6 +7,7 @@ import { EntityRenderer } from './render/EntityRenderer';
 import { TrajectoryRenderer } from './render/TrajectoryRenderer';
 import { ThreatLayer } from './render/ThreatLayer';
 import { PulseRenderer } from './render/PulseRenderer';
+import { SectorTrackRenderer } from './render/SectorTrackRenderer';
 import { HudRenderer } from './render/HudRenderer';
 import { Projection } from './render/Projection';
 import { Diagnostics, type DiagnosticsSnapshot } from './debug/Diagnostics';
@@ -14,6 +15,7 @@ import { SimCheckPanel } from './debug/SimCheckPanel';
 import { WorldPanel } from './debug/WorldPanel';
 import { checkDeterminism } from './debug/DeterminismCheck';
 import { StatsOverlay } from './ui/StatsOverlay';
+import { OverdriveHud } from './ui/OverdriveHud';
 import { DeathOverlay } from './ui/DeathOverlay';
 import { AndroidBridge } from './platform/AndroidBridge';
 import { FixedClock } from './game/FixedClock';
@@ -57,9 +59,11 @@ function boot(): void {
   const trajectory = new TrajectoryRenderer(proj);
   const threats = new ThreatLayer(proj);
   const pulses = new PulseRenderer(proj);
+  const sectorTrack = new SectorTrackRenderer();
   const hud = new HudRenderer(proj);
   const worldPanel = new WorldPanel(host, det);
   const stats = new StatsOverlay(host);
+  const overdrive = new OverdriveHud(host);
   const death = new DeathOverlay(host);
 
   const quantizer = new InputQuantizer(world.commands, (sx, sy, out) => {
@@ -120,7 +124,7 @@ function boot(): void {
 
     bGlow.begin();
     bCore.begin();
-    entities.drawArena(bGlow, bCore, world.run.overheatTicks);
+    entities.drawArena(bGlow, bCore, world.run.overheatTicks, world.wallInsetQ);
     bGlow.flush('add', w, h);
     bCore.flush('add', w, h);
     draws += bGlow.drawCalls + bCore.drawCalls;
@@ -154,6 +158,15 @@ function boot(): void {
     draws += bGlow.drawCalls + bCore.drawCalls;
     verts += bGlow.vertexCount + bCore.vertexCount;
 
+    // Шкала секторов.
+    bGlow.begin();
+    bCore.begin();
+    sectorTrack.draw(world, bGlow, bCore, w, pulse);
+    bGlow.flush('add', w, h);
+    bCore.flush('add', w, h);
+    draws += bGlow.drawCalls + bCore.drawCalls;
+    verts += bGlow.vertexCount + bCore.vertexCount;
+
     // Слой угроз — всегда поверх остального.
     bGlow.begin();
     bCore.begin();
@@ -174,6 +187,7 @@ function boot(): void {
     diag.update(snap, rawMs);
     worldPanel.update(world, clock, rawMs);
     stats.update(world, rawMs);
+    overdrive.update(world, rawMs);
     death.update(world);
 
     requestAnimationFrame(frame);
