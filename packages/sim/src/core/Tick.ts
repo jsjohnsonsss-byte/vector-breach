@@ -15,6 +15,7 @@ import { updateAi } from '../systems/AiSystem';
 import { updateSpawns } from '../systems/SpawnSystem';
 import { decayOverdrive } from '../systems/OverdriveSystem';
 import { updatePulse } from '../systems/ParrySystem';
+import { applyHazards } from '../levels/ObstacleSystem';
 import { BOSS5_RING_MAX_Q, BOSS5_RING_SPEED_Q } from '../ai/archetypes/BossGuard';
 import { checkCrush, updateCompression, updateSectorTimer } from '../systems/RunDirector';
 import { tickBossFight, updateBossFight } from '../boss/BossFight';
@@ -111,12 +112,13 @@ export function stepWorld(w: World): void {
       if (d.pulseTicks > 0) updatePulse(w);
       if (d.dashTicks > 0) tickDash(w);
       resolveDamage(w);
+      applyHazards(w);
     }
   }
 
   if (!d.bossFight) {
     updateBossRing(w);
-    if (!d.dead) updateSpawns(w);
+    if (!d.dead && !d.victory) updateSpawns(w);
   } else {
     tickBossFight(w);
   }
@@ -147,6 +149,8 @@ export function stepWorld(w: World): void {
   h = mix32(h, d.synergyMask);
   h = mix32(h, w.wallInsetQ);
   h = mix32(h, w.accQ);
+  h = mix32(h, w.obstacles.rectCount);
+  h = mix32(h, w.obstacles.hazardCount);
   for (let i = 0; i < st.capacity; i++) {
     if (st.alive[i] === 0) continue;
     h = mix32(h, st.x[i]);
@@ -160,7 +164,6 @@ export function stepWorld(w: World): void {
   w.tick++;
 }
 
-/** Кольцевой лазер босса сектора (не кланового). */
 function updateBossRing(w: World): void {
   const d = w.run;
   const st = w.store;
