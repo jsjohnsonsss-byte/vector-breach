@@ -1,7 +1,13 @@
-import { ONE } from '../math/Fx';
+import { ONE, fromInt, mul } from '../math/Fx';
 import { length, normInto } from '../math/VecFx';
 import { FACTION_PLAYER, KIND_PROJECTILE } from './EntityStore';
-import { resolveDamage, HOLE_PULL_RADIUS_Q, HOLE_RADIUS_Q, FIELD_RADIUS_Q } from '../systems/DamageSystem';
+import {
+  HOLE_MAX_RADIUS_Q,
+  HOLE_MIN_RADIUS_Q,
+  HOLE_PULL_FACTOR_Q,
+  FIELD_RADIUS_Q,
+  resolveDamage,
+} from '../systems/DamageSystem';
 import { updateDash, tickDash } from '../systems/DashSystem';
 import { dashStep, freeStep, moveEntity } from '../systems/CollisionSystem';
 import { updateInput } from '../systems/InputSystem';
@@ -19,6 +25,9 @@ const PRIME = 0x01000193;
 const RING_BAND_Q = 16 * 1024;
 const RING_DAMAGE_Q = 1024;
 const pull = new Float64Array(2);
+/** Границы появления дыры от краёв арены. */
+const HOLE_MARGIN_X_Q = fromInt(220);
+const HOLE_MARGIN_Y_Q = fromInt(260);
 
 function mix32(h: number, v: number): number {
   return Math.imul(h ^ v, PRIME) >>> 0;
@@ -28,7 +37,6 @@ export function stepWorld(w: World): void {
   const st = w.store;
   const d = w.run;
 
-  // Выбор карты и терминал замораживают мир полностью.
   if (d.pendingCardPick || d.pendingTerminal) return;
 
   for (let i = 0; i < st.capacity; i++) {
@@ -45,12 +53,13 @@ export function stepWorld(w: World): void {
   if (d.pulseTicks > 0) d.pulseTicks--;
   if (d.pulseCooldown > 0) d.pulseCooldown--;
   if (d.parryFlashTicks > 0) d.parryFlashTicks--;
+  if (d.arcTicks > 0) d.arcTicks--;
   if (d.gravTicks > 0) d.gravTicks--;
-  if (d.holeTicks > 0) d.holeTicks--;
   if (d.freezeTicks > 0) d.freezeTicks--;
 
   updateInput(w);
   updateSectorTimer(w);
+  updateHole(w);
   decayOverdrive(w);
 
   if (d.hitStopTicks > 0) {
@@ -94,7 +103,6 @@ export function stepWorld(w: World): void {
     }
   }
 
-  // Кольцевой лазер босса.
   if (d.bossRingQ > 0) {
     d.bossRingQ += BOSS5_RING_SPEED_Q;
     if (d.bossRingQ > BOSS5_RING_MAX_Q) d.bossRingQ = 0;
@@ -143,6 +151,7 @@ export function stepWorld(w: World): void {
   h = mix32(h, d.bossRingQ);
   h = mix32(h, d.gravTicks);
   h = mix32(h, d.holeTicks);
+  h = mix32(h, d.holeRadiusQ);
   h = mix32(h, d.synergyMask);
   h = mix32(h, w.wallInsetQ);
   h = mix32(h, w.accQ);
@@ -159,7 +168,46 @@ export function stepWorld(w: World): void {
   w.tick++;
 }
 
-/** «Сингулярный след»: враги в поле замедляются вдвое. */
+/**
+ * Чёрная дыра живёт циклами: появляется на 2.5–5 с в случайной точке
+ * случайного размера, затем исчезает на 2–4 с и появляется в другом
+ * месте. Так её нельзя использовать как укрытие на всю арену.
+ */
+function updateHole(w: World): void {
+  const d = w.run;
+
+  if (!d.mods.blackHole) {
+    d.holeTicks = 0;
+    d.holeRadiusQ = 0;
+    return;
+  }
+
+  if (d.holeTicks > 0) {
+    d.holeTicks--;
+    if (d.holeTicks === 0) d.holeCooldown = 240 + w.rng[6].nextInt(240);
+    return;
+  }
+
+  if (d.holeCooldown > 0) {
+    d.holeCooldown--;
+    if (d.holeCooldown === 0) spawnHole(w);
+    return;
+  }
+
+  spawnHole(w);
+}
+
+function spawnHole(w: World): void {
+  const d = w.run;
+  const rng = w.rng[6];
+
+  d.holeX = rng.rangeQ(HOLE_MARGIN_X_Q, w.arenaW - HOLE_MARGIN_X_Q);
+  d.holeY = rng.rangeQ(HOLE_MARGIN_Y_Q, w.arenaH - HOLE_MARGIN_Y_Q);
+  d.holeRadiusQ = rng.rangeQ(HOLE_MIN_RADIUS_Q, HOLE_MAX_RADIUS_Q);
+  d.holeTicks = 300 + rng.nextInt(240);
+}
+
+/** «Сингулярный след»: враги в поле замедляются. */
 function applyGravityFields(w: World): void {
   const d = w.run;
   const st = w.store;
@@ -182,6 +230,7 @@ function pullIntoHole(w: World): void {
   if (d.holeTicks <= 0) return;
 
   const st = w.store;
+  const pullR = mul(d.holeRadiusQ, HOLE_PULL_FACTOR_Q);
 
   for (let i = 0; i < st.capacity; i++) {
     if (st.alive[i] === 0) continue;
@@ -192,12 +241,12 @@ function pullIntoHole(w: World): void {
     const dy = d.holeY - st.y[i];
     const dist = length(dx, dy);
 
-    if (dist <= HOLE_RADIUS_Q) {
+    if (dist <= d.holeRadiusQ) {
       st.kill(i);
       d.cash += 5;
       continue;
     }
-    if (dist > HOLE_PULL_RADIUS_Q) continue;
+    if (dist > pullR) continue;
 
     normInto(pull, 0, dx, dy);
     st.vx[i] += Math.round(pull[0] * 3);
