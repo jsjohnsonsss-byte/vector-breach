@@ -4,12 +4,16 @@ import { Program, SOLID_VS, SOLID_FS } from './gl/Program';
 import { Batch } from './gl/Batch';
 import { BackgroundGrid } from './render/BackgroundGrid';
 import { EntityRenderer } from './render/EntityRenderer';
+import { TrajectoryRenderer } from './render/TrajectoryRenderer';
+import { Projection } from './render/Projection';
 import { Diagnostics, type DiagnosticsSnapshot } from './debug/Diagnostics';
 import { SimCheckPanel } from './debug/SimCheckPanel';
 import { WorldPanel } from './debug/WorldPanel';
 import { checkDeterminism } from './debug/DeterminismCheck';
 import { AndroidBridge } from './platform/AndroidBridge';
 import { FixedClock } from './game/FixedClock';
+import { InputSampler } from './game/InputSampler';
+import { InputQuantizer } from './game/InputQuantizer';
 
 const RUN_SEED = 20261213;
 
@@ -42,8 +46,17 @@ function boot(): void {
   const det = checkDeterminism(RUN_SEED, 10000);
   const world = new World({ runSeed: RUN_SEED });
   const clock = new FixedClock(8);
-  const entities = new EntityRenderer();
+
+  const proj = new Projection();
+  const entities = new EntityRenderer(proj);
+  const trajectory = new TrajectoryRenderer(proj);
   const worldPanel = new WorldPanel(host, det);
+
+  // Ввод: экран → арена → привязка к тику.
+  const quantizer = new InputQuantizer(world.commands, (sx, sy, out) => {
+    proj.toArenaQ(sx, sy, out);
+  });
+  new InputSampler(canvas, (kind, sx, sy) => quantizer.on(kind, sx, sy));
 
   console.info(
     `[sim] selfcheck ${report.passed}/${report.total}, det ${det.ok ? 'OK' : 'FAIL'} ${det.hashA}`,
@@ -65,8 +78,10 @@ function boot(): void {
     const dt = Math.min(rawMs, 50) / 1000;
     t += dt;
 
-    // Симуляция: строго фиксированный шаг 1/120, независимо от fps.
+    // Команды ввода адресуются следующему тику, затем шагаем симуляцию.
     const steps = clock.advance(rawMs);
+    quantizer.setTick(world.tick);
+    quantizer.flush();
     for (let i = 0; i < steps; i++) world.step();
 
     fpsAccum += rawMs;
@@ -84,29 +99,33 @@ function boot(): void {
     const pulse = 0.5 + 0.5 * Math.sin(t * 2.4);
 
     gl.clear(gl.COLOR_BUFFER_BIT);
+    proj.fit(w, h, world.arenaW, world.arenaH);
 
     let draws = 0;
     let verts = 0;
 
-    // Слой 1 — фон: пружинная сетка.
     bGlow.begin();
     grid.draw(bGlow, w, h, t);
     bGlow.flush('add', w, h);
     draws += bGlow.drawCalls;
     verts += bGlow.vertexCount;
 
-    // Проекция арены и её границы.
-    entities.project(w, h, world.arenaW, world.arenaH);
-
     bGlow.begin();
     bCore.begin();
-    entities.drawArena(bGlow, bCore);
+    entities.drawArena(bGlow, bCore, world.run.overheatTicks);
     bGlow.flush('add', w, h);
     bCore.flush('add', w, h);
     draws += bGlow.drawCalls + bCore.drawCalls;
     verts += bGlow.vertexCount + bCore.vertexCount;
 
-    // Слой 3 — сущности.
+    bGlow.begin();
+    bCore.begin();
+    trajectory.draw(bGlow, bCore, world);
+    bGlow.flush('add', w, h);
+    bCore.flush('add', w, h);
+    draws += bGlow.drawCalls + bCore.drawCalls;
+    verts += bGlow.vertexCount + bCore.vertexCount;
+
     bFill.begin();
     bGlow.begin();
     bCore.begin();
