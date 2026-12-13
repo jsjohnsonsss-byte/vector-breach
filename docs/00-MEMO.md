@@ -22,3 +22,38 @@ S1 — packages/sim: Fx.ts, VecFx.ts, TrigTable.ts, Rng.ts + экран пров
 
 ## Формат баг-репорта
 `S0 / что делал / что ожидал / что увидел` + скрин панели диагностики (тройной тап слева сверху).
+
+# VECTOR BREACH — MEMO (вставлять в начало нового чата)
+
+## Текущий спринт
+S1 — детерминированная математика. Выдано: 14 файлов (MainActivity-оверрайд,
+workflow с keystore-кэшем, packages/sim: Fx, VecFx, TrigTable, Rng, index,
+SimSelfCheck, SimCheckPanel, обновлённые main.ts и package.json игры).
+
+## Принятые решения (не обсуждать заново)
+- TypeScript + WebGL2 + Capacitor 6, Java 17. Только Android APK.
+- Пакет com.vectorbreach.game. Сборка — GitHub Actions.
+- android/ не хранится в git; нативные правки идут через android-overrides/.
+- Полноэкранный immersive-режим: MainActivity скрывает статус-бар и навбар.
+- Debug keystore кэшируется в Actions (key vb-debug-keystore-v1).
+- Локальный API-адаптер вместо сервера (сервера нет).
+- Код — английский, UI и доки — русский через i18n.
+- Детерминизм: Q10 (1.0 = 1024), сид → 8 потоков, sin/cos только из таблиц,
+  построенных рядом Тейлора без Math.sin/cos.
+- Кланы — глава 18, лотерея — глава 19, чат — глава 16, настройки — глава 17.
+
+## Следующий шаг
+S2 — World, EntityStore, Pool, Command, Tick, FixedClock (6 файлов).
+Тест: пятиугольник живёт из симуляции, счётчик 120 тиков/с, стабильный хеш.
+
+## Баг-репорт
+`S1 / что делал / что ожидал / что увидел` + скрин панели (тройной тап слева сверху).
+
+
+
+
+
+
+
+
+
