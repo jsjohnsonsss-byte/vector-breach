@@ -41,7 +41,6 @@ export const HOLE_PULL_FACTOR_Q = 2048;
 
 const dir = new Float64Array(2);
 
-/** Урон рывка: база из баланса, отскоки, карты и бонусы дерева. */
 export function dashDamageQ(w: World): number {
   const d = w.run;
   const b = d.dashBounces < 0 ? 0 : d.dashBounces > 3 ? 3 : d.dashBounces;
@@ -61,7 +60,6 @@ export function dashDamageQ(w: World): number {
     dmg = Math.floor((dmg * (1024 + steps * d.mods.cashStepQ)) / 1024);
   }
 
-  // Критический удар — детерминированно, через поток №5.
   const crit = d.bonuses.get('critChance');
   if (crit > 0 && w.rng[5].nextInt(1024) < crit) dmg *= 2;
 
@@ -108,6 +106,7 @@ function killPlayer(w: World): void {
   d.dead = true;
   d.deathTicks = 0;
   d.runOver = true;
+  d.deathless = false;
   d.aiming = false;
   d.dragActive = false;
   d.pathCount = 0;
@@ -141,7 +140,6 @@ export function damagePlayer(w: World): void {
   if (st.hp[player] <= 0) killPlayer(w);
 }
 
-/** Единственная точка урона по врагу. Здесь же копится урон по боссу. */
 export function hurtEnemy(w: World, i: number, dmgQ: number): void {
   const bonus = massBonusQ(w, i);
   const dealt = Math.floor((dmgQ * bonus) / 1024);
@@ -162,6 +160,7 @@ export function killEnemy(w: World, i: number, ricochet: boolean): void {
   const noCash = st.dmg[i] === 1;
   const kx = st.x[i];
   const ky = st.y[i];
+  const ownCash = st.cashValue[i];
 
   st.kill(i);
 
@@ -176,9 +175,10 @@ export function killEnemy(w: World, i: number, ricochet: boolean): void {
 
   if (!noCash) {
     const def = contentRegistry.enemy(kind);
-    const baseCash = def === null ? 0 : def.cash;
-    const cashQ = scaled(baseCash * 1024, d.bonuses.get('cash'));
-    d.cash += Math.floor((cashQ * cashMultiplierQ(w)) / (1024 * 1024));
+    const baseCash = ownCash > 0 ? ownCash : def === null ? 0 : def.cash;
+    const withBonus = scaled(baseCash * 1024, d.bonuses.get('cash'));
+    const withDiff = Math.floor((withBonus * w.diffRewardQ) / 1024);
+    d.cash += Math.floor((withDiff * cashMultiplierQ(w)) / (1024 * 1024));
   }
 
   if (d.charges < d.maxCharges) {
@@ -216,6 +216,7 @@ export function killEnemy(w: World, i: number, ricochet: boolean): void {
 export function checkSectorGoal(w: World): void {
   const d = w.run;
   if (d.sectorCleared || d.runOver) return;
+  if (d.mode === 4) return;
   if (d.sectorKills < d.sectorTargetKills) return;
 
   d.sectorCleared = true;
@@ -408,5 +409,5 @@ function segmentDistance(
 
 export function canRestart(w: World): boolean {
   const d = w.run;
-  return d.dead && d.deathTicks >= contentRegistry.deathLockTicks();
+  return (d.dead || d.victory) && d.deathTicks >= contentRegistry.deathLockTicks();
 }
