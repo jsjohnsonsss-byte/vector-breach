@@ -33,6 +33,9 @@ import { ProfileScreen } from './screens/ProfileScreen';
 import { AchievementsScreen } from './screens/AchievementsScreen';
 import { CosmeticsScreen } from './screens/CosmeticsScreen';
 import { ChatScreen } from './screens/ChatScreen';
+import { AdminScreen } from './admin/AdminScreen';
+import { AdminAccess } from './admin/AdminAccess';
+import { AdminStore } from './admin/AdminStore';
 import { TutorialDirector } from './tutorial/TutorialDirector';
 import { SaveStore } from './save/SaveStore';
 import { SettingsStore } from './settings/SettingsStore';
@@ -56,7 +59,8 @@ type ScreenId =
   | 'profile'
   | 'achievements'
   | 'cosmetics'
-  | 'chat';
+  | 'chat'
+  | 'admin';
 
 function boot(): void {
   const canvas = document.getElementById('stage') as HTMLCanvasElement | null;
@@ -90,6 +94,9 @@ function boot(): void {
   const save = new SaveStore();
   const settings = new SettingsStore(save);
   const progress = new ProgressEngine();
+
+  const adminAccess = new AdminAccess(save);
+  const adminStore = new AdminStore(save);
 
   setPlayerPalette(paletteHex(save.data.meta.palette));
 
@@ -132,6 +139,8 @@ function boot(): void {
         fromCache: res.fromCache,
         errors: res.errors,
       });
+      // Снимок паков после загрузки — поверх него лягут правки админки.
+      adminStore.captureBase();
       console.info(
         `[content] v${res.version} enemies=${res.enemies} cache=${res.fromCache} errors=${res.errors.length}`,
       );
@@ -139,6 +148,7 @@ function boot(): void {
     .catch((err: unknown) => {
       console.error('[content] загрузка не удалась', err);
       contentPanel.set({ version: 0, enemies: 0, fromCache: false, errors: ['загрузка не удалась'] });
+      adminStore.captureBase();
     });
 
   const chat = new ChatStub();
@@ -193,14 +203,15 @@ function boot(): void {
     onProfile: () => showProfile(),
     onChat: () => showChat(),
     onSettings: () => showSettings(),
+    onAdmin: () => showAdmin(),
   });
 
-  const settingsScreen = new SettingsScreen(
-    host,
-    settings,
-    () => showHub(),
-    () => save.resetProgress(),
-  );
+  const settingsScreen = new SettingsScreen(host, settings, {
+    onBack: () => showHub(),
+    onResetProgress: () => save.resetProgress(),
+    tryUnlock: (code) => adminAccess.tryUnlock(code),
+    onUnlocked: () => hub.refresh(save.data),
+  });
 
   const profileScreen = new ProfileScreen(host, save, {
     onBack: () => showHub(),
@@ -217,6 +228,8 @@ function boot(): void {
 
   const chatScreen = new ChatScreen(host, chat, () => showHub());
 
+  const adminScreen = new AdminScreen(host, adminStore, () => showHub());
+
   function hideAll(): void {
     hub.setVisible(false);
     settingsScreen.setVisible(false);
@@ -224,6 +237,7 @@ function boot(): void {
     achievementsScreen.setVisible(false);
     cosmeticsScreen.setVisible(false);
     chatScreen.setVisible(false);
+    adminScreen.setVisible(false);
     death.setVisible(false);
     cardPick.hide();
     terminal.hide();
@@ -301,6 +315,14 @@ function boot(): void {
     hideAll();
     screen = 'chat';
     chatScreen.setVisible(true);
+    audio.ui();
+  }
+
+  function showAdmin(): void {
+    if (!adminAccess.unlocked) return;
+    hideAll();
+    screen = 'admin';
+    adminScreen.setVisible(true);
     audio.ui();
   }
 
