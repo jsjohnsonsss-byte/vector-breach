@@ -3,6 +3,9 @@ import { FACTION_ENEMY, KIND_PROJECTILE } from '../core/EntityStore';
 import { crushPlayer } from './DamageSystem';
 import { rollOffers } from '../cards/CardSystem';
 import { contentRegistry } from '../content/ContentRegistry';
+import { modeById, MODE_BOSS_RUSH, MODE_HORDE, MODE_PUZZLE, MODE_SPRINT } from '../modes/ModeTypes';
+import { updateMode } from '../modes/ModeDirector';
+import { generateObstacles } from '../levels/LevelGen';
 import type { World } from '../core/World';
 
 export const COMPRESS_SPEED_Q = fromInt(0.3);
@@ -14,8 +17,13 @@ export function extendSectorTimer(w: World, ticks: number): void {
 
 export function updateSectorTimer(w: World): void {
   const d = w.run;
-  if (d.runOver) return;
+  if (d.runOver || d.victory) return;
   if (d.pendingCardPick || d.pendingTerminal) return;
+
+  updateMode(w);
+  if (d.runOver || d.victory) return;
+
+  if (d.mode === MODE_HORDE || d.mode === MODE_PUZZLE) return;
 
   if (d.sectorCleared) {
     if (d.sectorClearTicks > 0) d.sectorClearTicks--;
@@ -24,16 +32,31 @@ export function updateSectorTimer(w: World): void {
   }
 
   if (d.sectorTicks > 0) d.sectorTicks--;
-  if (d.sectorTicks === 0) d.compressing = true;
+  if (d.sectorTicks === 0) {
+    if (d.mode === MODE_SPRINT) {
+      d.victory = true;
+      d.runOver = true;
+      return;
+    }
+    d.compressing = true;
+  }
 }
 
 function openCardPick(w: World): void {
   const d = w.run;
+  const def = modeById(d.mode);
+
+  if (def.id === MODE_SPRINT || def.id === MODE_PUZZLE) {
+    d.victory = true;
+    d.runOver = true;
+    return;
+  }
+
   rollOffers(w);
   d.pendingCardPick = true;
 
   const finished = d.sectorIndex;
-  d.afterPickTerminal = finished === 5 || finished === 8;
+  d.afterPickTerminal = d.mode === 0 && (finished === 5 || finished === 8);
 }
 
 export function updateCompression(w: World): void {
@@ -46,7 +69,6 @@ export function updateCompression(w: World): void {
   compressEnemies(w);
 }
 
-/** Сжатие давит и врагов: за стеной никто не остаётся. */
 function compressEnemies(w: World): void {
   const st = w.store;
   const inset = w.wallInsetQ;
@@ -92,10 +114,10 @@ export function checkCrush(w: World): void {
   }
 }
 
-/** Переход к следующему сектору. Длительности и цели — из баланса. */
 export function advanceSector(w: World): void {
   const d = w.run;
   const st = w.store;
+  const def = modeById(d.mode);
 
   for (let i = 0; i < st.capacity; i++) {
     if (st.alive[i] === 0) continue;
@@ -103,7 +125,28 @@ export function advanceSector(w: World): void {
     st.kill(i);
   }
 
-  d.sectorIndex++;
+  if (d.mode === MODE_BOSS_RUSH) {
+    if (d.sectorIndex < 10) {
+      d.sectorIndex = 10;
+    } else {
+      d.victory = true;
+      d.runOver = true;
+      d.score += 1000;
+      return;
+    }
+  } else {
+    const next = d.sectorIndex + 1;
+    if (def.sectorCap > 0 && next > def.sectorCap) {
+      d.victory = true;
+      d.runOver = true;
+      d.score += 500;
+      return;
+    }
+    d.sectorIndex = next;
+  }
+
+  if (d.sectorIndex > d.endlessDepth) d.endlessDepth = d.sectorIndex;
+
   d.sectorKills = 0;
   d.bossSpawned = false;
   d.bossRingQ = 0;
@@ -116,9 +159,11 @@ export function advanceSector(w: World): void {
 
   const bossSector = d.sectorIndex % 5 === 0;
   d.sectorTargetKills = bossSector ? 1 : d.sectorTargetKills + contentRegistry.killStep();
-  d.sectorTicks = bossSector
-    ? contentRegistry.bossSectorTicks()
-    : contentRegistry.sectorTicks();
+  d.sectorTicks = def.sectorSeconds > 0
+    ? def.sectorSeconds * 120
+    : bossSector
+      ? contentRegistry.bossSectorTicks()
+      : contentRegistry.sectorTicks();
 
   d.sectorCleared = false;
   d.sectorClearTicks = 0;
@@ -127,4 +172,7 @@ export function advanceSector(w: World): void {
   d.spawnCooldownTicks = 60;
 
   w.wallInsetQ = 0;
+
+  // Новый уровень — новая расстановка барьеров и ловушек.
+  generateObstacles(w);
 }
