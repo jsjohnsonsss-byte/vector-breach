@@ -6,6 +6,7 @@ const DICT = {
   settings: 'НАСТРОЙКИ',
   profile: 'ПРОФИЛЬ',
   chat: 'ЧАТ',
+  admin: 'АДМИНКА',
   achievements: 'ДОСТИЖЕНИЯ',
   cosmetics: 'КОСМЕТИКА',
   titles: 'ТИТУЛЫ',
@@ -30,6 +31,14 @@ const DICT = {
   headphones: '◄))  ЛУЧШЕ В НАУШНИКАХ',
   hintHub: 'Свайп — рывок. Тап — импульс. Рикошет решает.',
   soundSoon: 'Лучше в наушниках: слышны все слои музыки',
+  access: 'ДОСТУП',
+  accessHint: 'Кодовая фраза разработчика',
+  accessCode: 'КОД',
+  accessOpen: 'ОТКРЫТЬ',
+  accessOk: 'Доступ открыт · в хабе появилась АДМИНКА',
+  accessBad: 'Код не подошёл',
+  accessLocked: 'Локальная админка закрыта',
+  accessAlready: 'Доступ уже открыт',
 } as const;
 
 export type I18nKey = keyof typeof DICT;
