@@ -21,12 +21,20 @@ export class ClanScreen {
   private readonly status: HTMLDivElement;
   private readonly system: ClanSystem;
   private readonly onLeave: () => void;
+  private readonly onFight: () => void;
 
   private tab: Tab = 'overview';
 
-  constructor(host: HTMLElement, system: ClanSystem, onBack: () => void, onLeave: () => void) {
+  constructor(
+    host: HTMLElement,
+    system: ClanSystem,
+    onBack: () => void,
+    onLeave: () => void,
+    onFight: () => void,
+  ) {
     this.system = system;
     this.onLeave = onLeave;
+    this.onFight = onFight;
 
     this.root = document.createElement('div');
     this.root.style.cssText = [
@@ -246,7 +254,6 @@ export class ClanScreen {
       this.system.leave();
       this.onLeave();
     });
-
     this.body.appendChild(leave);
   }
 
@@ -290,14 +297,14 @@ export class ClanScreen {
 
     const fill = document.createElement('div');
     const frac = q.target > 0 ? Math.min(1, q.progress / q.target) : 1;
-    fill.style.cssText = `height:100%;width:${(frac * 100).toFixed(1)}%;background:${q.claimed ? '#00FF9C' : '#00F3FF'}`;
+    fill.style.cssText =
+      `height:100%;width:${(frac * 100).toFixed(1)}%;background:${q.claimed ? '#00FF9C' : '#00F3FF'}`;
     bar.appendChild(fill);
 
     const foot = document.createElement('div');
     foot.style.cssText = [
       'display:flex', 'align-items:center', 'justify-content:space-between',
-      'gap:8px', 'margin-top:7px',
-      'font:9px/1 ui-monospace,monospace',
+      'gap:8px', 'margin-top:7px', 'font:9px/1 ui-monospace,monospace',
     ].join(';');
 
     const prog = document.createElement('div');
@@ -361,31 +368,41 @@ export class ClanScreen {
     bar.appendChild(fill);
 
     const attempts = document.createElement('div');
-    attempts.textContent = `ПОПЫТКИ ${boss.attemptsLeft} / ${boss.attemptsMax}   ·   СЧЁТ ЗАБЕГА ${d.lastScore}`;
+    attempts.textContent = `ПОПЫТКИ ${boss.attemptsLeft} / ${boss.attemptsMax}`;
     attempts.style.cssText =
       'margin-top:9px;color:rgba(191,239,245,0.42);font:9px/1 ui-monospace,monospace';
 
-    const attack = document.createElement('button');
-    attack.textContent = 'УДАРИТЬ';
-    attack.disabled = boss.hp <= 0 || boss.attemptsLeft <= 0 || d.lastScore <= 0;
-    attack.style.cssText = [
-      'width:100%', 'margin-top:10px', 'padding:11px', 'border-radius:8px',
+    const hint = document.createElement('div');
+    hint.textContent =
+      'Бой идёт 45 секунд в арене. Урон записывается в счётчик только после боя.';
+    hint.style.cssText =
+      'margin-top:7px;color:rgba(191,239,245,0.32);font:9px/1.4 ui-monospace,monospace';
+
+    const canFight = boss.hp > 0 && boss.attemptsLeft > 0;
+
+    const go = document.createElement('button');
+    go.textContent = 'В БОЙ';
+    go.disabled = !canFight;
+    go.style.cssText = [
+      'width:100%', 'margin-top:10px', 'padding:12px', 'border-radius:8px',
       'background:transparent',
-      `border:1px solid ${boss.hp <= 0 || boss.attemptsLeft <= 0 || d.lastScore <= 0 ? 'rgba(191,239,245,0.18)' : 'rgba(255,0,85,0.7)'}`,
-      `color:${boss.hp <= 0 || boss.attemptsLeft <= 0 || d.lastScore <= 0 ? 'rgba(191,239,245,0.3)' : '#FF0055'}`,
-      'font:700 11px/1 ui-monospace,monospace', 'letter-spacing:0.14em', 'cursor:pointer',
+      `border:1px solid ${canFight ? 'rgba(255,0,85,0.75)' : 'rgba(191,239,245,0.18)'}`,
+      `color:${canFight ? '#FF0055' : 'rgba(191,239,245,0.3)'}`,
+      'font:700 11px/1 ui-monospace,monospace', 'letter-spacing:0.16em', 'cursor:pointer',
     ].join(';');
-    attack.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
-      this.say(this.system.attackBoss());
-      this.render();
-    });
+    if (canFight) {
+      go.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        this.onFight();
+      });
+    }
 
     box.appendChild(name);
     box.appendChild(hpText);
     box.appendChild(bar);
     box.appendChild(attempts);
-    box.appendChild(attack);
+    box.appendChild(hint);
+    box.appendChild(go);
     this.body.appendChild(box);
 
     this.body.appendChild(this.section('ВКЛАД'));
@@ -447,7 +464,8 @@ export class ClanScreen {
 
       const nm = document.createElement('div');
       nm.textContent = item.name;
-      nm.style.cssText = `color:${item.sold ? 'rgba(0,255,156,0.8)' : '#BFEFF5'};font:10px/1.3 ui-monospace,monospace`;
+      nm.style.cssText =
+        `color:${item.sold ? 'rgba(0,255,156,0.8)' : '#BFEFF5'};font:10px/1.3 ui-monospace,monospace`;
 
       const pr = document.createElement('div');
       pr.textContent = `${item.price} CP`;
@@ -518,4 +536,4 @@ export class ClanScreen {
     ].join(';');
     return el;
   }
-                                                     }
+}
