@@ -12,6 +12,8 @@ export * from './core/World';
 export * from './input/AnchorPolicy';
 export * from './input/Trajectory';
 export * from './rules/hpFigures';
+export * from './cards/registry';
+export * from './cards/CardSystem';
 export * from './ai/archetypes/Shard';
 export * from './ai/archetypes/Prism';
 export * from './ai/archetypes/Bastion';
