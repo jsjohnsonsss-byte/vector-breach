@@ -1,18 +1,18 @@
 import { fromFloat, fromInt, mul } from '../math/Fx';
 import { KIND_PROJECTILE } from '../core/EntityStore';
+import { contentRegistry } from '../content/ContentRegistry';
 import type { World } from '../core/World';
 
 export const PROJ_RADIUS = 10;
-/** Снаряд живёт 2.5 секунды, потом принудительно возвращается в пул. */
 export const PROJ_LIFE_TICKS = 300;
-/** 650 единиц в секунду при 120 тиках. */
 export const PROJ_SPEED_ENEMY_Q = fromFloat(650 / 120);
-/** Отражённый снаряд летит быстрее исходного. */
 export const PROJ_SPEED_RETURN_Q = fromFloat((650 * 1.35) / 120);
-/** Урон отражённого снаряда: 300 единиц (тройной). */
-export const PROJ_PARRY_DAMAGE_Q = fromInt(300);
-/** Урон вражеского сгустка по игроку: одна грань. */
 export const PROJ_ENEMY_DAMAGE_Q = fromInt(1);
+
+/** Урон отражённого снаряда берётся из баланса (parryDamage). */
+export function parryDamageQ(): number {
+  return contentRegistry.parryDamageQ();
+}
 
 export function spawnProjectile(
   w: World,
@@ -35,7 +35,7 @@ export function spawnProjectile(
   st.vy[idx] = mul(dirY, speedQ);
   st.dmg[idx] = damageQ;
   st.lifeTicks[idx] = lifeTicks;
-  st.angle[idx] = st.sides[idx] * 0;
+  st.angle[idx] = 0;
 
   w.run.trail.reset(idx);
   return idx;
