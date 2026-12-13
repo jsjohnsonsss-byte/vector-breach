@@ -6,22 +6,20 @@ import {
   KIND_PROJECTILE,
 } from '../core/EntityStore';
 import {
-  PROJ_PARRY_DAMAGE_Q,
   PROJ_SPEED_RETURN_Q,
+  parryDamageQ,
   spawnProjectile,
 } from './ProjectileSystem';
 import { OVERDRIVE_PARRY_Q, bumpOverdrive } from './OverdriveSystem';
 import { SYN_CHRONO, hasSynergy } from '../cards/CardSystem';
 import { hurtEnemy, killEnemy } from './DamageSystem';
+import { contentRegistry } from '../content/ContentRegistry';
 import type { World } from '../core/World';
 
-export const PULSE_RADIUS_Q = fromInt(130);
 export const PULSE_TICKS = 19;
-export const PULSE_COOLDOWN_TICKS = 90;
 export const PARRY_HISTORY_TICKS = 6;
 export const HITSTOP_TICKS = 7;
 export const PARRY_FLASH_TICKS = 16;
-/** Сколько тиков видна нарисованная молния. */
 export const ARC_VISIBLE_TICKS = 26;
 
 const COS_45_Q = 724;
@@ -32,12 +30,23 @@ const candidate = new Float64Array(2);
 const best = new Float64Array(2);
 const fanDir = new Float64Array(2);
 
+/** Радиус кольца: из баланса плюс бонус карты «Реверсивное поле». */
+export function pulseRadiusQ(w: World): number {
+  const baseR = contentRegistry.pulseRadiusQ();
+  return baseR + mul(baseR, w.run.mods.parryRadiusBonusQ);
+}
+
+/** Кулдаун импульса: из баланса (pulseCooldownMs). */
+export function pulseCooldownTicks(): number {
+  return contentRegistry.pulseCooldownTicks();
+}
+
 export function tryPulse(w: World): boolean {
   const d = w.run;
   if (d.pulseTicks > 0 || d.pulseCooldown > 0) return false;
 
   d.pulseTicks = PULSE_TICKS;
-  d.pulseCooldown = PULSE_COOLDOWN_TICKS;
+  d.pulseCooldown = pulseCooldownTicks();
   d.pulseCount++;
   resolvePulse(w);
   if (d.mods.arcTargets > 0) applyArc(w);
@@ -47,7 +56,7 @@ export function tryPulse(w: World): boolean {
 export function forcePulse(w: World): void {
   const d = w.run;
   d.pulseTicks = PULSE_TICKS;
-  d.pulseCooldown = PULSE_COOLDOWN_TICKS;
+  d.pulseCooldown = pulseCooldownTicks();
   d.pulseCount++;
   resolvePulse(w);
   if (d.mods.arcTargets > 0) applyArc(w);
@@ -56,10 +65,6 @@ export function forcePulse(w: World): void {
 export function updatePulse(w: World): void {
   if (w.run.pulseTicks <= 0) return;
   resolvePulse(w);
-}
-
-function pulseRadiusQ(w: World): number {
-  return PULSE_RADIUS_Q + mul(PULSE_RADIUS_Q, w.run.mods.parryRadiusBonusQ);
 }
 
 function resolvePulse(w: World): void {
@@ -95,10 +100,7 @@ function resolvePulse(w: World): void {
   }
 }
 
-/**
- * «Дуговой разряд»: молния по ближайшим врагам. Каждое попадание
- * записывается в буфер, чтобы рендерер нарисовал видимую дугу.
- */
+/** «Дуговой разряд»: молния по ближайшим врагам, отрезки — для рендера. */
 function applyArc(w: World): void {
   const st = w.store;
   const d = w.run;
@@ -168,8 +170,10 @@ function reflect(w: World, i: number): void {
     ty = best[1];
   }
 
+  const dmg = parryDamageQ();
+
   st.faction[i] = FACTION_PLAYER;
-  st.dmg[i] = PROJ_PARRY_DAMAGE_Q;
+  st.dmg[i] = dmg;
   st.vx[i] = mul(tx, PROJ_SPEED_RETURN_Q);
   st.vy[i] = mul(ty, PROJ_SPEED_RETURN_Q);
   st.lifeTicks[i] = 360;
@@ -195,7 +199,7 @@ function reflect(w: World, i: number): void {
         fanDir[0],
         fanDir[1],
         PROJ_SPEED_RETURN_Q * 1.3,
-        PROJ_PARRY_DAMAGE_Q,
+        dmg,
         FACTION_PLAYER,
         300,
       );
