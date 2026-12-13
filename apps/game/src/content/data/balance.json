@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "balance": {
+    "sectorDurationSec": 45,
+    "bossSectorDurationSec": 90,
+    "sectorBaseKills": 6,
+    "sectorKillStep": 2,
+    "dashDamageBase": 100,
+    "parryDamage": 300,
+    "pulseRadius": 130,
+    "pulseCooldownMs": 750,
+    "deathLockMs": 1580,
+    "overdriveMax": 8,
+    "cashPerBit": 40,
+    "terminalPrice": 250,
+    "rerollPrice": 50
+  }
+}
