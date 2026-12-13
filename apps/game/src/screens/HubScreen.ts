@@ -7,6 +7,7 @@ export interface HubActions {
   onTutorial: () => void;
   onProfile: () => void;
   onChat: () => void;
+  onClan: () => void;
   onRating: () => void;
   onSettings: () => void;
   onAdmin: () => void;
@@ -33,7 +34,7 @@ export class HubScreen {
       'background:radial-gradient(circle at 50% 38%, rgba(0,40,55,0.55), rgba(5,5,8,0.94) 70%)',
       'z-index:9990',
       'font-family:ui-monospace,monospace',
-      'padding:20px',
+      'padding:16px',
       'box-sizing:border-box',
       'text-align:center',
       'pointer-events:auto',
@@ -42,7 +43,7 @@ export class HubScreen {
     const title = document.createElement('div');
     title.style.cssText = [
       'color:#00F3FF',
-      'font:700 26px/1.1 ui-monospace,monospace',
+      'font:700 25px/1.1 ui-monospace,monospace',
       'letter-spacing:0.14em',
       'text-shadow:0 0 18px rgba(0,243,255,0.55), 0 0 46px rgba(0,243,255,0.22)',
     ].join(';');
@@ -50,35 +51,35 @@ export class HubScreen {
 
     const sub = document.createElement('div');
     sub.style.cssText = [
-      'margin-top:8px',
+      'margin-top:7px',
       'color:rgba(191,239,245,0.62)',
-      'font:10px/1 ui-monospace,monospace',
+      'font:9px/1 ui-monospace,monospace',
       'letter-spacing:0.34em',
     ].join(';');
     sub.textContent = t('appSubtitle');
 
     this.record = document.createElement('div');
     this.record.style.cssText = [
-      'margin-top:18px',
-      'padding:9px 13px',
+      'margin-top:14px',
+      'padding:8px 12px',
       'border:1px solid rgba(0,243,255,0.22)',
       'border-radius:8px',
       'background:rgba(0,0,0,0.5)',
       'color:#9fe9f2',
-      'font:10px/1.65 ui-monospace,monospace',
+      'font:10px/1.6 ui-monospace,monospace',
       'letter-spacing:0.05em',
       'white-space:pre-line',
-      'min-width:214px',
+      'min-width:212px',
     ].join(';');
 
     const play = this.button(t('play'), true, actions.onPlay);
-    play.style.marginTop = '16px';
+    play.style.marginTop = '14px';
 
     const tutorial = this.button(t('tutorial'), false, actions.onTutorial);
-    tutorial.style.marginTop = '8px';
+    tutorial.style.marginTop = '7px';
 
     const rowA = document.createElement('div');
-    rowA.style.cssText = 'display:flex;gap:8px;margin-top:8px';
+    rowA.style.cssText = 'display:flex;gap:7px;margin-top:7px';
 
     const profile = this.button(t('profile'), false, actions.onProfile);
     profile.style.minWidth = '101px';
@@ -90,19 +91,22 @@ export class HubScreen {
     rowA.appendChild(rating);
 
     const rowB = document.createElement('div');
-    rowB.style.cssText = 'display:flex;gap:8px;margin-top:8px';
+    rowB.style.cssText = 'display:flex;gap:7px;margin-top:7px';
+
+    const clan = this.button(t('clan'), false, actions.onClan);
+    clan.style.minWidth = '101px';
 
     const chat = this.button(t('chat'), false, actions.onChat);
     chat.style.minWidth = '101px';
 
-    const settings = this.button(t('settings'), false, actions.onSettings);
-    settings.style.minWidth = '101px';
-
+    rowB.appendChild(clan);
     rowB.appendChild(chat);
-    rowB.appendChild(settings);
+
+    const settings = this.button(t('settings'), false, actions.onSettings);
+    settings.style.marginTop = '7px';
 
     this.adminBtn = this.button(t('admin'), false, () => this.onAdminRef());
-    this.adminBtn.style.marginTop = '8px';
+    this.adminBtn.style.marginTop = '7px';
     this.adminBtn.style.borderColor = 'rgba(255,179,0,0.7)';
     this.adminBtn.style.color = '#FFB300';
     this.adminBtn.style.display = 'none';
@@ -110,12 +114,12 @@ export class HubScreen {
     const phones = document.createElement('div');
     phones.textContent = t('headphones');
     phones.style.cssText = [
-      'margin-top:16px',
+      'margin-top:12px',
       'padding:5px 11px',
       'border:1px solid rgba(0,243,255,0.3)',
       'border-radius:20px',
       'color:rgba(0,243,255,0.8)',
-      'font:9px/1 ui-monospace,monospace',
+      'font:8px/1 ui-monospace,monospace',
       'letter-spacing:0.14em',
       'background:rgba(0,20,26,0.5)',
     ].join(';');
@@ -127,6 +131,7 @@ export class HubScreen {
     this.root.appendChild(tutorial);
     this.root.appendChild(rowA);
     this.root.appendChild(rowB);
+    this.root.appendChild(settings);
     this.root.appendChild(this.adminBtn);
     this.root.appendChild(phones);
     host.appendChild(this.root);
@@ -137,12 +142,12 @@ export class HubScreen {
     b.textContent = label;
     b.style.cssText = [
       'min-width:210px',
-      'padding:12px 16px',
+      'padding:11px 14px',
       'border-radius:9px',
       'background:transparent',
       `border:1.5px solid ${primary ? 'rgba(0,243,255,0.85)' : 'rgba(0,243,255,0.32)'}`,
       `color:${primary ? '#00F3FF' : 'rgba(191,239,245,0.78)'}`,
-      `font:700 ${primary ? 15 : 12}px/1 ui-monospace,monospace`,
+      `font:700 ${primary ? 14 : 11}px/1 ui-monospace,monospace`,
       'letter-spacing:0.16em',
       `box-shadow:${primary ? '0 0 22px rgba(0,243,255,0.28) inset, 0 0 18px rgba(0,243,255,0.16)' : 'none'}`,
       'cursor:pointer',
