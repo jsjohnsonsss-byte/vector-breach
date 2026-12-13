@@ -1,18 +1,13 @@
 import { getNoiseBuffer } from './dsp/Noise';
 import { pluck } from './dsp/Envelope';
 import { semitoneFreq } from './dsp/Pentatonic';
+import { DEFAULT_TRACK, stepOn, type TrackDef } from './Track';
 
-const BPM = 90;
 const STEPS_PER_BAR = 16;
 const LOOP_STEPS = STEPS_PER_BAR * 8;
-const STEP_SEC = 60 / BPM / 4;
 const LOOKAHEAD = 0.22;
 const BASS_BASE = 55;
 
-/**
- * Тональность сектора: четыре прогрессии. Смена сектора меняет краску,
- * а не громкость — усиление идёт отдельными слоями ниже.
- */
 const PROGRESSIONS: number[][] = [
   [0, 0, 5, 3],
   [-2, -2, 3, 1],
@@ -20,25 +15,28 @@ const PROGRESSIONS: number[][] = [
   [-4, -4, 1, -1],
 ];
 
-const ARP: number[] = [0, 3, 7, 10, 12, 10, 7, 3];
+const ARP_DEGREES: number[] = [0, 3, 7, 10, 12, 10, 7, 3];
 
 /**
- * Пошаговый секвенсор Dark Synthwave. Планирует ноты с опережением,
- * поэтому ритм не зависит от плавности кадров. Слои подключаются
- * плавно: бас и ударные всегда, дальше по уровню плотности.
+ * Секвенсор, управляемый описанием трека. Все параметры приходят
+ * из TrackDef, поэтому админка может собрать трек целиком.
  */
 export class Sequencer {
   private nextTime = 0;
   private step = 0;
   private running = false;
   private progression = PROGRESSIONS[0];
+  private track: TrackDef = DEFAULT_TRACK;
 
   constructor(
     private readonly ctx: AudioContext,
     private readonly out: AudioNode,
   ) {}
 
-  /** Тональность текущего сектора. */
+  setTrack(track: TrackDef): void {
+    this.track = track;
+  }
+
   setSector(sector: number): void {
     const idx = Math.abs(sector - 1) % PROGRESSIONS.length;
     this.progression = PROGRESSIONS[idx];
@@ -57,56 +55,52 @@ export class Sequencer {
 
   tick(intensity: number): void {
     if (!this.running) return;
+
+    const stepSec = 60 / Math.max(30, this.track.bpm) / 4;
     const horizon = this.ctx.currentTime + LOOKAHEAD;
 
     while (this.nextTime < horizon) {
-      this.schedule(this.step, this.nextTime, intensity);
-      this.nextTime += STEP_SEC;
+      this.schedule(this.step, this.nextTime, intensity, stepSec);
+      this.nextTime += stepSec;
       this.step = (this.step + 1) % LOOP_STEPS;
     }
   }
 
-  private schedule(step: number, time: number, intensity: number): void {
+  private schedule(step: number, time: number, intensity: number, stepSec: number): void {
+    const tr = this.track;
     const bar = Math.floor(step / STEPS_PER_BAR) % 8;
-    const root = this.progression[bar % 4];
+    const root = this.progression[bar % 4] + tr.root;
     const inBar = step % STEPS_PER_BAR;
-
-    // Вторая половина петли играет арпеджио октавой выше: мягкий подъём.
     const lift = bar >= 4 ? 12 : 0;
+    const dur = stepSec * 3 * Math.max(0.3, tr.decay);
 
-    // Бас — всегда.
-    if (inBar === 0 || inBar === 3 || inBar === 6 || inBar === 8 || inBar === 11 || inBar === 14) {
-      const accent = inBar === 0 ? 0.17 : 0.11;
-      this.tone('sawtooth', semitoneFreq(BASS_BASE, root), time, 0.26, accent, 220);
+    if (inBar % 4 === 0) {
+      this.tone('sawtooth', semitoneFreq(BASS_BASE, root), time, dur, tr.bassGain, 220);
     }
 
-    // Ударные — всегда.
-    if (inBar === 0 || inBar === 6 || inBar === 8) this.kick(time);
-    if (intensity >= 2 && inBar === 14) this.kick(time);
-    if (inBar === 2 || inBar === 10 || inBar === 14) this.hat(time, 0.05);
-    if (intensity >= 1 && (inBar === 4 || inBar === 12)) this.hat(time, 0.035);
+    if (stepOn(tr.kickMask, inBar)) this.kick(time, tr.drumsGain);
+    if (stepOn(tr.hatMask, inBar)) this.hat(time, tr.drumsGain * 0.18);
+    if (intensity >= 2 && stepOn(tr.hatMask, inBar + 2)) this.hat(time, tr.drumsGain * 0.1);
 
-    // Арпеджио — с уровня 1.
-    if (intensity >= 1 && inBar % 2 === 0) {
-      const note = ARP[(step >> 1) % ARP.length] + lift;
-      this.tone('square', semitoneFreq(BASS_BASE * 4, root + note), time, 0.1, 0.05, 1400);
+    if (intensity >= 1 && stepOn(tr.arpMask, inBar)) {
+      const note = ARP_DEGREES[(step >> 1) % ARP_DEGREES.length] + lift;
+      this.tone(
+        'square',
+        semitoneFreq(BASS_BASE * Math.pow(2, tr.arpOctave), root + note),
+        time,
+        dur * 0.6,
+        tr.arpGain,
+        tr.cutoff,
+      );
     }
 
-    // Подложка — с уровня 2: длинная терция, смягчает звук.
     if (intensity >= 2 && inBar === 0) {
-      this.tone('triangle', semitoneFreq(BASS_BASE * 2, root + 3), time, 0.85, 0.055, 700);
-      this.tone('triangle', semitoneFreq(BASS_BASE * 2, root + 7), time, 0.85, 0.045, 700);
+      this.tone('triangle', semitoneFreq(BASS_BASE * 2, root + 3), time, dur * 2, tr.padGain, 700);
+      this.tone('triangle', semitoneFreq(BASS_BASE * 2, root + 7), time, dur * 2, tr.padGain * 0.8, 700);
     }
 
-    // Искры — с уровня 3.
-    if (intensity >= 3 && (inBar === 5 || inBar === 13)) {
-      const note = ARP[(step >> 1) % ARP.length] + lift + 12;
-      this.tone('sine', semitoneFreq(BASS_BASE * 4, root + note), time, 0.07, 0.032, 4000);
-    }
-
-    // Ведомая тема — с уровня 4.
     if (intensity >= 4 && inBar === 0) {
-      this.tone('sawtooth', semitoneFreq(BASS_BASE * 4, root + 12), time, 0.7, 0.055, 900, 320);
+      this.tone('sawtooth', semitoneFreq(BASS_BASE * 4, root + 12), time, dur * 2.4, tr.leadGain, 900, 320);
     }
   }
 
@@ -143,7 +137,7 @@ export class Sequencer {
     osc.stop(time + dur + 0.06);
   }
 
-  private kick(time: number): void {
+  private kick(time: number, gain: number): void {
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
 
@@ -151,14 +145,14 @@ export class Sequencer {
     osc.frequency.setValueAtTime(118, time);
     osc.frequency.exponentialRampToValueAtTime(42, time + 0.13);
 
-    pluck(g.gain, time, 0.32, 0.004, 0.16);
+    pluck(g.gain, time, gain, 0.004, 0.16);
     osc.connect(g);
     g.connect(this.out);
     osc.start(time);
     osc.stop(time + 0.24);
   }
 
-  private hat(time: number, peak: number): void {
+  private hat(time: number, gain: number): void {
     const src = this.ctx.createBufferSource();
     src.buffer = getNoiseBuffer(this.ctx);
 
@@ -167,7 +161,7 @@ export class Sequencer {
     f.frequency.setValueAtTime(7000, time);
 
     const g = this.ctx.createGain();
-    pluck(g.gain, time, peak, 0.002, 0.045);
+    pluck(g.gain, time, gain, 0.002, 0.045);
 
     src.connect(f);
     f.connect(g);
