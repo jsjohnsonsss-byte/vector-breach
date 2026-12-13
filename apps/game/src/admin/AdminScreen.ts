@@ -6,9 +6,10 @@ import { BalanceEditor } from './BalanceEditor';
 import { CardsEditor } from './CardsEditor';
 import { StatsEditor } from './StatsEditor';
 import { MusicStudio } from './MusicStudio';
+import { MatrixEditor } from './MatrixEditor';
 import { actionButton, panel } from './ui';
 
-type Tab = 'enemies' | 'balance' | 'cards' | 'stats' | 'music' | 'data';
+type Tab = 'enemies' | 'balance' | 'cards' | 'stats' | 'music' | 'matrix' | 'data';
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'enemies', label: 'ВРАГИ' },
@@ -16,6 +17,7 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'cards', label: 'КАРТЫ' },
   { id: 'stats', label: 'НАВЫКИ' },
   { id: 'music', label: 'МУЗЫКА' },
+  { id: 'matrix', label: 'ФОН' },
   { id: 'data', label: 'ДАННЫЕ' },
 ];
 
@@ -31,6 +33,7 @@ export class AdminScreen {
   private readonly cardsTab: CardsEditor;
   private readonly statsTab: StatsEditor;
   private readonly musicTab: MusicStudio;
+  private readonly matrixTab: MatrixEditor;
 
   private tab: Tab = 'enemies';
 
@@ -46,6 +49,7 @@ export class AdminScreen {
     this.cardsTab = new CardsEditor(store);
     this.statsTab = new StatsEditor(store, tree);
     this.musicTab = new MusicStudio(audio);
+    this.matrixTab = new MatrixEditor();
 
     this.root = document.createElement('div');
     this.root.style.cssText = [
@@ -97,10 +101,10 @@ export class AdminScreen {
       b.textContent = t.label;
       b.dataset.tab = t.id;
       b.style.cssText = [
-        'flex:1 0 28%', 'padding:8px 4px', 'border-radius:6px', 'cursor:pointer',
+        'flex:1 0 22%', 'padding:8px 4px', 'border-radius:6px', 'cursor:pointer',
         'background:transparent', 'border:1px solid rgba(0,243,255,0.22)',
         'color:rgba(191,239,245,0.6)',
-        'font:700 8px/1 ui-monospace,monospace', 'letter-spacing:0.08em',
+        'font:700 8px/1 ui-monospace,monospace', 'letter-spacing:0.06em',
       ].join(';');
       b.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
@@ -192,6 +196,7 @@ export class AdminScreen {
     else if (this.tab === 'cards') this.cardsTab.mount(this.body);
     else if (this.tab === 'stats') this.statsTab.mount(this.body);
     else if (this.tab === 'music') this.musicTab.mount(this.body);
+    else if (this.tab === 'matrix') this.matrixTab.mount(this.body);
     else this.body.appendChild(this.dataTab);
   }
 }
