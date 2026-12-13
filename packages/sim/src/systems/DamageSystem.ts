@@ -25,28 +25,23 @@ import { spawnProjectile } from './ProjectileSystem';
 import { SYN_BALL_LIGHTNING, SYN_TIME_LOOP, hasSynergy } from '../cards/CardSystem';
 import { autoReflect } from './ParrySystem';
 import { extendSectorTimer } from './RunDirector';
+import { contentRegistry } from '../content/ContentRegistry';
 import type { World } from '../core/World';
 
-export const DASH_BASE_DAMAGE = 100;
 const BOUNCE_MULT_Q = [1024, 1536, 2048, 2560];
 
 export const INVULN_TICKS = 144;
-/** Замок рестарта: 1.58 секунды, чтобы успеть прочитать экран смерти. */
-export const DEATH_LOCK_TICKS = 190;
 
-const CASH_BY_KIND = [0, 0, 10, 20, 25, 40, 35, 250, 0];
 const BASTION_PUSH_Q = fromFloat(18);
 
-/** Радиус гравитационного поля «Сингулярного следа». */
 export const FIELD_RADIUS_Q = fromInt(150);
-/** Чёрная дыра: случайный радиус в этих пределах. */
 export const HOLE_MIN_RADIUS_Q = fromInt(38);
 export const HOLE_MAX_RADIUS_Q = fromInt(92);
-/** Радиус притяжения снарядов = радиус ядра × 2. */
 export const HOLE_PULL_FACTOR_Q = 2048;
 
 const dir = new Float64Array(2);
 
+/** Урон рывка: база берётся из баланса, множители — из отскоков и карт. */
 export function dashDamageQ(w: World): number {
   const d = w.run;
   const b = d.dashBounces < 0 ? 0 : d.dashBounces > 3 ? 3 : d.dashBounces;
@@ -56,7 +51,8 @@ export function dashDamageQ(w: World): number {
     multQ += d.dashBounces * d.mods.bounceDamageQ;
   }
 
-  let dmg = Math.floor((DASH_BASE_DAMAGE * multQ) / 1024) * 1024;
+  const base = contentRegistry.dashDamage();
+  let dmg = Math.floor((base * multQ) / 1024) * 1024;
 
   if (d.mods.cashDamage) {
     const steps = Math.min(6, Math.floor(d.cash / 100));
@@ -164,7 +160,8 @@ export function killEnemy(w: World, i: number, ricochet: boolean): void {
   bumpOverdrive(w, ricochet ? OVERDRIVE_RICOCHET_Q : OVERDRIVE_KILL_Q);
 
   if (!noCash) {
-    const base = kind < CASH_BY_KIND.length ? CASH_BY_KIND[kind] : 0;
+    const def = contentRegistry.enemy(kind);
+    const base = def === null ? 0 : def.cash;
     d.cash += Math.floor((base * cashMultiplierQ(w)) / 1024);
   }
 
@@ -403,7 +400,8 @@ function segmentDistance(
   return length(px - (ax + abx * t), py - (ay + aby * t));
 }
 
+/** Замок рестарта берётся из баланса (deathLockMs). */
 export function canRestart(w: World): boolean {
   const d = w.run;
-  return d.dead && d.deathTicks >= DEATH_LOCK_TICKS;
+  return d.dead && d.deathTicks >= contentRegistry.deathLockTicks();
 }
