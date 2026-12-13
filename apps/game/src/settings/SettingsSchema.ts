@@ -15,7 +15,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   aimScheme: 'slingshot',
-  predictionBounces: 2,
+  predictionBounces: 3,
   masterVolume: 100,
   musicVolume: 70,
   sfxVolume: 100,
