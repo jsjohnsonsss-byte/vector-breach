@@ -11,6 +11,7 @@ import { OVERDRIVE_MIN_Q } from '../systems/OverdriveSystem';
 import { sidesForHp } from '../rules/hpFigures';
 import { addCard, recompute, rollOffers } from '../cards/CardSystem';
 import { advanceSector } from '../systems/RunDirector';
+import { contentRegistry } from '../content/ContentRegistry';
 
 export const DEFAULT_ARENA_W = 1080;
 export const DEFAULT_ARENA_H = 1920;
@@ -19,8 +20,6 @@ export const DEFAULT_RUN_SEED = 20261213;
 export const PLAYER_RADIUS = 24;
 export const PLAYER_VISUAL_RADIUS = 28;
 export const PLAYER_MAX_HP = 5;
-
-export const TERMINAL_PRICE = 250;
 
 export interface WorldInit {
   runSeed?: number;
@@ -58,6 +57,11 @@ export class World {
     const rng: Rng[] = [];
     for (let i = 0; i < STREAM_COUNT; i++) rng.push(new Rng(streams[i]));
     this.rng = rng;
+
+    // Первый сектор сразу по числам баланса.
+    recompute(this);
+    this.run.sectorTicks = contentRegistry.sectorTicks();
+    this.run.sectorTargetKills = contentRegistry.baseKills();
 
     this.spawnPlayer();
     spawnShard(this);
@@ -101,21 +105,27 @@ export class World {
     advanceSector(this);
   }
 
+  /** Реролл: цена берётся из баланса (rerollPrice). */
   rerollOffers(): boolean {
     const d = this.run;
     if (!d.pendingCardPick) return false;
-    if (d.rerollsLeft <= 0 || d.cash < 50) return false;
 
-    d.cash -= 50;
+    const price = contentRegistry.rerollPrice();
+    if (d.rerollsLeft <= 0 || d.cash < price) return false;
+
+    d.cash -= price;
     d.rerollsLeft--;
     rollOffers(this);
     return true;
   }
 
+  /** Терминал: цена берётся из баланса (terminalPrice). */
   buyTerminal(kind: number): boolean {
     const d = this.run;
     if (!d.pendingTerminal) return false;
-    if (d.cash < TERMINAL_PRICE) return false;
+
+    const price = contentRegistry.terminalPrice();
+    if (d.cash < price) return false;
 
     const p = this.playerIndex;
     if (p < 0) return false;
@@ -135,7 +145,7 @@ export class World {
       addCard(this, idx);
     }
 
-    d.cash -= TERMINAL_PRICE;
+    d.cash -= price;
     return true;
   }
 
@@ -183,9 +193,7 @@ export class World {
     d.arcTicks = 0;
     d.arcCount = 0;
     d.sectorIndex = 1;
-    d.sectorTicks = SECTOR_DURATION_TICKS;
     d.sectorKills = 0;
-    d.sectorTargetKills = SECTOR_BASE_KILLS;
     d.sectorCleared = false;
     d.sectorClearTicks = 0;
     d.compressing = false;
@@ -216,8 +224,14 @@ export class World {
     d.focusTicks = 0;
 
     recompute(this);
+
+    d.sectorTicks = contentRegistry.sectorTicks();
+    d.sectorTargetKills = contentRegistry.baseKills();
+
     this.spawnPlayer();
     spawnShard(this);
+    void SECTOR_DURATION_TICKS;
+    void SECTOR_BASE_KILLS;
   }
 
   step(): void {
