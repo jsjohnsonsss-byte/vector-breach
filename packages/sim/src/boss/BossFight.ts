@@ -1,12 +1,9 @@
 import { fromFloat, fromInt, mul } from '../math/Fx';
 import { normInto } from '../math/VecFx';
-import {
-  FACTION_ENEMY,
-  KIND_BOSS,
-  KIND_PROJECTILE,
-} from '../core/EntityStore';
+import { FACTION_ENEMY, KIND_BOSS, KIND_SHARD } from '../core/EntityStore';
 import { BOSS_FIGHT_TICKS } from '../core/RunState';
-import { recompute, recomputeBonusesSafe } from './BossHooks';
+import { recompute } from '../cards/CardSystem';
+import { recomputeBonuses } from '../boosts/Boosts';
 import { spawnProjectile } from '../systems/ProjectileSystem';
 import type { World } from '../core/World';
 
@@ -22,7 +19,7 @@ const MAX_SUMMONS = 4;
 const dir = new Float64Array(2);
 const spread = new Float64Array(2);
 
-/** Запуск отдельного боя с клановым боссом. */
+/** Запуск отдельного боя с клановым боссом: один юнит в арене. */
 export function startBossFight(w: World): void {
   const st = w.store;
   st.clear();
@@ -62,6 +59,7 @@ export function startBossFight(w: World): void {
   d.pendingTerminal = false;
   d.gravTicks = 0;
   d.holeTicks = 0;
+  d.holeRadiusQ = 0;
   d.freezeTicks = 0;
   d.trail.clear();
   d.dragActive = false;
@@ -76,8 +74,9 @@ export function startBossFight(w: World): void {
   d.bossFightAbility = 0;
   d.bossFightAbilityTimer = 120;
 
-  recomputeSafe(w);
-  recomputeBonusesSafe(w);
+  // Карты в бою не действуют, характеристики дерева — действуют.
+  recompute(w);
+  recomputeBonuses(w);
 
   w.spawnPlayer();
 
@@ -95,11 +94,9 @@ export function startBossFight(w: World): void {
     st.spin[idx] = CLAN_BOSS_SPIN;
     st.aiTimer[idx] = 180;
   }
-
-  void recompute;
 }
 
-/** Способности и поведение босса. Вызывается каждый подшаг физики. */
+/** Поведение и способности босса. Каждый подшаг физики. */
 export function updateBossFight(w: World): void {
   const st = w.store;
   const d = w.run;
@@ -115,24 +112,27 @@ export function updateBossFight(w: World): void {
   if (boss < 0) return;
 
   const p = w.playerIndex;
+
   if (p >= 0 && st.isAlive(p)) {
     normInto(dir, 0, st.x[p] - st.x[boss], st.y[p] - st.y[boss]);
     st.aimDX[boss] = dir[0];
     st.aimDY[boss] = dir[1];
-
     st.vx[boss] = mul(dir[0], fromFloat(0.9));
     st.vy[boss] = mul(dir[1], fromFloat(0.9));
+  } else {
+    st.vx[boss] = 0;
+    st.vy[boss] = 0;
   }
 
   if (st.aiTimer[boss] > 0) st.aiTimer[boss]--;
 
-  // Кольцо.
+  // Способность 1: расширяющееся кольцо.
   if (w.tick % RING_PERIOD === 0) {
     d.bossFightAbility = 1;
     d.bossFightAbilityTimer = 60;
   }
 
-  // Веер из пяти сгустков.
+  // Способность 2: веер из пяти сгустков.
   if (w.tick % SPREAD_PERIOD === 0 && p >= 0 && st.isAlive(p)) {
     normInto(dir, 0, st.x[p] - st.x[boss], st.y[p] - st.y[boss]);
     for (let k = -2; k <= 2; k++) {
@@ -153,16 +153,16 @@ export function updateBossFight(w: World): void {
     }
   }
 
-  // Подкрепление: не больше четырёх осколков одновременно.
+  // Способность 3: призыв осколков, не больше четырёх одновременно.
   if (w.tick % SUMMON_PERIOD === 0) {
     let count = 0;
     for (let i = 0; i < st.capacity; i++) {
-      if (st.alive[i] === 1 && st.kind[i] === 2) count++;
+      if (st.alive[i] === 1 && st.kind[i] === KIND_SHARD) count++;
     }
     if (count < MAX_SUMMONS) {
       const sx = st.x[boss] + Math.round(Math.cos(w.tick * 0.01) * 180);
       const sy = st.y[boss] + Math.round(Math.sin(w.tick * 0.01) * 180);
-      const idx = st.spawn(2, FACTION_ENEMY, sx, sy, fromInt(18), fromInt(100));
+      const idx = st.spawn(KIND_SHARD, FACTION_ENEMY, sx, sy, fromInt(18), fromInt(100));
       if (idx >= 0) {
         st.sides[idx] = 3;
         st.spin[idx] = 420;
@@ -173,40 +173,30 @@ export function updateBossFight(w: World): void {
 
   if (d.bossFightAbilityTimer > 0) d.bossFightAbilityTimer--;
   else d.bossFightAbility = 0;
-
-  void KIND_PROJECTILE;
 }
 
-/** Обратный отсчёт и условия завершения боя. */
+/** Отсчёт времени и условия окончания боя. */
 export function tickBossFight(w: World): void {
   const d = w.run;
   if (!d.bossFight || d.bossFightOver) return;
 
-  d.bossFightTicks--;
+  if (d.bossFightTicks > 0) d.bossFightTicks--;
   if (d.bossFightTicks <= 0) {
-    d.bossFightOver = true;
     d.bossFightTicks = 0;
+    d.bossFightOver = true;
     return;
   }
 
   const st = w.store;
-
   let bossHp = -1;
   for (let i = 0; i < st.capacity; i++) {
     if (st.alive[i] === 1 && st.kind[i] === KIND_BOSS) bossHp = st.hp[i];
   }
 
-  if (bossHp <= 0) {
-    d.bossFightOver = true;
-    return;
-  }
-
-  if (d.dead) {
-    d.bossFightOver = true;
-  }
+  if (bossHp <= 0 || d.dead) d.bossFightOver = true;
 }
 
-/** Выход из режима боя: нормальный забег продолжается как обычно. */
+/** Выход из режима боя: обычный забег не затрагивается. */
 export function endBossFight(w: World): void {
   const d = w.run;
   d.bossFight = false;
@@ -216,6 +206,10 @@ export function endBossFight(w: World): void {
   d.bossFightAbilityTimer = 0;
   d.dead = false;
   d.runOver = false;
+  d.dragActive = false;
+  d.aiming = false;
+  d.pathCount = 0;
   w.store.clear();
   w.wallInsetQ = 0;
+  w.commands.clear();
 }
