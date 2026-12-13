@@ -1,4 +1,5 @@
 import { cashPerBit } from '@vb/sim';
+import { emptyAdminSave, type AdminSave } from '../admin/AdminTypes';
 
 const KEY = 'vb.save.v2';
 const LEGACY_KEY = 'vb.save.v1';
@@ -28,11 +29,12 @@ export interface SaveData {
   stats: SaveStats;
   meta: { achievements: string[]; title: string; palette: string };
   chat: { lastSeenId: number };
+  admin: AdminSave;
 }
 
 function fresh(): SaveData {
   return {
-    version: 2,
+    version: 3,
     best: { score: 0, sector: 1, kills: 0, parries: 0 },
     totals: { runs: 0, kills: 0, parries: 0, bits: 0 },
     settings: {},
@@ -41,6 +43,7 @@ function fresh(): SaveData {
     stats: { maxOverdrive: 1, bestCombo: 0, deaths: 0, totalCash: 0 },
     meta: { achievements: [], title: 'novice', palette: 'cyan' },
     chat: { lastSeenId: 0 },
+    admin: emptyAdminSave(),
   };
 }
 
@@ -64,8 +67,7 @@ export class SaveStore {
 
       const legacy = localStorage.getItem(LEGACY_KEY);
       if (legacy !== null) {
-        const old = JSON.parse(legacy) as Partial<SaveData>;
-        const migrated = this.merge(base, old);
+        const migrated = this.merge(base, JSON.parse(legacy) as Partial<SaveData>);
         this.data = migrated;
         this.commit();
         return migrated;
@@ -78,6 +80,19 @@ export class SaveStore {
   }
 
   private merge(base: SaveData, parsed: Partial<SaveData>): SaveData {
+    const adminRaw = parsed.admin;
+    const admin: AdminSave =
+      adminRaw !== undefined && typeof adminRaw === 'object' && adminRaw !== null
+        ? {
+            role: adminRaw.role === 'dev' ? 'dev' : 'locked',
+            unlockedAt: typeof adminRaw.unlockedAt === 'number' ? adminRaw.unlockedAt : 0,
+            overrides:
+              adminRaw.overrides !== undefined && typeof adminRaw.overrides === 'object'
+                ? adminRaw.overrides
+                : base.admin.overrides,
+          }
+        : base.admin;
+
     return {
       version: base.version,
       best: { ...base.best, ...(parsed.best ?? {}) },
@@ -92,6 +107,7 @@ export class SaveStore {
         palette: parsed.meta?.palette ?? base.meta.palette,
       },
       chat: { ...base.chat, ...(parsed.chat ?? {}) },
+      admin,
     };
   }
 
@@ -103,7 +119,6 @@ export class SaveStore {
     }
   }
 
-  /** Итог забега. Курс Кэш → Биты берётся из баланса. */
   recordRun(r: RunResult): void {
     const d = this.data;
 
@@ -123,9 +138,11 @@ export class SaveStore {
   resetProgress(): void {
     const settings = this.data.settings;
     const flags = this.data.flags;
+    const admin = this.data.admin;
     this.data = fresh();
     this.data.settings = settings;
     this.data.flags = flags;
+    this.data.admin = admin;
     this.commit();
   }
 }
