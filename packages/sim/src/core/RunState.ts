@@ -50,13 +50,17 @@ export class RunState {
   // — Импульс и парирование —
   pulseTicks = 0;
   pulseCooldown = 0;
-  /** Счётчик выпущенных импульсов: по нему звук и эффекты ловят событие. */
   pulseCount = 0;
   parryCount = 0;
   hitStopTicks = 0;
   parryFlashTicks = 0;
   parryFlashX = 0;
   parryFlashY = 0;
+
+  // — Молния «Дугового разряда» (для отрисовки) —
+  arcTicks = 0;
+  arcCount = 0;
+  readonly arcSegments = new Float64Array(16);
 
   // — Счёт —
   kills = 0;
@@ -99,15 +103,19 @@ export class RunState {
   pendingCardPick = false;
   pendingTerminal = false;
   afterPickTerminal = false;
-  terminalUsedMask = 0;
 
-  // — Поля карт —
+  // — Гравитационный след —
   gravTicks = 0;
   gravX = 0;
   gravY = 0;
+
+  // — Чёрная дыра: появляется интервально, размер и место случайны —
   holeTicks = 0;
+  holeCooldown = 0;
   holeX = 0;
   holeY = 0;
+  holeRadiusQ = 0;
+
   freezeTicks = 0;
 
   readonly trail: ProjectileTrail;
