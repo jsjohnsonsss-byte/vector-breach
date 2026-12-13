@@ -6,6 +6,7 @@ export * from './AdaptiveLayers';
 export * from './SampleRateGuard';
 export * from './BtLatency';
 export * from './AudioLifecycle';
+export * from './Track';
 export * from './dsp/Envelope';
 export * from './dsp/Noise';
 export * from './dsp/Pentatonic';
