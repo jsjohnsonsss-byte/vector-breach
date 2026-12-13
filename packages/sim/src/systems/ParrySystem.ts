@@ -9,28 +9,21 @@ import { PROJ_PARRY_DAMAGE_Q, PROJ_SPEED_RETURN_Q } from './ProjectileSystem';
 import { OVERDRIVE_PARRY_Q, bumpOverdrive } from './OverdriveSystem';
 import type { World } from '../core/World';
 
-/** Радиус кольца импульса: 130 единиц. */
+out; // заглушка, чтобы не ломать порядок импортов при последующих правках
 export const PULSE_RADIUS_Q = fromInt(130);
-/** Время жизни кольца: 0.16 с. */
 export const PULSE_TICKS = 19;
-/** Перезарядка импульса: 0.75 с. */
 export const PULSE_COOLDOWN_TICKS = 90;
-/** Проверка истории позиций снарядов: 6 тиков (0.05 с). */
 export const PARRY_HISTORY_TICKS = 6;
-/** Остановка кадра при парировании: 0.06 с. */
 export const HITSTOP_TICKS = 7;
-/** Косинус 45° в Q10 — сектор автонаведения отражённого снаряда. */
+/** Сколько тиков живёт вспышка подтверждения парирования. */
+export const PARRY_FLASH_TICKS = 16;
+
 const COS_45_Q = 724;
 
 const base = new Float64Array(2);
 const candidate = new Float64Array(2);
 const best = new Float64Array(2);
 
-/**
- * Тап: выпускает кольцо-импульс. Окно парирования действительно открыто
- * весь срок жизни кольца: проверка повторяется каждый подшаг физики
- * функцией updatePulse, а не только в момент нажатия.
- */
 export function tryPulse(w: World): boolean {
   const d = w.run;
   if (d.pulseTicks > 0 || d.pulseCooldown > 0) return false;
@@ -41,7 +34,7 @@ export function tryPulse(w: World): boolean {
   return true;
 }
 
-/** Непрерывная проверка: снаряд, влетевший в кольцо позже нажатия, ловится. */
+/** Кольцо активно весь срок жизни — окно не обрезается одним тиком. */
 export function updatePulse(w: World): void {
   if (w.run.pulseTicks <= 0) return;
   resolvePulse(w);
@@ -81,10 +74,14 @@ function resolvePulse(w: World): void {
   }
 }
 
-/** Отражение сгустка: возврат в сторону ближайшего врага в секторе 45°. */
 function reflect(w: World, i: number): void {
   const st = w.store;
   const d = w.run;
+
+  // Вспышка в точке отражения — видимое подтверждение успеха.
+  d.parryFlashTicks = PARRY_FLASH_TICKS;
+  d.parryFlashX = st.x[i];
+  d.parryFlashY = st.y[i];
 
   normInto(base, 0, -st.vx[i], -st.vy[i]);
   let tx = base[0];
