@@ -1,3 +1,5 @@
+import type { CardTextData } from '../content/ContentTypes';
+
 export const CLASS_KINETIC = 0;
 export const CLASS_RESONANCE = 1;
 export const CLASS_ANOMALY = 2;
@@ -5,7 +7,6 @@ export const CLASS_TACT = 3;
 
 export const CARD_COUNT = 16;
 export const CARD_MAX_LEVEL = 3;
-export const CARDS_PER_CLASS = 4;
 
 export interface CardDef {
   id: number;
@@ -14,7 +15,7 @@ export interface CardDef {
   short: string;
 }
 
-/** Полный реестр 16 карт (Глава 6.2). Индекс в массиве = id - 1. */
+/** Реестр 16 карт. Тексты заменяются паком cards.json. */
 export const CARD_DEFS: CardDef[] = [
   { id: 1, cls: CLASS_KINETIC, name: 'СВЕРХПРОВОДИМОСТЬ', short: 'Каждый отскок +50% урона, +1 отскок' },
   { id: 2, cls: CLASS_KINETIC, name: 'КИНЕТИЧЕСКИЙ ВАМПИРИЗМ', short: 'Убийство после 2+ отскоков возвращает заряд' },
@@ -34,7 +35,16 @@ export const CARD_DEFS: CardDef[] = [
   { id: 16, cls: CLASS_TACT, name: 'РЕЗЕРВНОЕ КОПИРОВАНИЕ', short: 'Одно воскрешение за забег с 2 HP' },
 ];
 
-/** Производные модификаторы: пересчитываются только при смене карт. */
+/** Замена текстов карт из пака. Класс и id не меняются — только тексты. */
+export function applyCardTexts(list: CardTextData[]): void {
+  for (const item of list) {
+    const idx = item.id - 1;
+    if (idx < 0 || idx >= CARD_DEFS.length) continue;
+    CARD_DEFS[idx].name = item.name;
+    CARD_DEFS[idx].short = item.short;
+  }
+}
+
 export interface Mods {
   extraBounces: number;
   bounceDamageQ: number;
@@ -63,7 +73,8 @@ export interface Mods {
   rewind: boolean;
 }
 
-export function makeMods(): Mods {
+/** Базовые модификаторы. Потолок Перегрева приходит из баланса. */
+export function makeMods(overdriveMaxQ = 8192): Mods {
   return {
     extraBounces: 0,
     bounceDamageQ: 0,
@@ -86,7 +97,7 @@ export function makeMods(): Mods {
 
     slowScaleQ: 154,
     focusTicks: 300,
-    overdriveMaxQ: 8192,
+    overdriveMaxQ,
     overdriveDecayDiv: 1,
     cashDamage: false,
     rewind: false,
