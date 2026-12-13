@@ -1,4 +1,5 @@
 import { ProjectileTrail } from './ProjectileTrail';
+import { CARD_COUNT, makeMods, type Mods } from '../cards/registry';
 
 export const PATH_CAP = 96;
 
@@ -32,33 +33,35 @@ export class RunState {
   lastDashBounces = 0;
   maxBounces = 3;
   dashCount = 0;
+  wormholes = 0;
 
   // — Перегрев стен —
   lastSide = 0;
   sideStreak = 0;
   overheatTicks = 0;
 
-  // — Игрок и урон —
+  // — Игрок —
   invulnTicks = 0;
   dead = false;
   deathTicks = 0;
   restartRequested = false;
+  rewindUsed = false;
 
   // — Импульс и парирование —
   pulseTicks = 0;
   pulseCooldown = 0;
   parryCount = 0;
   hitStopTicks = 0;
-  /** Вспышка в точке успешного парирования (визуальное подтверждение). */
   parryFlashTicks = 0;
   parryFlashX = 0;
   parryFlashY = 0;
 
-  // — Счёт забега —
+  // — Счёт —
   kills = 0;
   score = 0;
   spawnCooldownTicks = 0;
   waveIndex = 0;
+  killsSincePulse = 0;
 
   // — Сектор —
   sectorIndex = 1;
@@ -72,10 +75,9 @@ export class RunState {
 
   // — Босс —
   bossSpawned = false;
-  /** Радиус расширяющегося кольцевого лазера (Q10). 0 — неактивен. */
   bossRingQ = 0;
 
-  // — Перегрев (Overdrive) —
+  // — Перегрев —
   overdriveQ = 1024;
   overdriveMaxQ = 8192;
   overdriveIdleTicks = 0;
@@ -83,6 +85,28 @@ export class RunState {
 
   // — Экономика —
   cash = 0;
+
+  // — Карты —
+  readonly cardLevels = new Int32Array(CARD_COUNT);
+  cardCount = 0;
+  mods: Mods = makeMods();
+  synergyMask = 0;
+  readonly offerIds = new Int32Array(3);
+  offerCount = 0;
+  rerollsLeft = 2;
+  pendingCardPick = false;
+  pendingTerminal = false;
+  afterPickTerminal = false;
+  terminalUsedMask = 0;
+
+  // — Поля карт —
+  gravTicks = 0;
+  gravX = 0;
+  gravY = 0;
+  holeTicks = 0;
+  holeX = 0;
+  holeY = 0;
+  freezeTicks = 0;
 
   readonly trail: ProjectileTrail;
 
