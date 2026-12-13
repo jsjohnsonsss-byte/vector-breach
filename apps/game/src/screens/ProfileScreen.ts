@@ -6,11 +6,12 @@ import { t } from '../ui/i18n';
 export interface ProfileActions {
   onBack: () => void;
   onAccount: () => void;
+  onTree: () => void;
   onAchievements: () => void;
   onCosmetics: () => void;
 }
 
-/** Профиль: уровень, опыт, сводка, вход в аккаунт, достижения и косметику. */
+/** Профиль: уровень, опыт, сводка, вход в аккаунт, развитие и косметику. */
 export class ProfileScreen {
   private readonly root: HTMLDivElement;
   private readonly body: HTMLDivElement;
@@ -25,8 +26,7 @@ export class ProfileScreen {
     this.root.style.cssText = [
       'position:fixed', 'inset:0', 'display:none', 'flex-direction:column',
       'background:rgba(5,5,8,0.97)', 'z-index:9991',
-      'font-family:ui-monospace,monospace', 'color:#9fe9f2',
-      'pointer-events:auto',
+      'font-family:ui-monospace,monospace', 'color:#9fe9f2', 'pointer-events:auto',
     ].join(';');
 
     const head = document.createElement('div');
@@ -135,6 +135,7 @@ export class ProfileScreen {
 
     this.section(t('meta'));
     this.button(t('account'), () => this.actions.onAccount());
+    this.button(t('tree'), () => this.actions.onTree());
     this.button(`${t('achievements')}  ${d.meta.achievements.length}/${ACHIEVEMENT_TOTAL}`, () =>
       this.actions.onAchievements(),
     );
