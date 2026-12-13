@@ -7,7 +7,7 @@ export interface HubActions {
   onSettings: () => void;
 }
 
-/** Главное меню: заголовок, кнопки, сводка рекордов. */
+/** Главное меню: заголовок, кнопки, сводка рекордов, значок наушников. */
 export class HubScreen {
   private readonly root: HTMLDivElement;
   private readonly record: HTMLDivElement;
@@ -27,7 +27,6 @@ export class HubScreen {
       'padding:24px',
       'box-sizing:border-box',
       'text-align:center',
-      // #ui имеет pointer-events:none — экран обязан включить их себе сам
       'pointer-events:auto',
     ].join(';');
 
@@ -72,9 +71,22 @@ export class HubScreen {
     const settings = this.button(t('settings'), false, actions.onSettings);
     settings.style.marginTop = '10px';
 
+    const phones = document.createElement('div');
+    phones.textContent = t('headphones');
+    phones.style.cssText = [
+      'margin-top:22px',
+      'padding:6px 12px',
+      'border:1px solid rgba(0,243,255,0.3)',
+      'border-radius:20px',
+      'color:rgba(0,243,255,0.8)',
+      'font:9px/1 ui-monospace,monospace',
+      'letter-spacing:0.14em',
+      'background:rgba(0,20,26,0.5)',
+    ].join(';');
+
     const hint = document.createElement('div');
     hint.style.cssText = [
-      'margin-top:26px',
+      'margin-top:16px',
       'color:rgba(191,239,245,0.45)',
       'font:10px/1.5 ui-monospace,monospace',
       'letter-spacing:0.08em',
@@ -87,6 +99,7 @@ export class HubScreen {
     this.root.appendChild(play);
     this.root.appendChild(tutorial);
     this.root.appendChild(settings);
+    this.root.appendChild(phones);
     this.root.appendChild(hint);
     host.appendChild(this.root);
   }
