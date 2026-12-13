@@ -1,4 +1,4 @@
-import { ONE } from '../math/Fx';
+import { ONE, fromFloat, fromInt, mul } from '../math/Fx';
 import { KIND_PROJECTILE } from './EntityStore';
 import { resolveDamage } from '../systems/DamageSystem';
 import { updateDash, tickDash } from '../systems/DashSystem';
@@ -8,32 +8,24 @@ import { updateAi } from '../systems/AiSystem';
 import { updateSpawns } from '../systems/SpawnSystem';
 import { decayOverdrive } from '../systems/OverdriveSystem';
 import { updatePulse } from '../systems/ParrySystem';
+import { BOSS5_RING_MAX_Q, BOSS5_RING_SPEED_Q } from '../ai/archetypes/BossGuard';
 import {
   checkCrush,
   updateCompression,
   updateSectorTimer,
 } from '../systems/RunDirector';
-import type { World } from './World';
+import type { World } from '../core/World';
 
 export const TICKS_PER_SECOND = 120;
 
 const PRIME = 0x01000193;
+const BOSS_RING_DAMAGE_BAND_Q = fromInt(16);
+const BOSS_RING_DAMAGE_Q = fromInt(1);
 
 function mix32(h: number, v: number): number {
   return Math.imul(h ^ v, PRIME) >>> 0;
 }
 
-/**
- * Один тик. Порядок систем неизменен — иначе разъедется детерминизм.
- *   1. аварийные таймеры жизни и затухание вспышек;
- *   2. таймеры импульса;
- *   3. разбор команд ввода и расчёт замедления;
- *   4. таймер сектора и распад Перегрева (в реальном времени);
- *   5. подшаги физики: кулдауны → ИИ → движение → история снарядов →
- *      сжатие стен → раздавливание → активное кольцо → урон;
- *   6. спавн, если арена пуста;
- *   7. хеш состояния; 8. tick++.
- */
 export function stepWorld(w: World): void {
   const st = w.store;
   const d = w.run;
@@ -50,9 +42,10 @@ export function stepWorld(w: World): void {
     if (st.flash[i] > 0) st.flash[i]--;
   }
 
-  // 2. Таймеры импульса.
+  // 2. Таймеры импульса и вспышки парирования.
   if (d.pulseTicks > 0) d.pulseTicks--;
   if (d.pulseCooldown > 0) d.pulseCooldown--;
+  if (d.parryFlashTicks > 0) d.parryFlashTicks--;
 
   // 3. Ввод.
   updateInput(w);
@@ -61,7 +54,7 @@ export function stepWorld(w: World): void {
   updateSectorTimer(w);
   decayOverdrive(w);
 
-  // 5. Физика. Hit-stop замораживает мир на несколько тиков.
+  // 5. Физика.
   if (d.hitStopTicks > 0) {
     d.hitStopTicks--;
   } else {
@@ -86,7 +79,6 @@ export function stepWorld(w: World): void {
         }
       }
 
-      // История позиций снарядов — для проверки парирования.
       for (let i = 0; i < st.capacity; i++) {
         if (st.alive[i] === 0) continue;
         if (st.kind[i] !== KIND_PROJECTILE) continue;
@@ -96,7 +88,6 @@ export function stepWorld(w: World): void {
       updateCompression(w);
       checkCrush(w);
 
-      // Кольцо импульса активно весь срок жизни, а не один тик.
       if (d.pulseTicks > 0) updatePulse(w);
 
       if (d.dashTicks > 0) tickDash(w);
@@ -104,10 +95,39 @@ export function stepWorld(w: World): void {
     }
   }
 
+  // Кольцевой лазер босса: расширяется, наносит урон вне рывка.
+  if (d.bossRingQ > 0) {
+    d.bossRingQ += BOSS5_RING_SPEED_Q;
+    if (d.bossRingQ > BOSS5_RING_MAX_Q) d.bossRingQ = 0;
+    else {
+      const p = w.playerIndex;
+      if (p >= 0 && st.isAlive(p) && d.dashTicks === 0 && d.invulnTicks === 0) {
+        const dist = Math.sqrt(
+          (st.x[p] - (w.arenaW >> 1)) ** 2 + (st.y[p] - (w.arenaH >> 1)) ** 2,
+        );
+        const diff = dist - d.bossRingQ;
+        if (diff > -BOSS_RING_DAMAGE_BAND_Q && diff < BOSS_RING_DAMAGE_BAND_Q) {
+          st.hp[p] -= BOSS_RING_DAMAGE_Q;
+          st.flash[p] = 8;
+          d.invulnTicks = 144;
+          void mul;
+          if (st.hp[p] <= 0) {
+            st.hp[p] = 0;
+            d.dead = true;
+            d.deathTicks = 0;
+            d.runOver = true;
+            d.dashTicks = 0;
+          }
+        }
+      }
+    }
+  }
+  void fromFloat;
+
   // 6. Спавн.
   if (!d.dead) updateSpawns(w);
 
-  // 7. Хеш состояния.
+  // 7. Хеш.
   let h = w.hash;
   h = mix32(h, w.tick);
   h = mix32(h, st.aliveCount);
@@ -126,9 +146,8 @@ export function stepWorld(w: World): void {
   h = mix32(h, d.sectorKills);
   h = mix32(h, d.overdriveQ);
   h = mix32(h, d.cash);
+  h = mix32(h, d.bossRingQ);
   h = mix32(h, w.wallInsetQ);
-  h = mix32(h, d.pointerX);
-  h = mix32(h, d.pointerY);
   h = mix32(h, w.accQ);
   for (let i = 0; i < st.capacity; i++) {
     if (st.alive[i] === 0) continue;
