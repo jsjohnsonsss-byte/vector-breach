@@ -1,5 +1,3 @@
-const TOTAL = 8;
-
 export interface TutorialOverlayHandlers {
   onSkip: () => void;
   onDone: () => void;
@@ -14,8 +12,11 @@ export class TutorialOverlay {
   private readonly skipBtn: HTMLButtonElement;
   private readonly doneBtn: HTMLButtonElement;
   private readonly dotEls: HTMLDivElement[] = [];
+  private readonly total: number;
 
-  constructor(host: HTMLElement, handlers: TutorialOverlayHandlers) {
+  constructor(host: HTMLElement, total: number, handlers: TutorialOverlayHandlers) {
+    this.total = Math.max(1, total);
+
     this.root = document.createElement('div');
     this.root.style.cssText = [
       'position:fixed',
@@ -46,7 +47,7 @@ export class TutorialOverlay {
 
     this.dots = document.createElement('div');
     this.dots.style.cssText = 'display:flex;gap:5px;justify-content:center;margin-bottom:9px';
-    for (let i = 0; i < TOTAL; i++) {
+    for (let i = 0; i < this.total; i++) {
       const dot = document.createElement('div');
       dot.style.cssText = [
         'width:7px',
