@@ -1,6 +1,6 @@
 import type { EnemyStats } from '@vb/sim';
 import type { AdminStore } from './AdminStore';
-import { card, numberField, panel, title, toggleField } from './ui';
+import { card, numberField, title, toggleField } from './ui';
 
 const COLORS: Record<number, number> = {
   2: 0xff0055,
@@ -37,7 +37,7 @@ function drawPreview(canvas: HTMLCanvasElement, sides: number, radius: number, k
 
   ctx.beginPath();
   for (let i = 0; i < n; i++) {
-    const a = (-Math.PI / 2) + (Math.PI * 2 * i) / n;
+    const a = -Math.PI / 2 + (Math.PI * 2 * i) / n;
     const x = cx + Math.cos(a) * r;
     const y = cy + Math.sin(a) * r;
     if (i === 0) ctx.moveTo(x, y);
