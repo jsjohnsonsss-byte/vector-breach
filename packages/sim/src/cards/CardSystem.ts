@@ -1,4 +1,4 @@
-import { CARD_DEFS, CARD_MAX_LEVEL, makeMods } from './registry';
+import { CARD_DEFS, CARD_MAX_LEVEL, cardStat, makeMods } from './registry';
 import { contentRegistry } from '../content/ContentRegistry';
 import type { World } from '../core/World';
 
@@ -31,49 +31,70 @@ export function cardClassByIdx(idx: number): number {
   return idx >= 0 && idx < CARD_DEFS.length ? CARD_DEFS[idx].cls : -1;
 }
 
-/** Пересчёт модификаторов и активных синергий после любой смены карт. */
+/** Пересчёт модификаторов. Все числа берутся из CARD_STATS. */
 export function recompute(w: World): void {
   const d = w.run;
   const lv = d.cardLevels;
   const m = makeMods(contentRegistry.overdriveMaxQ());
 
-  if (lv[0] > 0) {
-    m.bounceDamageQ = [0, 512, 768, 1024][lv[0]];
+  const at = (id: number): number => {
+    const l = lv[id - 1];
+    return l > 0 ? cardStat(id, l) : 0;
+  };
+
+  const v1 = at(1);
+  if (v1 > 0) {
+    m.bounceDamageQ = v1;
     m.extraBounces = 1;
   }
-  if (lv[1] > 0) m.vampirismQ = [0, 256, 410, 614][lv[1]];
-  if (lv[2] > 0) m.ramDamageQ = 120 * 1024;
-  if (lv[3] > 0) m.phaseShield = true;
 
-  if (lv[4] > 0) {
-    m.parryFan = [0, 3, 4, 5][lv[4]];
+  m.vampirismQ = at(2);
+  m.ramDamageQ = at(3) * 1024;
+  m.phaseShield = at(4) > 0;
+
+  const fan = at(5);
+  if (fan > 0) {
+    m.parryFan = fan;
     m.parryResetPulse = true;
   }
-  if (lv[5] > 0) {
-    m.arcTargets = [0, 2, 3, 4][lv[5]];
-    m.arcDamageQ = 80 * 1024;
-  }
-  if (lv[6] > 0) m.overloadEvery = 3;
-  if (lv[7] > 0) m.parryRadiusBonusQ = 358;
 
-  if (lv[8] > 0) m.gravityTrail = true;
-  if (lv[9] > 0) {
-    m.deathShards = [0, 4, 6, 8][lv[9]];
-    m.deathShardDamageQ = 60 * 1024;
-  }
-  if (lv[10] > 0) m.blackHole = true;
-  if (lv[11] > 0) m.massDistortQ = [0, 358, 512, 717][lv[11]];
+  m.arcTargets = at(6);
+  m.overloadEvery = at(7);
+  m.parryRadiusBonusQ = at(8);
 
-  if (lv[12] > 0) {
-    m.slowScaleQ = 51;
+  const grav = at(9);
+  if (grav > 0) {
+    m.gravityTrail = true;
+    m.gravityTicks = grav;
+  }
+
+  m.deathShards = at(10);
+  m.blackHole = at(11) > 0;
+  m.massDistortQ = at(12);
+
+  const slow = at(13);
+  if (slow > 0) {
+    m.slowScaleQ = slow;
     m.focusTicks = 480;
   }
-  if (lv[13] > 0) {
-    m.overdriveMaxQ = Math.max(m.overdriveMaxQ, 12288);
+
+  const od = at(14);
+  if (od > 0) {
+    m.overdriveMaxQ = Math.max(m.overdriveMaxQ, od);
     m.overdriveDecayDiv = 2;
   }
-  if (lv[14] > 0) m.cashDamage = true;
-  if (lv[15] > 0) m.rewind = true;
+
+  const cash = at(15);
+  if (cash > 0) {
+    m.cashDamage = true;
+    m.cashStepQ = cash;
+  }
+
+  const rw = at(16);
+  if (rw > 0) {
+    m.rewind = true;
+    m.rewindHp = rw;
+  }
 
   d.mods = m;
   d.maxBounces = 3 + m.extraBounces;
@@ -110,7 +131,6 @@ function isLocked(w: World, cardIdx: number): boolean {
   return false;
 }
 
-/** Три карты на выбор. Поток ГПСЧ №3 — не сдвигает арену и спавн. */
 export function rollOffers(w: World): void {
   const d = w.run;
   const rng = w.rng[3];
