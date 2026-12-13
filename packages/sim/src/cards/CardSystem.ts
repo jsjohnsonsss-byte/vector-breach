@@ -1,16 +1,7 @@
-import {
-  CARD_DEFS,
-  CARD_MAX_LEVEL,
-  CARDS_PER_CLASS,
-  CLASS_ANOMALY,
-  CLASS_KINETIC,
-  CLASS_RESONANCE,
-  CLASS_TACT,
-  makeMods,
-} from './registry';
+import { CARD_DEFS, CARD_MAX_LEVEL, makeMods } from './registry';
+import { contentRegistry } from '../content/ContentRegistry';
 import type { World } from '../core/World';
 
-/** Синергии: биты маски. */
 export const SYN_BALL_LIGHTNING = 1 << 0;
 export const SYN_WORMHOLE = 1 << 1;
 export const SYN_COLLAPSAR = 1 << 2;
@@ -44,7 +35,7 @@ export function cardClassByIdx(idx: number): number {
 export function recompute(w: World): void {
   const d = w.run;
   const lv = d.cardLevels;
-  const m = makeMods();
+  const m = makeMods(contentRegistry.overdriveMaxQ());
 
   if (lv[0] > 0) {
     m.bounceDamageQ = [0, 512, 768, 1024][lv[0]];
@@ -78,7 +69,7 @@ export function recompute(w: World): void {
     m.focusTicks = 480;
   }
   if (lv[13] > 0) {
-    m.overdriveMaxQ = 12288;
+    m.overdriveMaxQ = Math.max(m.overdriveMaxQ, 12288);
     m.overdriveDecayDiv = 2;
   }
   if (lv[14] > 0) m.cashDamage = true;
@@ -87,7 +78,6 @@ export function recompute(w: World): void {
   d.mods = m;
   d.maxBounces = 3 + m.extraBounces;
 
-  // Классы: карта любого уровня считается взятой.
   const cls = [0, 0, 0, 0];
   for (let i = 0; i < CARD_DEFS.length; i++) {
     if (lv[i] > 0) cls[CARD_DEFS[i].cls]++;
@@ -100,14 +90,8 @@ export function recompute(w: World): void {
     }
   }
   d.synergyMask = mask;
-  void CARDS_PER_CLASS;
-  void CLASS_KINETIC;
-  void CLASS_RESONANCE;
-  void CLASS_ANOMALY;
-  void CLASS_TACT;
 }
 
-/** Добавление уровня карты. Возвращает true, если карта была применена. */
 export function addCard(w: World, cardIdx: number): boolean {
   const d = w.run;
   if (cardIdx < 0 || cardIdx >= CARD_DEFS.length) return false;
@@ -119,22 +103,14 @@ export function addCard(w: World, cardIdx: number): boolean {
   return true;
 }
 
-/** Причина, по которой карта не может выпасть (гейт «Искажения массы»). */
 function isLocked(w: World, cardIdx: number): boolean {
   const d = w.run;
   if (d.cardLevels[cardIdx] >= CARD_MAX_LEVEL) return true;
-
-  // «Искажение массы» не выпадает без источника гравитации.
   if (cardIdx === 11 && d.cardLevels[8] === 0 && d.cardLevels[10] === 0) return true;
   return false;
 }
 
-/**
- * Три карты на выбор. Сид берётся из потока №3 — добавление карты не
- * сдвигает случайности арены, спавна и лута.
- * До 4-го сектора предлагаются разные классы, дальше 70% шанс на
- * уже выбранный класс (Глава 6.1).
- */
+/** Три карты на выбор. Поток ГПСЧ №3 — не сдвигает арену и спавн. */
 export function rollOffers(w: World): void {
   const d = w.run;
   const rng = w.rng[3];
