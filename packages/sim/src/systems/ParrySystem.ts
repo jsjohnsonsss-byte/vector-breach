@@ -3,6 +3,7 @@ import { dot, length, normInto } from '../math/VecFx';
 import {
   FACTION_ENEMY,
   FACTION_PLAYER,
+  KIND_BOSS,
   KIND_PROJECTILE,
 } from '../core/EntityStore';
 import {
@@ -14,6 +15,8 @@ import { OVERDRIVE_PARRY_Q, bumpOverdrive } from './OverdriveSystem';
 import { SYN_CHRONO, hasSynergy } from '../cards/CardSystem';
 import { hurtEnemy, killEnemy } from './DamageSystem';
 import { contentRegistry } from '../content/ContentRegistry';
+import { arcDamageQ, pulseDamageQ, pulseStunTicks } from '../tuning/CombatTuning';
+import { scaled } from '../boosts/Boosts';
 import type { World } from '../core/World';
 
 export const PULSE_TICKS = 19;
@@ -30,13 +33,11 @@ const candidate = new Float64Array(2);
 const best = new Float64Array(2);
 const fanDir = new Float64Array(2);
 
-/** Радиус кольца: из баланса плюс бонус карты «Реверсивное поле». */
 export function pulseRadiusQ(w: World): number {
-  const baseR = contentRegistry.pulseRadiusQ();
-  return baseR + mul(baseR, w.run.mods.parryRadiusBonusQ);
+  const r = contentRegistry.pulseRadiusQ() + mul(contentRegistry.pulseRadiusQ(), w.run.mods.parryRadiusBonusQ);
+  return scaled(r, w.run.bonuses.get('parryRadius'));
 }
 
-/** Кулдаун импульса: из баланса (pulseCooldownMs). */
 export function pulseCooldownTicks(): number {
   return contentRegistry.pulseCooldownTicks();
 }
@@ -48,6 +49,9 @@ export function tryPulse(w: World): boolean {
   d.pulseTicks = PULSE_TICKS;
   d.pulseCooldown = pulseCooldownTicks();
   d.pulseCount++;
+
+  // Импульс теперь реально бьёт: урон + оглушение + отброс.
+  applyPulseDamage(w);
   resolvePulse(w);
   if (d.mods.arcTargets > 0) applyArc(w);
   return true;
@@ -58,6 +62,7 @@ export function forcePulse(w: World): void {
   d.pulseTicks = PULSE_TICKS;
   d.pulseCooldown = pulseCooldownTicks();
   d.pulseCount++;
+  applyPulseDamage(w);
   resolvePulse(w);
   if (d.mods.arcTargets > 0) applyArc(w);
 }
@@ -65,6 +70,34 @@ export function forcePulse(w: World): void {
 export function updatePulse(w: World): void {
   if (w.run.pulseTicks <= 0) return;
   resolvePulse(w);
+}
+
+/** Урон кольца по всем врагам в радиусе. */
+function applyPulseDamage(w: World): void {
+  const st = w.store;
+  const d = w.run;
+  const p = w.playerIndex;
+  if (p < 0 || !st.isAlive(p)) return;
+
+  const px = st.x[p];
+  const py = st.y[p];
+  const reach = pulseRadiusQ(w);
+  const dmg = scaled(pulseDamageQ(), d.bonuses.get('pulseDamage'));
+  const stun = pulseStunTicks();
+
+  for (let i = 0; i < st.capacity; i++) {
+    if (st.alive[i] === 0) continue;
+    if (st.faction[i] !== FACTION_ENEMY) continue;
+    if (st.kind[i] === KIND_PROJECTILE) continue;
+
+    const dist = length(px - st.x[i], py - st.y[i]);
+    if (dist > reach + st.radius[i]) continue;
+
+    hurtEnemy(w, i, dmg);
+    if (stun > 0) st.aiTimer[i] = stun;
+
+    if (st.hp[i] <= 0) killEnemy(w, i, false);
+  }
 }
 
 function resolvePulse(w: World): void {
@@ -100,18 +133,20 @@ function resolvePulse(w: World): void {
   }
 }
 
-/** «Дуговой разряд»: молния по ближайшим врагам, отрезки — для рендера. */
+/** «Дуговой разряд»: цепь от игрока по ближайшим врагам. */
 function applyArc(w: World): void {
   const st = w.store;
   const d = w.run;
   const p = w.playerIndex;
   if (p < 0) return;
 
-  const px = st.x[p];
-  const py = st.y[p];
-  const reach = fromInt(300);
+  const reach = fromInt(320);
+  const dmg = scaled(arcDamageQ(), d.bonuses.get('arcDamage'));
 
   d.arcCount = 0;
+
+  let fromX = st.x[p];
+  let fromY = st.y[p];
 
   for (let n = 0; n < d.mods.arcTargets; n++) {
     let bestIdx = -1;
@@ -123,7 +158,7 @@ function applyArc(w: World): void {
       if (st.kind[i] === KIND_PROJECTILE) continue;
       if (st.flash[i] > 4) continue;
 
-      const dist = length(px - st.x[i], py - st.y[i]);
+      const dist = length(fromX - st.x[i], fromY - st.y[i]);
       if (dist > reach) continue;
       if (bestIdx < 0 || dist < bestDist) {
         bestIdx = i;
@@ -135,14 +170,18 @@ function applyArc(w: World): void {
 
     if (d.arcCount < MAX_ARC_SEGMENTS) {
       const o = d.arcCount * 4;
-      d.arcSegments[o] = px;
-      d.arcSegments[o + 1] = py;
+      d.arcSegments[o] = fromX;
+      d.arcSegments[o + 1] = fromY;
       d.arcSegments[o + 2] = st.x[bestIdx];
       d.arcSegments[o + 3] = st.y[bestIdx];
       d.arcCount++;
     }
 
-    hurtEnemy(w, bestIdx, d.mods.arcDamageQ);
+    // Цепь идёт от предыдущей цели, а не от игрока.
+    fromX = st.x[bestIdx];
+    fromY = st.y[bestIdx];
+
+    hurtEnemy(w, bestIdx, dmg);
     if (st.hp[bestIdx] <= 0) killEnemy(w, bestIdx, false);
   }
 
