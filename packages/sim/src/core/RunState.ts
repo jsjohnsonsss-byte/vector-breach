@@ -1,9 +1,3 @@
-/**
- * Состояние забега, не относящееся к отдельным сущностям: ввод, заряды,
- * активный рывок, предпросмотр траектории. Один объект на мир — память
- * не выделяется во время боя.
- */
-
 /** Ёмкость буфера предпросмотра траектории (точек). */
 export const PATH_CAP = 96;
 
@@ -37,6 +31,18 @@ export class RunState {
   lastSide = 0;
   sideStreak = 0;
   overheatTicks = 0;
+
+  // — Игрок и урон —
+  /** Временная неуязвимость после урона: 1.2 секунды = 144 тика. */
+  invulnTicks = 0;
+  dead = false;
+  deathTicks = 0;
+  restartRequested = false;
+
+  // — Счёт забега —
+  kills = 0;
+  score = 0;
+  spawnCooldownTicks = 0;
 
   // — Предпросмотр траектории —
   readonly pathX = new Float64Array(PATH_CAP);
