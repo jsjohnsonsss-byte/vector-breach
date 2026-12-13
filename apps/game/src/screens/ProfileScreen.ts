@@ -5,11 +5,12 @@ import { t } from '../ui/i18n';
 
 export interface ProfileActions {
   onBack: () => void;
+  onAccount: () => void;
   onAchievements: () => void;
   onCosmetics: () => void;
 }
 
-/** Профиль: уровень, опыт, сводка, вход в достижения и косметику. */
+/** Профиль: уровень, опыт, сводка, вход в аккаунт, достижения и косметику. */
 export class ProfileScreen {
   private readonly root: HTMLDivElement;
   private readonly body: HTMLDivElement;
@@ -133,6 +134,7 @@ export class ProfileScreen {
     this.row(t('bits'), String(d.totals.bits));
 
     this.section(t('meta'));
+    this.button(t('account'), () => this.actions.onAccount());
     this.button(`${t('achievements')}  ${d.meta.achievements.length}/${ACHIEVEMENT_TOTAL}`, () =>
       this.actions.onAchievements(),
     );
