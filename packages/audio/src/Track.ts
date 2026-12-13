@@ -1,27 +1,37 @@
-/** Полное описание трека: все параметры, включая шаги слоёв. */
 export interface TrackDef {
   id: string;
   name: string;
-  /** Темп: 60…180. */
   bpm: number;
-  /** Сдвиг корня в полутонах: -12…12. */
   root: number;
-  /** Громкость слоёв, 0…1. */
+
   bassGain: number;
   drumsGain: number;
   arpGain: number;
   padGain: number;
   leadGain: number;
-  /** Срез фильтра арпеджио, Гц. */
+
   cutoff: number;
-  /** Длина ноты в долях шага. */
   decay: number;
-  /** 16-битные маски шагов: бит = шаг. */
+
   kickMask: number;
   hatMask: number;
   arpMask: number;
-  /** Октава арпеджио: 1…3. */
   arpOctave: number;
+
+  /** Новое: тембры и характер слоёв. */
+  bassWave: OscillatorType;
+  arpWave: OscillatorType;
+  leadWave: OscillatorType;
+  padWave: OscillatorType;
+
+  bassCutoff: number;
+  leadCutoff: number;
+  /** Расстройка арпеджио и лида, центы 0…40. */
+  detune: number;
+  /** Свинг: сдвиг нечётных шагов, 0…60 (%). */
+  swing: number;
+  /** Дребезг хэтов: множитель плотности, 0.4…2. */
+  hatDrive: number;
 }
 
 export const DEFAULT_TRACK: TrackDef = {
@@ -40,9 +50,17 @@ export const DEFAULT_TRACK: TrackDef = {
   hatMask: 0b0000010000010000,
   arpMask: 0b0101010101010101,
   arpOctave: 2,
+  bassWave: 'sawtooth',
+  arpWave: 'square',
+  leadWave: 'sawtooth',
+  padWave: 'triangle',
+  bassCutoff: 220,
+  leadCutoff: 900,
+  detune: 8,
+  swing: 12,
+  hatDrive: 1,
 };
 
-/** Безопасное чтение маски шага. */
 export function stepOn(mask: number, step: number): boolean {
   return (mask & (1 << (step & 15))) !== 0;
 }
