@@ -17,6 +17,7 @@ import { checkDeterminism } from './debug/DeterminismCheck';
 import { StatsOverlay } from './ui/StatsOverlay';
 import { OverdriveHud } from './ui/OverdriveHud';
 import { DeathOverlay } from './ui/DeathOverlay';
+import { RunMenuButton } from './ui/RunMenuButton';
 import { HubScreen } from './screens/HubScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { TutorialDirector } from './tutorial/TutorialDirector';
@@ -80,12 +81,10 @@ function boot(): void {
   });
   new InputSampler(canvas, (kind, sx, sy) => quantizer.on(kind, sx, sy));
 
-  console.info(
-    `[sim] selfcheck ${simReport.passed}/${simReport.total}, det ${det.ok ? 'OK' : 'FAIL'} ${det.hashA}`,
-  );
-
   let screen: ScreenId = 'hub';
   let deathCommitted = false;
+
+  const menuButton = new RunMenuButton(host, () => showHub());
 
   const death = new DeathOverlay(host, {
     onRestart: () => startRun(false),
@@ -108,9 +107,7 @@ function boot(): void {
     host,
     settings,
     () => showHub(),
-    () => {
-      save.resetProgress();
-    },
+    () => save.resetProgress(),
   );
 
   function startRun(forceTutorial: boolean): void {
@@ -122,6 +119,7 @@ function boot(): void {
     hub.setVisible(false);
     settingsScreen.setVisible(false);
     death.setVisible(false);
+    menuButton.setVisible(true);
 
     if (forceTutorial || !save.data.flags.tutorialSeen) tutorial.begin(world);
     else tutorial.stop();
@@ -130,6 +128,7 @@ function boot(): void {
   function showHub(): void {
     screen = 'hub';
     tutorial.stop();
+    menuButton.setVisible(false);
     hub.refresh(save.data);
     hub.setVisible(true);
     settingsScreen.setVisible(false);
@@ -139,6 +138,7 @@ function boot(): void {
   function showSettings(): void {
     screen = 'settings';
     tutorial.stop();
+    menuButton.setVisible(false);
     hub.setVisible(false);
     settingsScreen.setVisible(true);
   }
@@ -290,6 +290,10 @@ function boot(): void {
     else diag.toggle();
   });
   window.addEventListener('vb:gl-lost', () => console.error('WebGL контекст потерян'));
+
+  console.info(
+    `[sim] selfcheck ${simReport.passed}/${simReport.total}, det ${det.ok ? 'OK' : 'FAIL'} ${det.hashA}`,
+  );
 
   requestAnimationFrame(frame);
 }
