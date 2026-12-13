@@ -17,10 +17,7 @@ const PROGRESSIONS: number[][] = [
 
 const ARP_DEGREES: number[] = [0, 3, 7, 10, 12, 10, 7, 3];
 
-/**
- * Секвенсор, управляемый описанием трека. Все параметры приходят
- * из TrackDef, поэтому админка может собрать трек целиком.
- */
+/** Секвенсор, полностью управляемый описанием трека. */
 export class Sequencer {
   private nextTime = 0;
   private step = 0;
@@ -60,7 +57,9 @@ export class Sequencer {
     const horizon = this.ctx.currentTime + LOOKAHEAD;
 
     while (this.nextTime < horizon) {
-      this.schedule(this.step, this.nextTime, intensity, stepSec);
+      const isOff = this.step % 2 === 1;
+      const swing = isOff ? stepSec * (this.track.swing / 100) * 0.5 : 0;
+      this.schedule(this.step, this.nextTime + swing, intensity, stepSec);
       this.nextTime += stepSec;
       this.step = (this.step + 1) % LOOP_STEPS;
     }
@@ -75,32 +74,72 @@ export class Sequencer {
     const dur = stepSec * 3 * Math.max(0.3, tr.decay);
 
     if (inBar % 4 === 0) {
-      this.tone('sawtooth', semitoneFreq(BASS_BASE, root), time, dur, tr.bassGain, 220);
+      this.tone(
+        tr.bassWave,
+        semitoneFreq(BASS_BASE, root),
+        time,
+        dur,
+        tr.bassGain,
+        220,
+        tr.bassCutoff,
+        tr.detune * 0.25,
+      );
     }
 
     if (stepOn(tr.kickMask, inBar)) this.kick(time, tr.drumsGain);
-    if (stepOn(tr.hatMask, inBar)) this.hat(time, tr.drumsGain * 0.18);
-    if (intensity >= 2 && stepOn(tr.hatMask, inBar + 2)) this.hat(time, tr.drumsGain * 0.1);
+    if (stepOn(tr.hatMask, inBar)) this.hat(time, tr.drumsGain * 0.16 * tr.hatDrive);
+    if (intensity >= 2 && stepOn(tr.hatMask, inBar + 2)) {
+      this.hat(time, tr.drumsGain * 0.09 * tr.hatDrive);
+    }
 
     if (intensity >= 1 && stepOn(tr.arpMask, inBar)) {
       const note = ARP_DEGREES[(step >> 1) % ARP_DEGREES.length] + lift;
       this.tone(
-        'square',
+        tr.arpWave,
         semitoneFreq(BASS_BASE * Math.pow(2, tr.arpOctave), root + note),
         time,
         dur * 0.6,
         tr.arpGain,
         tr.cutoff,
+        tr.cutoff,
+        tr.detune,
       );
     }
 
     if (intensity >= 2 && inBar === 0) {
-      this.tone('triangle', semitoneFreq(BASS_BASE * 2, root + 3), time, dur * 2, tr.padGain, 700);
-      this.tone('triangle', semitoneFreq(BASS_BASE * 2, root + 7), time, dur * 2, tr.padGain * 0.8, 700);
+      this.tone(
+        tr.padWave,
+        semitoneFreq(BASS_BASE * 2, root + 3),
+        time,
+        dur * 2,
+        tr.padGain,
+        700,
+        tr.cutoff * 0.6,
+        0,
+      );
+      this.tone(
+        tr.padWave,
+        semitoneFreq(BASS_BASE * 2, root + 7),
+        time,
+        dur * 2,
+        tr.padGain * 0.8,
+        700,
+        tr.cutoff * 0.6,
+        0,
+      );
     }
 
     if (intensity >= 4 && inBar === 0) {
-      this.tone('sawtooth', semitoneFreq(BASS_BASE * 4, root + 12), time, dur * 2.4, tr.leadGain, 900, 320);
+      this.tone(
+        tr.leadWave,
+        semitoneFreq(BASS_BASE * 4, root + 12),
+        time,
+        dur * 2.4,
+        tr.leadGain,
+        900,
+        tr.leadCutoff,
+        tr.detune,
+      );
     }
   }
 
@@ -112,12 +151,14 @@ export class Sequencer {
     peak: number,
     attackMs: number,
     cutoff?: number,
+    detune = 0,
   ): void {
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
 
     osc.type = type;
     osc.frequency.setValueAtTime(freq, time);
+    if (detune !== 0) osc.detune.setValueAtTime(detune, time);
 
     let tail: AudioNode = osc;
 
