@@ -2,8 +2,8 @@ import { ONE, div, fromFloat, fromInt, mul } from '../math/Fx';
 import { normInto } from '../math/VecFx';
 import { FACTION_ENEMY, wrapAngle } from '../core/EntityStore';
 import { SYN_WORMHOLE, hasSynergy } from '../cards/CardSystem';
-import { resolveObstacles } from '../levels/ObstacleSystem';
-import { HIT_X, HIT_Y } from '../levels/ObstacleSystem';
+import { resolveObstacles, HIT_X, HIT_Y } from '../levels/ObstacleSystem';
+import { WALL_FLASH_TICKS } from '../core/World';
 import type { World } from '../core/World';
 import { DASH_SPEED_Q, OVERHEAT_STREAK, endDash } from './DashSystem';
 
@@ -34,7 +34,9 @@ export function moveEntity(w: World, i: number): void {
   }
 
   bounceWalls(w, i);
-  resolveObstacles(w, i);
+  if (resolveObstacles(w, i) !== 0 && i === w.playerIndex) {
+    w.wallFlash[1] = Math.max(w.wallFlash[1], WALL_FLASH_TICKS >> 1);
+  }
   st.angle[i] = wrapAngle(st.angle[i] + st.spin[i]);
 }
 
@@ -63,19 +65,25 @@ function bounceWalls(w: World, i: number): void {
     maxY = c;
   }
 
+  const isPlayer = i === w.playerIndex;
+
   if (st.x[i] < minX) {
     st.x[i] = minX + (minX - st.x[i]);
     st.vx[i] = -st.vx[i];
+    if (isPlayer) w.wallFlash[0] = WALL_FLASH_TICKS;
   } else if (st.x[i] > maxX) {
     st.x[i] = maxX - (st.x[i] - maxX);
     st.vx[i] = -st.vx[i];
+    if (isPlayer) w.wallFlash[2] = WALL_FLASH_TICKS;
   }
   if (st.y[i] < minY) {
     st.y[i] = minY + (minY - st.y[i]);
     st.vy[i] = -st.vy[i];
+    if (isPlayer) w.wallFlash[1] = WALL_FLASH_TICKS;
   } else if (st.y[i] > maxY) {
     st.y[i] = maxY - (st.y[i] - maxY);
     st.vy[i] = -st.vy[i];
+    if (isPlayer) w.wallFlash[3] = WALL_FLASH_TICKS;
   }
 
   if (st.x[i] < minX) st.x[i] = minX;
@@ -164,15 +172,19 @@ export function dashStep(w: World): void {
     if (side === 1) {
       st.y[i] = minY;
       d.dashDY = -d.dashDY;
+      w.wallFlash[1] = WALL_FLASH_TICKS;
     } else if (side === 2) {
       st.x[i] = maxX;
       d.dashDX = -d.dashDX;
+      w.wallFlash[2] = WALL_FLASH_TICKS;
     } else if (side === 3) {
       st.y[i] = maxY;
       d.dashDY = -d.dashDY;
+      w.wallFlash[3] = WALL_FLASH_TICKS;
     } else {
       st.x[i] = minX;
       d.dashDX = -d.dashDX;
+      w.wallFlash[0] = WALL_FLASH_TICKS;
     }
 
     vx = mul(d.dashDX, speedQ);
@@ -204,7 +216,6 @@ export function dashStep(w: World): void {
     if (remQ <= 0) break;
   }
 
-  // Барьеры: отражают рывок так же, как стены.
   const mask = resolveObstacles(w, i);
   if (mask !== 0 && d.dashTicks > 0) {
     if ((mask & HIT_X) !== 0) d.dashDX = -d.dashDX;
