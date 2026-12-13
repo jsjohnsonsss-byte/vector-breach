@@ -2,7 +2,6 @@ import { fromInt } from '../math/Fx';
 import type { World } from '../core/World';
 
 export const OVERDRIVE_MIN_Q = 1024;
-export const OVERDRIVE_MAX_Q = 8192;
 export const OVERDRIVE_KILL_Q = fromInt(0.2);
 export const OVERDRIVE_RICOCHET_Q = fromInt(0.5);
 export const OVERDRIVE_PARRY_Q = fromInt(1.0);
@@ -10,9 +9,10 @@ export const OVERDRIVE_IDLE_TICKS = 420;
 export const OVERDRIVE_DECAY_Q = 8;
 export const OVERDRIVE_CASH_THRESHOLD_Q = 4096;
 
+/** Потолок берётся из модификаторов: базовый из баланса, карта поднимает. */
 export function bumpOverdrive(w: World, amountQ: number): void {
   const d = w.run;
-  const cap = d.mods.overdriveMaxQ > 0 ? d.mods.overdriveMaxQ : OVERDRIVE_MAX_Q;
+  const cap = d.mods.overdriveMaxQ > 0 ? d.mods.overdriveMaxQ : 8192;
   const next = d.overdriveQ + amountQ;
 
   d.overdriveQ = next > cap ? cap : next;
