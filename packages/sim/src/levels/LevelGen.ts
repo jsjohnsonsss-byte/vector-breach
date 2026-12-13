@@ -6,16 +6,24 @@ export const MAX_HAZARDS = 5;
 
 const Q = 1024;
 
-/** Барьеры и ловушки текущего уровня. Координаты и размеры — Q10. */
+/** Барьеры и ловушки уровня. flash — визуальная реакция на удар. */
 export class ObstacleField {
   rectCount = 0;
   readonly rects = new Float64Array(MAX_RECTS * 4);
+  readonly rectFlash = new Int32Array(MAX_RECTS);
   hazardCount = 0;
   readonly hazards = new Float64Array(MAX_HAZARDS * 3);
 
   clear(): void {
     this.rectCount = 0;
     this.hazardCount = 0;
+    this.rectFlash.fill(0);
+  }
+
+  decay(): void {
+    for (let i = 0; i < MAX_RECTS; i++) {
+      if (this.rectFlash[i] > 0) this.rectFlash[i]--;
+    }
   }
 }
 
@@ -30,11 +38,7 @@ function overlaps(
   );
 }
 
-/**
- * Автогенерация препятствий. Всё берётся из потока ГПСЧ №7, поэтому
- * уровень всегда воспроизводится по сиду. Центр арены и точка старта
- * остаются свободными, проходы между барьерами не уже 260 единиц.
- */
+/** Автогенерация препятствий из потока ГПСЧ №7. */
 export function generateObstacles(w: World): void {
   const f = w.obstacles;
   f.clear();
@@ -45,7 +49,6 @@ export function generateObstacles(w: World): void {
   const level = d.sectorIndex;
   const diff = d.difficulty;
 
-  // Первые два уровня всегда чистые: обучение механике.
   if (level < 3 && diff < 2) return;
 
   const rng = w.rng[7];
