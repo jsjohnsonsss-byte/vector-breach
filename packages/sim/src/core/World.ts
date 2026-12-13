@@ -1,4 +1,4 @@
-import { ONE, fromFloat, fromInt } from '../math/Fx';
+import { ONE, fromInt } from '../math/Fx';
 import { deriveStreams, Rng, STREAM_COUNT } from '../math/Rng';
 import { CommandBuffer } from './Command';
 import { EntityStore, FACTION_PLAYER, KIND_PLAYER } from './EntityStore';
