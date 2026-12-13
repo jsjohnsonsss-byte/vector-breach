@@ -1,48 +1,46 @@
-interface CapacitorGlobal {
-  isNativePlatform?: () => boolean;
-  Plugins?: Record<string, unknown>;
-}
+import { App } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 
-interface AppPlugin {
-  addListener?: (event: string, cb: (data: unknown) => void) => unknown;
-}
-
+/**
+ * Мост к нативной оболочке. Регистрация слушателя backButton перехватывает
+ * системную кнопку «Назад»: без него Capacitor просто закрывает приложение.
+ */
 export class AndroidBridge {
   readonly native: boolean;
-  private readonly cap: CapacitorGlobal | null;
 
   constructor() {
-    const g = globalThis as unknown as { Capacitor?: CapacitorGlobal };
-    this.cap = g.Capacitor ?? null;
-    this.native = this.cap?.isNativePlatform?.() ?? false;
+    this.native = Capacitor.isNativePlatform();
   }
 
   install(): void {
-    const plugins = this.cap?.Plugins as Record<string, AppPlugin> | undefined;
-    const app = plugins?.['App'];
-
-    if (app && typeof app.addListener === 'function') {
-      try {
-        app.addListener('backButton', () => {
-          window.dispatchEvent(new CustomEvent('vb:back'));
-        });
-        app.addListener('appStateChange', (data: unknown) => {
-          window.dispatchEvent(new CustomEvent('vb:lifecycle', { detail: data }));
-        });
-      } catch {
-        // плагин недоступен — работаем как обычная страница
-      }
+    try {
+      App.addListener('backButton', () => {
+        window.dispatchEvent(new CustomEvent('vb:back'));
+      });
+      App.addListener('appStateChange', (state) => {
+        window.dispatchEvent(new CustomEvent('vb:lifecycle', { detail: state }));
+      });
+    } catch {
+      // веб-сборка: событий backButton не бывает
     }
 
     document.addEventListener('visibilitychange', () => {
-      window.dispatchEvent(new CustomEvent('vb:lifecycle', { detail: { isActive: !document.hidden } }));
+      window.dispatchEvent(
+        new CustomEvent('vb:lifecycle', { detail: { isActive: !document.hidden } }),
+      );
     });
 
-    const doc = document as unknown as { addEventListener: (t: string, f: (e: Event) => void) => void };
+    const doc = document as unknown as {
+      addEventListener: (t: string, f: (e: Event) => void) => void;
+    };
     doc.addEventListener('gesturestart', (e: Event) => e.preventDefault());
-    document.addEventListener('touchmove', (e) => {
-      if (e.touches.length > 1) e.preventDefault();
-    }, { passive: false });
+    document.addEventListener(
+      'touchmove',
+      (e) => {
+        if (e.touches.length > 1) e.preventDefault();
+      },
+      { passive: false },
+    );
 
     document.documentElement.classList.toggle('is-native', this.native);
   }
