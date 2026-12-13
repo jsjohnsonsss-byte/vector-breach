@@ -12,9 +12,9 @@ import { TUTORIAL_STEPS, type TutorialContext } from './tutorialSteps';
 import { TutorialOverlay } from './TutorialOverlay';
 
 /**
- * Ведёт игрока по восьми шагам. Вмешательство в мир минимальное:
+ * Ведёт игрока по шагам обучения. Вмешательство в мир минимальное:
  * здоровье восстанавливается каждый кадр (умереть нельзя), таймер
- * сектора не даёт стенам сжаться, а на шагах с врагами появляется
+ * сектора не даёт стенам сжаться, на шагах с врагами появляется
  * нужный противник, если его нет.
  */
 export class TutorialDirector {
@@ -29,18 +29,16 @@ export class TutorialDirector {
   private prevAiming = false;
 
   private killsGained = false;
-  private ricochetKill = false;
   private cancelledDash = false;
 
   private readonly ctx: TutorialContext = {
     killsGained: false,
-    ricochetKill: false,
     cancelledDash: false,
   };
 
   constructor(host: HTMLElement, onFinish: (completed: boolean) => void) {
     this.onFinish = onFinish;
-    this.overlay = new TutorialOverlay(host, {
+    this.overlay = new TutorialOverlay(host, TUTORIAL_STEPS.length, {
       onSkip: () => this.finish(false),
       onDone: () => this.finish(true),
     });
@@ -50,13 +48,15 @@ export class TutorialDirector {
     this.active = true;
     this.index = 0;
     this.killsGained = false;
-    this.ricochetKill = false;
     this.cancelledDash = false;
 
     const d = w.run;
     this.prevKills = d.kills;
     this.prevDashCount = d.dashCount;
     this.prevAiming = d.aiming;
+
+    // Парирование на обучении считается только с чистого листа.
+    d.parryCount = 0;
 
     this.overlay.show();
     this.render();
@@ -67,7 +67,7 @@ export class TutorialDirector {
     this.overlay.hide();
   }
 
-  /** До шага симуляции: неуязвимость, страховка таймера, нужный враг. */
+  /** До шага симуляции: страховка таймера и нужный противник. */
   beforeStep(w: World): void {
     if (!this.active) return;
 
@@ -82,28 +82,24 @@ export class TutorialDirector {
     }
 
     const step = TUTORIAL_STEPS[this.index];
-    if (step.id === 'kill' && this.countEnemies(w) === 0) {
-      spawnShard(w);
-    }
+    if (step.id === 'kill' && this.countEnemies(w) === 0) spawnShard(w);
     if (step.id === 'parry' && !this.hasPrism(w) && !this.hasEnemyProjectile(w)) {
       spawnPrism(w);
     }
   }
 
-  /** После шагов симуляции: проверка условий и переход к следующему шагу. */
+  /** После шагов симуляции: проверка условий и переход к следующему. */
   tick(w: World): void {
     if (!this.active) return;
 
     const d = w.run;
 
     this.killsGained = d.kills > this.prevKills;
-    if (this.killsGained && d.dashBounces >= 2) this.ricochetKill = true;
     if (this.prevAiming && !d.aiming && d.dashCount === this.prevDashCount) {
       this.cancelledDash = true;
     }
 
     this.ctx.killsGained = this.killsGained;
-    this.ctx.ricochetKill = this.ricochetKill;
     this.ctx.cancelledDash = this.cancelledDash;
 
     const step = TUTORIAL_STEPS[this.index];
