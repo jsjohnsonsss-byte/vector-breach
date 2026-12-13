@@ -7,6 +7,9 @@ export interface ModeSelectHandlers {
   onStart: (mode: number, difficulty: number) => void;
 }
 
+/** Защита от случайного старта: пауза после выбора карточки. */
+const SELECT_LOCK_MS = 320;
+
 /** Выбор режима и сложности с личными рекордами. */
 export class ModeSelectScreen {
   private readonly root: HTMLDivElement;
@@ -16,6 +19,7 @@ export class ModeSelectScreen {
 
   private selectedMode = 0;
   private selectedDiff = 1;
+  private lockUntil = 0;
 
   constructor(host: HTMLElement, store: ModeStore, handlers: ModeSelectHandlers) {
     this.store = store;
@@ -68,11 +72,15 @@ export class ModeSelectScreen {
 
   setVisible(visible: boolean): void {
     this.root.style.display = visible ? 'flex' : 'none';
-    if (visible) this.render();
+    if (visible) {
+      this.lockUntil = 0;
+      this.render();
+    }
   }
 
   setDifficulty(diff: number): void {
     this.selectedDiff = diff;
+    this.lockUntil = performance.now() + SELECT_LOCK_MS;
     if (this.root.style.display !== 'none') this.render();
   }
 
@@ -91,9 +99,12 @@ export class ModeSelectScreen {
         `background:${active ? 'rgba(0,40,52,0.45)' : 'rgba(0,0,0,0.35)'}`,
         'cursor:pointer',
       ].join(';');
-      card.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
+
+      // click срабатывает только после полного касания и не мешает скроллу.
+      card.addEventListener('click', () => {
+        if (this.selectedMode === def.id) return;
         this.selectedMode = def.id;
+        this.lockUntil = performance.now() + SELECT_LOCK_MS;
         this.render();
       });
 
@@ -143,9 +154,9 @@ export class ModeSelectScreen {
         `color:${active ? '#FFB300' : 'rgba(191,239,245,0.6)'}`,
         'font:700 8px/1 ui-monospace,monospace', 'letter-spacing:0.08em',
       ].join(';');
-      b.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
+      b.addEventListener('click', () => {
         this.selectedDiff = diff.id;
+        this.lockUntil = performance.now() + SELECT_LOCK_MS;
         this.render();
       });
       row.appendChild(b);
@@ -175,8 +186,8 @@ export class ModeSelectScreen {
       'letter-spacing:0.16em', 'cursor:pointer',
       'box-shadow:0 0 22px rgba(0,243,255,0.22) inset',
     ].join(';');
-    start.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
+    start.addEventListener('click', () => {
+      if (performance.now() < this.lockUntil) return;
       this.handlers.onStart(this.selectedMode, this.selectedDiff);
     });
     this.body.appendChild(start);
