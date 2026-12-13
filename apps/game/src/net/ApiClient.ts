@@ -14,4 +14,5 @@ export interface ApiClient {
   getManifest(): Promise<ContentManifest>;
   getEnemyPack(): Promise<unknown>;
   getBalance(): Promise<unknown>;
+  getCardPack(): Promise<unknown>;
 }
