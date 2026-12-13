@@ -50,6 +50,8 @@ export class RunState {
   // — Импульс и парирование —
   pulseTicks = 0;
   pulseCooldown = 0;
+  /** Счётчик выпущенных импульсов: по нему звук и эффекты ловят событие. */
+  pulseCount = 0;
   parryCount = 0;
   hitStopTicks = 0;
   parryFlashTicks = 0;
