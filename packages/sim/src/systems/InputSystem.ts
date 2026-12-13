@@ -18,6 +18,7 @@ import {
   tryDash,
 } from './DashSystem';
 import { canRestart } from './DamageSystem';
+import { tryPulse } from './ParrySystem';
 
 export const AIM_THRESHOLD_Q = fromInt(35);
 export const CANCEL_RADIUS_Q = fromInt(25);
@@ -72,7 +73,8 @@ export function updateInput(w: World): void {
     }
 
     if (kind === CMD_TAP) {
-      // Боевой импульс-парирование подключается в S5.
+      // Короткое касание — кольцо-импульс и парирование.
+      tryPulse(w);
       continue;
     }
 
