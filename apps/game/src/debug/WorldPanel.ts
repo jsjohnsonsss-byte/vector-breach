@@ -2,7 +2,6 @@ import type { World } from '@vb/sim';
 import type { FixedClock } from '../game/FixedClock';
 import type { DeterminismReport } from './DeterminismCheck';
 
-/** Живая телеметрия симуляции в правом верхнем углу. */
 export class WorldPanel {
   private readonly pre: HTMLPreElement;
   private readonly detLine: string;
@@ -38,13 +37,18 @@ detHash ${det.hashA}`;
 
   update(world: World, clock: FixedClock, dtMs: number): void {
     this.acc += dtMs;
-    if (this.acc < 250) return;
+    if (this.acc < 200) return;
     this.acc = 0;
+
+    const d = world.run;
+    const dash = d.dashTicks > 0 ? `ON ${d.dashTicks}` : 'off';
 
     this.pre.textContent =
       `tick ${world.tick}  tps ${clock.measuredTps.toFixed(0)}
 ent ${world.store.aliveCount}  drop ${clock.dropped}
 hash ${world.hashHex()}
+chg ${d.charges}/${d.maxCharges}  dash ${dash}
+aim ${d.aiming ? 'YES' : 'no'}  slow ${world.timeScaleQ}
 ${this.detLine}`;
   }
 }
