@@ -1,26 +1,30 @@
-import { compileBalance, compileEnemies, contentRegistry } from '@vb/sim';
+import {
+  compileBalance,
+  compileCards,
+  compileEnemies,
+  contentRegistry,
+} from '@vb/sim';
 import type { ApiClient } from './ApiClient';
 
-const CACHE_KEY = 'vb.content.v1';
+const CACHE_KEY = 'vb.content.v2';
 
 interface Cached {
   etag: string;
   version: number;
   enemies: unknown;
   balance: unknown;
+  cards: unknown;
 }
 
 export interface LoadedContent {
   version: number;
   enemies: number;
-  balanceVersion: number;
   fromCache: boolean;
   errors: string[];
 }
 
 /**
- * Загрузка контента. Сравнивает etag манифеста с локальным кэшем:
- * если совпал — паки не запрашиваются вовсе (экономия запросов),
+ * Загрузка контента. Совпал etag — паки не запрашиваются вовсе,
  * иначе скачиваются, валидируются и накладываются на реестр.
  */
 export class ConfigService {
@@ -29,11 +33,10 @@ export class ConfigService {
     const cache = this.readCache();
 
     if (cache !== null && cache.etag === manifest.etag) {
-      const applied = this.apply(cache.enemies, cache.balance);
+      const applied = this.apply(cache.enemies, cache.balance, cache.cards);
       return {
         version: cache.version,
         enemies: applied.enemies,
-        balanceVersion: contentRegistry.balanceVersion,
         fromCache: true,
         errors: applied.errors,
       };
@@ -41,19 +44,20 @@ export class ConfigService {
 
     const enemies = await api.getEnemyPack();
     const balance = await api.getBalance();
-    const applied = this.apply(enemies, balance);
+    const cards = await api.getCardPack();
+    const applied = this.apply(enemies, balance, cards);
 
     this.writeCache({
       etag: manifest.etag,
       version: manifest.version,
       enemies,
       balance,
+      cards,
     });
 
     return {
       version: manifest.version,
       enemies: applied.enemies,
-      balanceVersion: contentRegistry.balanceVersion,
       fromCache: false,
       errors: applied.errors,
     };
@@ -62,6 +66,7 @@ export class ConfigService {
   private apply(
     enemiesRaw: unknown,
     balanceRaw: unknown,
+    cardsRaw: unknown,
   ): { enemies: number; errors: string[] } {
     const errors: string[] = [];
 
@@ -72,6 +77,10 @@ export class ConfigService {
     const b = compileBalance(balanceRaw);
     errors.push(...b.errors);
     if (b.ok && b.pack !== null) contentRegistry.applyBalance(b.pack.balance);
+
+    const c = compileCards(cardsRaw);
+    errors.push(...c.errors);
+    if (c.ok && c.pack !== null) contentRegistry.applyCards(c.pack.cards);
 
     contentRegistry.errors = errors;
     return { enemies: contentRegistry.count(), errors };
@@ -90,6 +99,7 @@ export class ConfigService {
         version: typeof parsed.version === 'number' ? parsed.version : 0,
         enemies: parsed.enemies ?? null,
         balance: parsed.balance ?? null,
+        cards: parsed.cards ?? null,
       };
     } catch {
       return null;
@@ -100,7 +110,7 @@ export class ConfigService {
     try {
       localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
     } catch {
-      // приватный режим — просто работаем без кэша
+      // приватный режим — работаем без кэша
     }
   }
 }
