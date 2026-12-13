@@ -42,13 +42,14 @@ detHash ${det.hashA}`;
 
     const d = world.run;
     const dash = d.dashTicks > 0 ? `ON ${d.dashTicks}` : 'off';
+    const pulse = d.pulseTicks > 0 ? `ON ${d.pulseTicks}` : 'off';
 
     this.pre.textContent =
       `tick ${world.tick}  tps ${clock.measuredTps.toFixed(0)}
 ent ${world.store.aliveCount}  drop ${clock.dropped}
 hash ${world.hashHex()}
 chg ${d.charges}/${d.maxCharges}  dash ${dash}
-aim ${d.aiming ? 'YES' : 'no'}  slow ${world.timeScaleQ}
+pulse ${pulse}  cd ${d.pulseCooldown}  parry ${d.parryCount}
 ${this.detLine}`;
   }
 }
