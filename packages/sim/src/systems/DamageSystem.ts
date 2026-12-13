@@ -29,15 +29,21 @@ import type { World } from '../core/World';
 
 export const DASH_BASE_DAMAGE = 100;
 const BOUNCE_MULT_Q = [1024, 1536, 2048, 2560];
+
+/** Временная неуязвимость после урона: 1.2 секунды. */
 export const INVULN_TICKS = 144;
-export const DEATH_LOCK_TICKS = 72;
+/** Замок рестарта: 1.6 секунды, чтобы успеть прочитать экран смерти. */
+export const DEATH_LOCK_TICKS = 190;
 
 const CASH_BY_KIND = [0, 0, 10, 20, 25, 40, 35, 250, 0];
 const BASTION_PUSH_Q = fromFloat(18);
-/** Радиус гравитационной линии и чёрной дыры. */
-export const FIELD_RADIUS_Q = fromInt(190);
-export const HOLE_RADIUS_Q = fromInt(120);
-export const HOLE_PULL_RADIUS_Q = fromInt(300);
+
+/** Радиус гравитационного поля: 150 единиц. */
+export const FIELD_RADIUS_Q = fromInt(150);
+/** Радиус ядра чёрной дыры: 54 единицы. */
+export const HOLE_RADIUS_Q = fromInt(54);
+/** Радиус притяжения снарядов: 150 единиц. */
+export const HOLE_PULL_RADIUS_Q = fromInt(150);
 
 const dir = new Float64Array(2);
 
@@ -61,7 +67,6 @@ export function dashDamageQ(w: World): number {
   return dmg;
 }
 
-/** Множитель «Искажения массы» для врага внутри гравитационного поля. */
 function massBonusQ(w: World, i: number): number {
   const d = w.run;
   if (d.mods.massDistortQ === 0) return 1024;
@@ -82,7 +87,6 @@ function killPlayer(w: World): void {
   const player = w.playerIndex;
   if (player < 0) return;
 
-  // «Резервное копирование»: один раз за забег отменяет смертельный удар.
   if (d.mods.rewind && !d.rewindUsed) {
     d.rewindUsed = true;
     st.hp[player] = fromInt(2);
@@ -132,17 +136,12 @@ export function damagePlayer(w: World): void {
   if (st.hp[player] <= 0) killPlayer(w);
 }
 
-/** Нанесение урона врагу с учётом «Искажения массы». */
 export function hurtEnemy(w: World, i: number, dmgQ: number): void {
   const bonus = massBonusQ(w, i);
   w.store.hp[i] -= Math.floor((dmgQ * bonus) / 1024);
   w.store.flash[i] = 8;
 }
 
-/**
- * Полное уничтожение врага: награды, «Квантовый распад», «Вампиризм»,
- * «Перегрузка конденсатора», «Временная петля».
- */
 export function killEnemy(w: World, i: number, ricochet: boolean): void {
   const st = w.store;
   const d = w.run;
@@ -172,14 +171,12 @@ export function killEnemy(w: World, i: number, ricochet: boolean): void {
     if (d.charges >= d.maxCharges) d.rechargeTicks = 0;
   }
 
-  // «Кинетический вампиризм»: убийство после 2+ отскоков даёт заряд.
   if (d.mods.vampirismQ > 0 && d.dashBounces >= 2) {
     if (d.rechargeTicks > 0) {
       d.rechargeTicks -= Math.floor((d.rechargeTicks * d.mods.vampirismQ) / 1024);
     }
   }
 
-  // «Квантовый распад»: осколки в четыре стороны.
   if (d.mods.deathShards > 0) {
     const n = d.mods.deathShards;
     for (let s = 0; s < n; s++) {
@@ -200,11 +197,7 @@ export function killEnemy(w: World, i: number, ricochet: boolean): void {
     }
   }
 
-  // «Временная петля»: убийство в гравитации продлевает сектор.
-  if (
-    hasSynergy(w, SYN_TIME_LOOP) &&
-    (d.gravTicks > 0 || d.holeTicks > 0)
-  ) {
+  if (hasSynergy(w, SYN_TIME_LOOP) && (d.gravTicks > 0 || d.holeTicks > 0)) {
     extendSectorTimer(w, 180);
   }
 
@@ -250,7 +243,7 @@ export function applyRam(w: World): void {
 
     normInto(dir, 0, dx, dy);
     const facing = dir[0] * d.dashDX + dir[1] * d.dashDY;
-    if (facing < 262) continue; // сектор ±75°
+    if (facing < 262) continue;
 
     hurtEnemy(w, i, d.mods.ramDamageQ);
     if (st.hp[i] <= 0) killEnemy(w, i, false);
@@ -329,7 +322,6 @@ export function resolveDamage(w: World): void {
       const dist = length(px - st.x[i], py - st.y[i]);
       if (dist > pr + st.radius[i]) continue;
 
-      // «Шаровая молния»: во время рывка пули парируются сами.
       if (dashing && hasSynergy(w, SYN_BALL_LIGHTNING)) {
         autoReflect(w, i);
         continue;
