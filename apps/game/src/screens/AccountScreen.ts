@@ -6,7 +6,6 @@ export class AccountScreen {
   private readonly root: HTMLDivElement;
   private readonly body: HTMLDivElement;
   private readonly service: AccountService;
-  private readonly onBack: () => void;
   private readonly onRenamed: () => void;
 
   constructor(
@@ -16,7 +15,6 @@ export class AccountScreen {
     onRenamed: () => void,
   ) {
     this.service = service;
-    this.onBack = onBack;
     this.onRenamed = onRenamed;
 
     this.root = document.createElement('div');
