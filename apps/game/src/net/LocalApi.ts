@@ -1,27 +1,89 @@
-import type { ApiClient, ContentManifest } from './ApiClient';
+import type {
+  AccountProfile,
+  ApiClient,
+  ContentManifest,
+  LeaderboardEntry,
+  SubmitPayload,
+  SubmitResult,
+} from './ApiClient';
 import enemiesJson from '../content/data/enemies.json';
 import balanceJson from '../content/data/balance.json';
 import cardsJson from '../content/data/cards.json';
 
+const ACCOUNT_KEY = 'vb.account.v1';
+const BOARD_KEY = 'vb.board.v1';
+const BOARD_LIMIT = 50;
+const NICK_MAX = 16;
+
+interface StoredAccount {
+  id: string;
+  nickname: string;
+  createdAt: number;
+  runs: number;
+  bestScore: number;
+  bestSector: number;
+}
+
+interface StoredBoardEntry {
+  seed: number;
+  id: string;
+  nickname: string;
+  score: number;
+  sector: number;
+  at: number;
+  verified: boolean;
+}
+
+function genId(): string {
+  const bytes = new Uint8Array(6);
+  const c = globalThis.crypto;
+  if (c !== undefined && typeof c.getRandomValues === 'function') {
+    c.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  let s = '';
+  for (let i = 0; i < bytes.length; i++) s += bytes[i].toString(16).padStart(2, '0');
+  return s;
+}
+
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJson(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // приватный режим
+  }
+}
+
 /**
- * Локальный «сервер»: паки лежат внутри приложения. Работает без сети.
- * etag собран из версий паков — при правке файла он меняется, и кэш
- * перестаёт считаться актуальным.
+ * Локальный «сервер»: паки внутри приложения, аккаунт и рейтинг —
+ * в localStorage. Контракт совпадает с будущим HTTP-клиентом.
  */
 export class LocalApi implements ApiClient {
-  private readonly version: number;
+  private readonly contentVersion: number;
+  private cachedAccount: AccountProfile | null = null;
 
   constructor() {
     const ev = typeof enemiesJson.version === 'number' ? enemiesJson.version : 1;
     const bv = typeof balanceJson.version === 'number' ? balanceJson.version : 1;
     const cv = typeof cardsJson.version === 'number' ? cardsJson.version : 1;
-    this.version = ev * 10000 + bv * 100 + cv;
+    this.contentVersion = ev * 10000 + bv * 100 + cv;
   }
 
   getManifest(): Promise<ContentManifest> {
     return Promise.resolve({
-      version: this.version,
-      etag: `local-${this.version}`,
+      version: this.contentVersion,
+      etag: `local-${this.contentVersion}`,
       packs: [
         { name: 'enemies', version: enemiesJson.version },
         { name: 'balance', version: balanceJson.version },
@@ -40,5 +102,121 @@ export class LocalApi implements ApiClient {
 
   getCardPack(): Promise<unknown> {
     return Promise.resolve(cardsJson as unknown);
+  }
+
+  // — Аккаунт —
+
+  getAccount(): Promise<AccountProfile> {
+    if (this.cachedAccount !== null) return Promise.resolve(this.cachedAccount);
+
+    const stored = readJson<StoredAccount | null>(ACCOUNT_KEY, null);
+    const acc: StoredAccount =
+      stored !== null && typeof stored.id === 'string'
+        ? stored
+        : {
+            id: genId(),
+            nickname: '',
+            createdAt: Date.now(),
+            runs: 0,
+            bestScore: 0,
+            bestSector: 1,
+          };
+
+    writeJson(ACCOUNT_KEY, acc);
+    this.cachedAccount = this.toProfile(acc);
+    return Promise.resolve(this.cachedAccount);
+  }
+
+  renameAccount(nickname: string): Promise<AccountProfile> {
+    const acc = readJson<StoredAccount | null>(ACCOUNT_KEY, null);
+    if (acc === null) return this.getAccount();
+
+    acc.nickname = nickname.trim().slice(0, NICK_MAX);
+    writeJson(ACCOUNT_KEY, acc);
+    this.cachedAccount = this.toProfile(acc);
+    return Promise.resolve(this.cachedAccount);
+  }
+
+  submitRun(payload: SubmitPayload): Promise<SubmitResult> {
+    const acc = readJson<StoredAccount | null>(ACCOUNT_KEY, null);
+    if (acc === null) {
+      return Promise.resolve({ accepted: false, rank: 0, reason: 'аккаунт не найден' });
+    }
+
+    acc.runs++;
+    if (payload.score > acc.bestScore) {
+      acc.bestScore = payload.score;
+      acc.bestSector = payload.sector;
+    }
+    writeJson(ACCOUNT_KEY, acc);
+    this.cachedAccount = this.toProfile(acc);
+
+    const board = readJson<StoredBoardEntry[]>(BOARD_KEY, []);
+    board.push({
+      seed: payload.seed,
+      id: acc.id,
+      nickname: acc.nickname.length > 0 ? acc.nickname : `ОПЕРАТОР-${acc.id.slice(0, 4).toUpperCase()}`,
+      score: payload.score,
+      sector: payload.sector,
+      at: Date.now(),
+      verified: payload.verified,
+    });
+
+    const sorted = this.sort(board);
+    writeJson(BOARD_KEY, sorted.slice(0, BOARD_LIMIT * 4));
+
+    let rank = 0;
+    for (let i = 0; i < sorted.length; i++) {
+      if (sorted[i].id === acc.id && sorted[i].score === payload.score) {
+        rank = i + 1;
+        break;
+      }
+    }
+
+    return Promise.resolve({
+      accepted: true,
+      rank,
+      reason: payload.verified ? 'проверено' : 'не проверено',
+    });
+  }
+
+  getLeaderboard(seed: number): Promise<LeaderboardEntry[]> {
+    const board = readJson<StoredBoardEntry[]>(BOARD_KEY, []);
+    const mine = board.filter((e) => e.seed === seed);
+    const sorted = this.sort(mine).slice(0, BOARD_LIMIT);
+
+    const out: LeaderboardEntry[] = [];
+    for (const e of sorted) {
+      out.push({
+        id: e.id,
+        nickname: e.nickname,
+        score: e.score,
+        sector: e.sector,
+        at: e.at,
+        verified: e.verified,
+        ref: false,
+      });
+    }
+    return Promise.resolve(out);
+  }
+
+  private sort(list: StoredBoardEntry[]): StoredBoardEntry[] {
+    return list.slice().sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (b.sector !== a.sector) return b.sector - a.sector;
+      return a.at - b.at;
+    });
+  }
+
+  private toProfile(acc: StoredAccount): AccountProfile {
+    return {
+      id: acc.id,
+      nickname: acc.nickname.length > 0 ? acc.nickname : `ОПЕРАТОР-${acc.id.slice(0, 4).toUpperCase()}`,
+      role: 'player',
+      createdAt: acc.createdAt,
+      runs: acc.runs,
+      bestScore: acc.bestScore,
+      bestSector: acc.bestSector,
+    };
   }
 }
