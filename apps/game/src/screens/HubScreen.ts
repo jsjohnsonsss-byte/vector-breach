@@ -1,9 +1,11 @@
+import { DIFFICULTIES } from '@vb/sim';
 import type { SaveData } from '../save/SaveStore';
 import { titleName } from '../meta/cosmetics';
 import { t } from '../ui/i18n';
 
 export interface HubActions {
   onPlay: () => void;
+  onModes: () => void;
   onTutorial: () => void;
   onProfile: () => void;
   onChat: () => void;
@@ -11,17 +13,24 @@ export interface HubActions {
   onRating: () => void;
   onSettings: () => void;
   onAdmin: () => void;
+  onDifficulty: (diff: number) => void;
 }
 
-/** Главное меню. Кнопка АДМИНКА видна только при открытом доступе. */
+/** Главное меню: кнопки, сводка, выбор сложности, значок наушников. */
 export class HubScreen {
   private readonly root: HTMLDivElement;
   private readonly record: HTMLDivElement;
   private readonly adminBtn: HTMLButtonElement;
+  private readonly diffBtns: HTMLButtonElement[] = [];
+  private readonly diffHint: HTMLDivElement;
   private readonly onAdminRef: () => void;
+  private readonly onDifficultyRef: (diff: number) => void;
+
+  private diff = 1;
 
   constructor(host: HTMLElement, actions: HubActions) {
     this.onAdminRef = actions.onAdmin;
+    this.onDifficultyRef = actions.onDifficulty;
 
     this.root = document.createElement('div');
     this.root.style.cssText = [
@@ -31,7 +40,7 @@ export class HubScreen {
       'flex-direction:column',
       'align-items:center',
       'justify-content:center',
-      'background:radial-gradient(circle at 50% 38%, rgba(0,40,55,0.55), rgba(5,5,8,0.94) 70%)',
+      'background:radial-gradient(circle at 50% 38%, rgba(0,40,55,0.5), rgba(5,5,8,0.9) 70%)',
       'z-index:9990',
       'font-family:ui-monospace,monospace',
       'padding:16px',
@@ -60,11 +69,11 @@ export class HubScreen {
 
     this.record = document.createElement('div');
     this.record.style.cssText = [
-      'margin-top:14px',
+      'margin-top:13px',
       'padding:8px 12px',
       'border:1px solid rgba(0,243,255,0.22)',
       'border-radius:8px',
-      'background:rgba(0,0,0,0.5)',
+      'background:rgba(0,0,0,0.55)',
       'color:#9fe9f2',
       'font:10px/1.6 ui-monospace,monospace',
       'letter-spacing:0.05em',
@@ -72,14 +81,49 @@ export class HubScreen {
       'min-width:212px',
     ].join(';');
 
+    // Ряд сложности: пять кнопок в духе игры.
+    const diffRow = document.createElement('div');
+    diffRow.style.cssText = 'display:flex;gap:4px;margin-top:12px;max-width:236px;flex-wrap:wrap;justify-content:center';
+
+    for (const d of DIFFICULTIES) {
+      const b = document.createElement('button');
+      b.textContent = d.name;
+      b.dataset.diff = String(d.id);
+      b.style.cssText = [
+        'flex:1 0 30%',
+        'padding:7px 3px',
+        'border-radius:6px',
+        'cursor:pointer',
+        'background:transparent',
+        'border:1px solid rgba(191,239,245,0.18)',
+        'color:rgba(191,239,245,0.55)',
+        'font:700 7px/1 ui-monospace,monospace',
+        'letter-spacing:0.06em',
+      ].join(';');
+      b.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        this.setDifficulty(d.id);
+        this.onDifficultyRef(d.id);
+      });
+      this.diffBtns.push(b);
+      diffRow.appendChild(b);
+    }
+
+    this.diffHint = document.createElement('div');
+    this.diffHint.style.cssText =
+      'margin-top:6px;color:rgba(191,239,245,0.32);font:8px/1.4 ui-monospace,monospace;letter-spacing:0.06em';
+
     const play = this.button(t('play'), true, actions.onPlay);
-    play.style.marginTop = '14px';
+    play.style.marginTop = '12px';
+
+    const modes = this.button(t('modes'), false, actions.onModes);
+    modes.style.marginTop = '6px';
 
     const tutorial = this.button(t('tutorial'), false, actions.onTutorial);
-    tutorial.style.marginTop = '7px';
+    tutorial.style.marginTop = '6px';
 
     const rowA = document.createElement('div');
-    rowA.style.cssText = 'display:flex;gap:7px;margin-top:7px';
+    rowA.style.cssText = 'display:flex;gap:7px;margin-top:6px';
 
     const profile = this.button(t('profile'), false, actions.onProfile);
     profile.style.minWidth = '101px';
@@ -91,7 +135,7 @@ export class HubScreen {
     rowA.appendChild(rating);
 
     const rowB = document.createElement('div');
-    rowB.style.cssText = 'display:flex;gap:7px;margin-top:7px';
+    rowB.style.cssText = 'display:flex;gap:7px;margin-top:6px';
 
     const clan = this.button(t('clan'), false, actions.onClan);
     clan.style.minWidth = '101px';
@@ -103,10 +147,10 @@ export class HubScreen {
     rowB.appendChild(chat);
 
     const settings = this.button(t('settings'), false, actions.onSettings);
-    settings.style.marginTop = '7px';
+    settings.style.marginTop = '6px';
 
     this.adminBtn = this.button(t('admin'), false, () => this.onAdminRef());
-    this.adminBtn.style.marginTop = '7px';
+    this.adminBtn.style.marginTop = '6px';
     this.adminBtn.style.borderColor = 'rgba(255,179,0,0.7)';
     this.adminBtn.style.color = '#FFB300';
     this.adminBtn.style.display = 'none';
@@ -114,7 +158,7 @@ export class HubScreen {
     const phones = document.createElement('div');
     phones.textContent = t('headphones');
     phones.style.cssText = [
-      'margin-top:12px',
+      'margin-top:10px',
       'padding:5px 11px',
       'border:1px solid rgba(0,243,255,0.3)',
       'border-radius:20px',
@@ -127,7 +171,10 @@ export class HubScreen {
     this.root.appendChild(title);
     this.root.appendChild(sub);
     this.root.appendChild(this.record);
+    this.root.appendChild(diffRow);
+    this.root.appendChild(this.diffHint);
     this.root.appendChild(play);
+    this.root.appendChild(modes);
     this.root.appendChild(tutorial);
     this.root.appendChild(rowA);
     this.root.appendChild(rowB);
@@ -135,6 +182,8 @@ export class HubScreen {
     this.root.appendChild(this.adminBtn);
     this.root.appendChild(phones);
     host.appendChild(this.root);
+
+    this.setDifficulty(1);
   }
 
   private button(label: string, primary: boolean, onTap: () => void): HTMLButtonElement {
@@ -142,7 +191,7 @@ export class HubScreen {
     b.textContent = label;
     b.style.cssText = [
       'min-width:210px',
-      'padding:11px 14px',
+      'padding:10px 14px',
       'border-radius:9px',
       'background:transparent',
       `border:1.5px solid ${primary ? 'rgba(0,243,255,0.85)' : 'rgba(0,243,255,0.32)'}`,
@@ -158,6 +207,25 @@ export class HubScreen {
       onTap();
     });
     return b;
+  }
+
+  /** Подсветка выбранной сложности. */
+  setDifficulty(diff: number): void {
+    this.diff = diff;
+
+    for (const b of this.diffBtns) {
+      const active = Number(b.dataset.diff) === diff;
+      b.style.borderColor = active ? 'rgba(255,179,0,0.85)' : 'rgba(191,239,245,0.18)';
+      b.style.color = active ? '#FFB300' : 'rgba(191,239,245,0.55)';
+      b.style.background = active ? 'rgba(40,28,0,0.5)' : 'transparent';
+    }
+
+    const found = DIFFICULTIES.find((x) => x.id === diff);
+    this.diffHint.textContent = found === undefined ? '' : found.hint;
+  }
+
+  get difficulty(): number {
+    return this.diff;
   }
 
   setVisible(visible: boolean): void {
