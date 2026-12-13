@@ -12,8 +12,9 @@ const DICT = {
   bits: 'БИТЫ',
   restart: 'ЗАНОВО',
   toHub: 'В МЕНЮ',
+  headphones: '◄))  ЛУЧШЕ В НАУШНИКАХ',
   hintHub: 'Свайп — рывок. Тап — импульс. Рикошет решает.',
-  soundSoon: 'Звук подключается в следующем спринте',
+  soundSoon: 'Лучше в наушниках: слышны все слои музыки',
 } as const;
 
 export type I18nKey = keyof typeof DICT;
