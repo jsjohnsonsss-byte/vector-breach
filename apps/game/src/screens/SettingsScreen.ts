@@ -1,44 +1,41 @@
 import type { SettingsStore } from '../settings/SettingsStore';
 import { t } from '../ui/i18n';
 
+export interface SettingsActions {
+  onBack: () => void;
+  onResetProgress: () => void;
+  /** Проверка кодовой фразы: true — доступ открыт. */
+  tryUnlock: (code: string) => boolean;
+  /** Вызывается после успешного открытия доступа. */
+  onUnlocked: () => void;
+}
+
 /**
- * Настройки: управление и видео применяются сразу, звук и вибро
- * сохраняются и подхватываются соответствующим спринтом.
+ * Настройки: управление, видео, звук, доступ, прочее.
+ * Раздел «Доступ» — единственная дверь в локальную админку.
  */
 export class SettingsScreen {
   private readonly root: HTMLDivElement;
   private readonly list: HTMLDivElement;
   private readonly store: SettingsStore;
-  private readonly onResetProgress: () => void;
+  private readonly actions: SettingsActions;
   private built = false;
 
-  constructor(
-    host: HTMLElement,
-    store: SettingsStore,
-    onBack: () => void,
-    onResetProgress: () => void,
-  ) {
+  constructor(host: HTMLElement, store: SettingsStore, actions: SettingsActions) {
     this.store = store;
-    this.onResetProgress = onResetProgress;
+    this.actions = actions;
 
     this.root = document.createElement('div');
     this.root.style.cssText = [
-      'position:fixed',
-      'inset:0',
-      'display:none',
-      'flex-direction:column',
-      'background:rgba(5,5,8,0.97)',
-      'z-index:9991',
-      'font-family:ui-monospace,monospace',
-      'color:#9fe9f2',
+      'position:fixed', 'inset:0', 'display:none', 'flex-direction:column',
+      'background:rgba(5,5,8,0.97)', 'z-index:9991',
+      'font-family:ui-monospace,monospace', 'color:#9fe9f2',
       'pointer-events:auto',
     ].join(';');
 
     const head = document.createElement('div');
     head.style.cssText = [
-      'display:flex',
-      'align-items:center',
-      'gap:12px',
+      'display:flex', 'align-items:center', 'gap:12px',
       'padding:calc(12px + env(safe-area-inset-top)) 16px 12px',
       'border-bottom:1px solid rgba(0,243,255,0.18)',
     ].join(';');
@@ -46,18 +43,13 @@ export class SettingsScreen {
     const back = document.createElement('button');
     back.textContent = t('back');
     back.style.cssText = [
-      'padding:8px 14px',
-      'border-radius:7px',
-      'background:transparent',
-      'border:1px solid rgba(0,243,255,0.45)',
-      'color:#00F3FF',
-      'font:700 12px/1 ui-monospace,monospace',
-      'letter-spacing:0.14em',
-      'cursor:pointer',
+      'padding:8px 14px', 'border-radius:7px', 'background:transparent',
+      'border:1px solid rgba(0,243,255,0.45)', 'color:#00F3FF',
+      'font:700 12px/1 ui-monospace,monospace', 'letter-spacing:0.14em', 'cursor:pointer',
     ].join(';');
     back.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
-      onBack();
+      actions.onBack();
     });
 
     const caption = document.createElement('div');
@@ -69,8 +61,7 @@ export class SettingsScreen {
 
     this.list = document.createElement('div');
     this.list.style.cssText = [
-      'flex:1',
-      'overflow-y:auto',
+      'flex:1', 'overflow-y:auto',
       'padding:14px 16px calc(24px + env(safe-area-inset-bottom))',
       '-webkit-overflow-scrolling:touch',
     ].join(';');
@@ -137,24 +128,63 @@ export class SettingsScreen {
 
     this.note(t('soundSoon'));
 
+    this.section(t('access'));
+    this.accessBlock();
+
     this.section('ПРОЧЕЕ');
 
     this.slider('Виброотклик', 0, 100, 5, s.haptics, (v) => this.store.set('haptics', v), (v) => `${v}`);
 
     this.button('Сбросить прогресс', false, () => {
-      this.onResetProgress();
+      this.actions.onResetProgress();
       this.note('Прогресс сброшен');
     });
+  }
+
+  /** Поле кодовой фразы. Ответ показывается под полем. */
+  private accessBlock(): void {
+    const row = this.row(t('accessHint'));
+
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'display:flex;gap:6px;align-items:center;min-width:52%';
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.maxLength = 40;
+    input.placeholder = t('accessCode');
+    input.style.cssText = [
+      'flex:1', 'min-width:0', 'padding:7px 9px', 'border-radius:6px',
+      'background:rgba(0,10,14,0.9)', 'border:1px solid rgba(0,243,255,0.3)',
+      'color:#BFEFF5', 'font:10px/1.2 ui-monospace,monospace', 'outline:none',
+    ].join(';');
+    input.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+    const btn = document.createElement('button');
+    btn.textContent = t('accessOpen');
+    btn.style.cssText = [
+      'padding:7px 10px', 'border-radius:6px', 'background:transparent',
+      'border:1px solid rgba(0,243,255,0.6)', 'color:#00F3FF',
+      'font:700 10px/1 ui-monospace,monospace', 'letter-spacing:0.1em', 'cursor:pointer',
+    ].join(';');
+    btn.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      const ok = this.actions.tryUnlock(input.value);
+      input.value = '';
+      this.note(ok ? t('accessOk') : t('accessBad'));
+      if (ok) this.actions.onUnlocked();
+    });
+
+    wrap.appendChild(input);
+    wrap.appendChild(btn);
+    row.appendChild(wrap);
   }
 
   private section(title: string): void {
     const el = document.createElement('div');
     el.textContent = title;
     el.style.cssText = [
-      'margin:18px 0 8px',
-      'color:rgba(0,243,255,0.75)',
-      'font:700 10px/1 ui-monospace,monospace',
-      'letter-spacing:0.22em',
+      'margin:18px 0 8px', 'color:rgba(0,243,255,0.75)',
+      'font:700 10px/1 ui-monospace,monospace', 'letter-spacing:0.22em',
     ].join(';');
     this.list.appendChild(el);
   }
@@ -162,11 +192,8 @@ export class SettingsScreen {
   private row(label: string): HTMLDivElement {
     const el = document.createElement('div');
     el.style.cssText = [
-      'display:flex',
-      'align-items:center',
-      'justify-content:space-between',
-      'gap:12px',
-      'padding:11px 0',
+      'display:flex', 'align-items:center', 'justify-content:space-between',
+      'gap:12px', 'padding:11px 0',
       'border-bottom:1px solid rgba(0,243,255,0.09)',
       'font:12px/1.35 ui-monospace,monospace',
     ].join(';');
@@ -184,10 +211,8 @@ export class SettingsScreen {
     const el = document.createElement('div');
     el.textContent = text;
     el.style.cssText = [
-      'margin:10px 0 2px',
-      'color:rgba(191,239,245,0.42)',
-      'font:10px/1.4 ui-monospace,monospace',
-      'letter-spacing:0.04em',
+      'margin:10px 0 2px', 'color:rgba(191,239,245,0.42)',
+      'font:10px/1.4 ui-monospace,monospace', 'letter-spacing:0.04em',
     ].join(';');
     this.list.appendChild(el);
   }
@@ -207,14 +232,11 @@ export class SettingsScreen {
       const b = document.createElement('button');
       b.textContent = opt.label;
       b.style.cssText = [
-        'padding:7px 11px',
-        'border-radius:6px',
-        'cursor:pointer',
+        'padding:7px 11px', 'border-radius:6px', 'cursor:pointer',
         `border:1px solid ${active ? 'rgba(0,243,255,0.8)' : 'rgba(0,243,255,0.22)'}`,
         `color:${active ? '#00F3FF' : 'rgba(191,239,245,0.6)'}`,
         'background:transparent',
-        'font:700 10px/1 ui-monospace,monospace',
-        'letter-spacing:0.1em',
+        'font:700 10px/1 ui-monospace,monospace', 'letter-spacing:0.1em',
       ].join(';');
       b.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
@@ -231,15 +253,11 @@ export class SettingsScreen {
     const b = document.createElement('button');
     b.textContent = value ? 'ВКЛ' : 'ВЫКЛ';
     b.style.cssText = [
-      'min-width:62px',
-      'padding:7px 10px',
-      'border-radius:6px',
-      'cursor:pointer',
+      'min-width:62px', 'padding:7px 10px', 'border-radius:6px', 'cursor:pointer',
       `border:1px solid ${value ? 'rgba(0,243,255,0.8)' : 'rgba(191,239,245,0.22)'}`,
       `color:${value ? '#00F3FF' : 'rgba(191,239,245,0.55)'}`,
       'background:transparent',
-      'font:700 10px/1 ui-monospace,monospace',
-      'letter-spacing:0.1em',
+      'font:700 10px/1 ui-monospace,monospace', 'letter-spacing:0.1em',
     ].join(';');
     b.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
@@ -290,16 +308,11 @@ export class SettingsScreen {
     const b = document.createElement('button');
     b.textContent = label;
     b.style.cssText = [
-      'width:100%',
-      'margin-top:14px',
-      'padding:12px',
-      'border-radius:8px',
+      'width:100%', 'margin-top:14px', 'padding:12px', 'border-radius:8px',
       'background:transparent',
       `border:1px solid ${primary ? 'rgba(0,243,255,0.8)' : 'rgba(191,239,245,0.25)'}`,
       `color:${primary ? '#00F3FF' : 'rgba(191,239,245,0.72)'}`,
-      'font:700 12px/1 ui-monospace,monospace',
-      'letter-spacing:0.16em',
-      'cursor:pointer',
+      'font:700 12px/1 ui-monospace,monospace', 'letter-spacing:0.16em', 'cursor:pointer',
     ].join(';');
     b.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
