@@ -2,6 +2,7 @@ const DICT = {
   appTitle: 'VECTOR BREACH',
   appSubtitle: 'НЕОНОВЫЙ ВЗЛОМ',
   play: 'ИГРАТЬ',
+  tutorial: 'ОБУЧЕНИЕ',
   settings: 'НАСТРОЙКИ',
   back: 'НАЗАД',
   record: 'РЕКОРД',
