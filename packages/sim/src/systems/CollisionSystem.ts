@@ -1,6 +1,6 @@
 import { ONE, div, fromFloat, fromInt, mul } from '../math/Fx';
 import { normInto } from '../math/VecFx';
-import { wrapAngle } from '../core/EntityStore';
+import { wrapAngle, KIND_PLAYER } from '../core/EntityStore';
 import type { World } from '../core/World';
 import { DASH_SPEED_Q, OVERHEAT_STREAK, endDash } from './DashSystem';
 
@@ -8,7 +8,7 @@ const FRICTION_Q = fromFloat(0.88);
 const OVERHEAT_PUSH_Q = fromInt(16);
 const scratch = new Float64Array(2);
 
-/** Обычное движение: трение, интеграция, отскок от стен, вращение. */
+/** Движение игрока без рывка: трение, интеграция, отскок, вращение. */
 export function freeStep(w: World, i: number): void {
   const st = w.store;
 
@@ -17,6 +17,16 @@ export function freeStep(w: World, i: number): void {
   if (st.vx[i] > -2 && st.vx[i] < 2) st.vx[i] = 0;
   if (st.vy[i] > -2 && st.vy[i] < 2) st.vy[i] = 0;
 
+  moveEntity(w, i);
+}
+
+/**
+ * Чистая интеграция с отскоком от стен. Используется всеми сущностями,
+ * чью скорость задаёт ИИ: трение здесь не применяется, иначе заданная
+ * архетипом скорость не совпадала бы с фактической.
+ */
+export function moveEntity(w: World, i: number): void {
+  const st = w.store;
   st.x[i] += st.vx[i];
   st.y[i] += st.vy[i];
   bounceWalls(w, i);
@@ -53,10 +63,9 @@ function bounceWalls(w: World, i: number): void {
 }
 
 /**
- * Шаг рывка с непрерывным обнаружением столкновений (CCD).
- * Позиция считается не «после тика», а по точному моменту касания стены,
- * поэтому персонаж физически не может проскочить сквозь неё или застрять
- * в углу при скорости 30 единиц за тик.
+ * Шаг рывка с непрерывным обнаружением столкновений (CCD): позиция
+ * считается по точному моменту касания стены, поэтому персонаж не может
+ * проскочить сквозь неё при скорости 30 единиц за тик.
  */
 export function dashStep(w: World): void {
   const st = w.store;
@@ -108,16 +117,14 @@ export function dashStep(w: World): void {
       }
     }
 
-    // Свободный полёт до конца тика.
     if (side === 0 || tHit < 0 || tHit > remQ) {
       st.x[i] += mul(vx, remQ);
       st.y[i] += mul(vy, remQ);
-      clampInside(w, i, minX, maxX, minY, maxY);
+      clampInside(st.x, st.y, i, minX, maxX, minY, maxY);
       remQ = 0;
       break;
     }
 
-    // Двигаем ровно до касания.
     st.x[i] += mul(vx, tHit);
     st.y[i] += mul(vy, tHit);
     remQ -= tHit;
@@ -156,23 +163,23 @@ export function dashStep(w: World): void {
 }
 
 function clampInside(
-  w: World,
+  x: Int32Array,
+  y: Int32Array,
   i: number,
   minX: number,
   maxX: number,
   minY: number,
   maxY: number,
 ): void {
-  const st = w.store;
-  if (st.x[i] < minX) st.x[i] = minX;
-  else if (st.x[i] > maxX) st.x[i] = maxX;
-  if (st.y[i] < minY) st.y[i] = minY;
-  else if (st.y[i] > maxY) st.y[i] = maxY;
+  if (x[i] < minX) x[i] = minX;
+  else if (x[i] > maxX) x[i] = maxX;
+  if (y[i] < minY) y[i] = minY;
+  else if (y[i] > maxY) y[i] = maxY;
 }
 
 /**
- * Счётчик попаданий в одну и ту же стену. Три подряд — перегрев:
- * рывок обрывается, игрока выбрасывает к центру арены без рикошета.
+ * Три попадания подряд в одну стену — перегрев: рывок обрывается,
+ * игрока выбрасывает к центру арены без рикошета.
  */
 function registerWallHit(w: World, side: number): void {
   const d = w.run;
@@ -196,4 +203,5 @@ function registerWallHit(w: World, side: number): void {
   endDash(w);
   st.vx[i] = mul(scratch[0], OVERHEAT_PUSH_Q);
   st.vy[i] = mul(scratch[1], OVERHEAT_PUSH_Q);
+  void KIND_PLAYER;
 }
