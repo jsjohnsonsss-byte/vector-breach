@@ -7,6 +7,7 @@ import { updateInput } from '../systems/InputSystem';
 import { updateAi } from '../systems/AiSystem';
 import { updateSpawns } from '../systems/SpawnSystem';
 import { decayOverdrive } from '../systems/OverdriveSystem';
+import { updatePulse } from '../systems/ParrySystem';
 import {
   checkCrush,
   updateCompression,
@@ -29,7 +30,7 @@ function mix32(h: number, v: number): number {
  *   3. разбор команд ввода и расчёт замедления;
  *   4. таймер сектора и распад Перегрева (в реальном времени);
  *   5. подшаги физики: кулдауны → ИИ → движение → история снарядов →
- *      сжатие стен → раздавливание → урон;
+ *      сжатие стен → раздавливание → активное кольцо → урон;
  *   6. спавн, если арена пуста;
  *   7. хеш состояния; 8. tick++.
  */
@@ -94,6 +95,9 @@ export function stepWorld(w: World): void {
 
       updateCompression(w);
       checkCrush(w);
+
+      // Кольцо импульса активно весь срок жизни, а не один тик.
+      if (d.pulseTicks > 0) updatePulse(w);
 
       if (d.dashTicks > 0) tickDash(w);
       resolveDamage(w);
