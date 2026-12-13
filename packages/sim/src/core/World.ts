@@ -18,7 +18,6 @@ export const DEFAULT_ARENA_W = 1080;
 export const DEFAULT_ARENA_H = 1920;
 export const DEFAULT_RUN_SEED = 20261213;
 
-/** Физический хитбокс игрока меньше визуального контура (24 против 28). */
 export const PLAYER_RADIUS = 24;
 export const PLAYER_VISUAL_RADIUS = 28;
 export const PLAYER_MAX_HP = 5;
@@ -38,16 +37,12 @@ export class World {
   readonly arenaH: number;
   readonly runSeed: number;
 
-  /** Счётчик тиков логики: всегда 120 в секунду реального времени. */
   tick = 0;
   hash = 0x811c9dc5;
   playerIndex = -1;
 
-  /** Масштаб времени физики: ONE — норма, 154 — замедление до 15%. */
   timeScaleQ = ONE;
-  /** Аккумулятор дробного шага физики (Q10). */
   accQ = 0;
-  /** Отступ стен при сжатии (Q10). 0 — стены на своих местах. */
   wallInsetQ = 0;
 
   constructor(init?: WorldInit) {
@@ -89,10 +84,6 @@ export class World {
     return idx;
   }
 
-  /**
-   * Рестарт после смерти. Тик и хеш НЕ сбрасываются: время забега
-   * продолжает идти, поэтому детерминизм и реплеи не ломаются.
-   */
   restart(): void {
     const st = this.store;
     st.clear();
@@ -122,6 +113,7 @@ export class World {
     d.pulseCooldown = 0;
     d.hitStopTicks = 0;
     d.parryCount = 0;
+    d.parryFlashTicks = 0;
     d.sectorIndex = 1;
     d.sectorTicks = SECTOR_DURATION_TICKS;
     d.sectorKills = 0;
@@ -130,6 +122,8 @@ export class World {
     d.sectorClearTicks = 0;
     d.compressing = false;
     d.runOver = false;
+    d.bossSpawned = false;
+    d.bossRingQ = 0;
     d.overdriveQ = OVERDRIVE_MIN_Q;
     d.overdriveMaxQ = OVERDRIVE_MAX_Q;
     d.overdriveIdleTicks = 0;
