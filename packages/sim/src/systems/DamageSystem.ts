@@ -26,12 +26,12 @@ import { SYN_BALL_LIGHTNING, SYN_TIME_LOOP, hasSynergy } from '../cards/CardSyst
 import { autoReflect } from './ParrySystem';
 import { extendSectorTimer } from './RunDirector';
 import { contentRegistry } from '../content/ContentRegistry';
+import { scaled } from '../boosts/Boosts';
 import type { World } from '../core/World';
 
 const BOUNCE_MULT_Q = [1024, 1536, 2048, 2560];
 
 export const INVULN_TICKS = 144;
-
 const BASTION_PUSH_Q = fromFloat(18);
 
 export const FIELD_RADIUS_Q = fromInt(150);
@@ -41,23 +41,29 @@ export const HOLE_PULL_FACTOR_Q = 2048;
 
 const dir = new Float64Array(2);
 
-/** Урон рывка: база берётся из баланса, множители — из отскоков и карт. */
+/** Урон рывка: база из баланса, отскоки, карты и бонусы дерева. */
 export function dashDamageQ(w: World): number {
   const d = w.run;
   const b = d.dashBounces < 0 ? 0 : d.dashBounces > 3 ? 3 : d.dashBounces;
 
   let multQ = BOUNCE_MULT_Q[b];
-  if (d.mods.bounceDamageQ > 0 && d.dashBounces > 0) {
+  if (d.dashBounces > 0) {
     multQ += d.dashBounces * d.mods.bounceDamageQ;
+    multQ += scaled(multQ, d.bonuses.get('bounceDamage')) - multQ;
   }
 
   const base = contentRegistry.dashDamage();
   let dmg = Math.floor((base * multQ) / 1024) * 1024;
+  dmg = scaled(dmg, d.bonuses.get('dashDamage'));
 
   if (d.mods.cashDamage) {
     const steps = Math.min(6, Math.floor(d.cash / 100));
-    dmg = Math.floor((dmg * (1024 + steps * 102)) / 1024);
+    dmg = Math.floor((dmg * (1024 + steps * d.mods.cashStepQ)) / 1024);
   }
+
+  // Критический удар — детерминированно, через поток №5.
+  const crit = d.bonuses.get('critChance');
+  if (crit > 0 && w.rng[5].nextInt(1024) < crit) dmg *= 2;
 
   return dmg;
 }
@@ -87,8 +93,9 @@ function killPlayer(w: World): void {
 
   if (d.mods.rewind && !d.rewindUsed) {
     d.rewindUsed = true;
-    st.hp[player] = fromInt(2);
-    st.sides[player] = sidesForHp(2);
+    const hp = Math.max(1, d.mods.rewindHp);
+    st.hp[player] = fromInt(hp);
+    st.sides[player] = sidesForHp(hp);
     st.flash[player] = 10;
     d.invulnTicks = INVULN_TICKS;
     d.hitStopTicks = 12;
@@ -127,17 +134,24 @@ export function damagePlayer(w: World): void {
 
   st.hp[player] -= fromInt(1);
   st.flash[player] = 8;
-  d.invulnTicks = INVULN_TICKS;
+  d.invulnTicks = scaled(INVULN_TICKS, d.bonuses.get('invuln'));
   st.sides[player] = sidesForHp(st.hp[player] >> 10);
   halveOverdrive(w);
 
   if (st.hp[player] <= 0) killPlayer(w);
 }
 
+/** Единственная точка урона по врагу. Здесь же копится урон по боссу. */
 export function hurtEnemy(w: World, i: number, dmgQ: number): void {
   const bonus = massBonusQ(w, i);
-  w.store.hp[i] -= Math.floor((dmgQ * bonus) / 1024);
+  const dealt = Math.floor((dmgQ * bonus) / 1024);
+
+  w.store.hp[i] -= dealt;
   w.store.flash[i] = 8;
+
+  if (w.run.bossFight && w.store.kind[i] === KIND_BOSS) {
+    w.run.bossFightDamage += dealt >> 10;
+  }
 }
 
 export function killEnemy(w: World, i: number, ricochet: boolean): void {
@@ -157,12 +171,14 @@ export function killEnemy(w: World, i: number, ricochet: boolean): void {
   d.score += 10;
   d.killsSincePulse++;
 
-  bumpOverdrive(w, ricochet ? OVERDRIVE_RICOCHET_Q : OVERDRIVE_KILL_Q);
+  const gain = scaled(OVERDRIVE_KILL_Q, d.bonuses.get('overdriveGain'));
+  bumpOverdrive(w, ricochet ? scaled(OVERDRIVE_RICOCHET_Q, d.bonuses.get('overdriveGain')) : gain);
 
   if (!noCash) {
     const def = contentRegistry.enemy(kind);
-    const base = def === null ? 0 : def.cash;
-    d.cash += Math.floor((base * cashMultiplierQ(w)) / 1024);
+    const baseCash = def === null ? 0 : def.cash;
+    const cashQ = scaled(baseCash * 1024, d.bonuses.get('cash'));
+    d.cash += Math.floor((cashQ * cashMultiplierQ(w)) / (1024 * 1024));
   }
 
   if (d.charges < d.maxCharges) {
@@ -182,17 +198,7 @@ export function killEnemy(w: World, i: number, ricochet: boolean): void {
       const ang = (s / n) * Math.PI * 2;
       dir[0] = Math.round(Math.cos(ang) * 1024);
       dir[1] = Math.round(Math.sin(ang) * 1024);
-      spawnProjectile(
-        w,
-        kx,
-        ky,
-        dir[0],
-        dir[1],
-        fromFloat(5),
-        d.mods.deathShardDamageQ,
-        FACTION_PLAYER,
-        60,
-      );
+      spawnProjectile(w, kx, ky, dir[0], dir[1], fromFloat(5), d.mods.deathShardDamageQ, FACTION_PLAYER, 60);
     }
   }
 
@@ -400,7 +406,6 @@ function segmentDistance(
   return length(px - (ax + abx * t), py - (ay + aby * t));
 }
 
-/** Замок рестарта берётся из баланса (deathLockMs). */
 export function canRestart(w: World): boolean {
   const d = w.run;
   return d.dead && d.deathTicks >= contentRegistry.deathLockTicks();
