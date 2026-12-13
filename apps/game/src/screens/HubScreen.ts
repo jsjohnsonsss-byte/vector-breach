@@ -8,14 +8,19 @@ export interface HubActions {
   onProfile: () => void;
   onChat: () => void;
   onSettings: () => void;
+  onAdmin: () => void;
 }
 
-/** Главное меню: заголовок, кнопки, сводка рекордов, значок наушников. */
+/** Главное меню. Кнопка АДМИНКА видна только при открытом доступе. */
 export class HubScreen {
   private readonly root: HTMLDivElement;
   private readonly record: HTMLDivElement;
+  private readonly adminBtn: HTMLButtonElement;
+  private readonly onAdminRef: () => void;
 
   constructor(host: HTMLElement, actions: HubActions) {
+    this.onAdminRef = actions.onAdmin;
+
     this.root = document.createElement('div');
     this.root.style.cssText = [
       'position:fixed',
@@ -86,6 +91,12 @@ export class HubScreen {
     const settings = this.button(t('settings'), false, actions.onSettings);
     settings.style.marginTop = '8px';
 
+    this.adminBtn = this.button(t('admin'), false, () => this.onAdminRef());
+    this.adminBtn.style.marginTop = '8px';
+    this.adminBtn.style.borderColor = 'rgba(255,179,0,0.7)';
+    this.adminBtn.style.color = '#FFB300';
+    this.adminBtn.style.display = 'none';
+
     const phones = document.createElement('div');
     phones.textContent = t('headphones');
     phones.style.cssText = [
@@ -115,6 +126,7 @@ export class HubScreen {
     this.root.appendChild(tutorial);
     this.root.appendChild(row);
     this.root.appendChild(settings);
+    this.root.appendChild(this.adminBtn);
     this.root.appendChild(phones);
     this.root.appendChild(hint);
     host.appendChild(this.root);
@@ -154,5 +166,7 @@ export class HubScreen {
       `${t('record')}  ${data.best.score}\n` +
       `${t('sector')}  ${data.best.sector}   ·   ${t('kills')}  ${data.best.kills}\n` +
       `${t('parries')}  ${data.best.parries}   ·   ${t('bits')}  ${data.totals.bits}`;
+
+    this.adminBtn.style.display = data.admin.role === 'dev' ? 'block' : 'none';
   }
 }
