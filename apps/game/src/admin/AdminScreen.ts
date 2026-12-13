@@ -1,35 +1,51 @@
 import type { AdminStore } from './AdminStore';
+import type { TreeStore } from '../progression/TreeStore';
+import type { AudioEngine } from '@vb/audio';
 import { EnemyEditor } from './EnemyEditor';
 import { BalanceEditor } from './BalanceEditor';
 import { CardsEditor } from './CardsEditor';
+import { StatsEditor } from './StatsEditor';
+import { MusicStudio } from './MusicStudio';
 import { actionButton, panel } from './ui';
 
-type Tab = 'enemies' | 'balance' | 'cards' | 'data';
+type Tab = 'enemies' | 'balance' | 'cards' | 'stats' | 'music' | 'data';
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'enemies', label: 'ВРАГИ' },
   { id: 'balance', label: 'БАЛАНС' },
   { id: 'cards', label: 'КАРТЫ' },
+  { id: 'stats', label: 'НАВЫКИ' },
+  { id: 'music', label: 'МУЗЫКА' },
   { id: 'data', label: 'ДАННЫЕ' },
 ];
 
-/** Полноэкранный редактор: вкладки, правки на лету, экспорт и импорт. */
 export class AdminScreen {
   private readonly root: HTMLDivElement;
   private readonly body: HTMLDivElement;
   private readonly status: HTMLDivElement;
-  private readonly enemyTab: EnemyEditor;
-  private readonly balanceTab: BalanceEditor;
-  private readonly cardsTab: CardsEditor;
   private readonly dataTab: HTMLDivElement;
   private readonly textarea: HTMLTextAreaElement;
 
+  private readonly enemyTab: EnemyEditor;
+  private readonly balanceTab: BalanceEditor;
+  private readonly cardsTab: CardsEditor;
+  private readonly statsTab: StatsEditor;
+  private readonly musicTab: MusicStudio;
+
   private tab: Tab = 'enemies';
 
-  constructor(host: HTMLElement, private readonly store: AdminStore, onBack: () => void) {
+  constructor(
+    host: HTMLElement,
+    private readonly store: AdminStore,
+    tree: TreeStore,
+    audio: AudioEngine,
+    onBack: () => void,
+  ) {
     this.enemyTab = new EnemyEditor(store);
     this.balanceTab = new BalanceEditor(store);
     this.cardsTab = new CardsEditor(store);
+    this.statsTab = new StatsEditor(store, tree);
+    this.musicTab = new MusicStudio(audio);
 
     this.root = document.createElement('div');
     this.root.style.cssText = [
@@ -72,20 +88,20 @@ export class AdminScreen {
 
     const tabs = document.createElement('div');
     tabs.style.cssText = [
-      'display:flex', 'gap:6px', 'padding:8px 14px',
+      'display:flex', 'gap:4px', 'padding:7px 12px', 'flex-wrap:wrap',
       'border-bottom:1px solid rgba(0,243,255,0.1)',
     ].join(';');
 
     for (const t of TABS) {
       const b = document.createElement('button');
       b.textContent = t.label;
+      b.dataset.tab = t.id;
       b.style.cssText = [
-        'flex:1', 'padding:8px 6px', 'border-radius:6px', 'cursor:pointer',
+        'flex:1 0 28%', 'padding:8px 4px', 'border-radius:6px', 'cursor:pointer',
         'background:transparent', 'border:1px solid rgba(0,243,255,0.22)',
         'color:rgba(191,239,245,0.6)',
-        'font:700 9px/1 ui-monospace,monospace', 'letter-spacing:0.1em',
+        'font:700 8px/1 ui-monospace,monospace', 'letter-spacing:0.08em',
       ].join(';');
-      b.dataset.tab = t.id;
       b.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
         this.tab = t.id;
@@ -106,17 +122,15 @@ export class AdminScreen {
       'padding:0 14px 10px;color:rgba(191,239,245,0.4);font:9px/1.4 ui-monospace,monospace';
 
     this.dataTab = document.createElement('div');
-
     this.textarea = document.createElement('textarea');
     this.textarea.style.cssText = [
-      'width:100%', 'box-sizing:border-box', 'min-height:190px',
+      'width:100%', 'box-sizing:border-box', 'min-height:170px',
       'padding:10px', 'border-radius:8px',
       'background:rgba(0,8,12,0.95)', 'border:1px solid rgba(0,243,255,0.25)',
       'color:#BFEFF5', 'font:10px/1.4 ui-monospace,monospace',
       'outline:none', 'resize:vertical',
     ].join(';');
     this.textarea.addEventListener('pointerdown', (e) => e.stopPropagation());
-
     this.buildDataTab();
 
     this.root.appendChild(head);
@@ -128,78 +142,38 @@ export class AdminScreen {
 
   private buildDataTab(): void {
     this.dataTab.appendChild(panel('ЭКСПОРТ / ИМПОРТ ПРАВОК'));
-
-    const hint = document.createElement('div');
-    hint.textContent =
-      'Экспорт выдаёт JSON текущих правок. Скопируй его в файл на компьютере или вставь чужой и нажми «ИМПОРТ».';
-    hint.style.cssText =
-      'margin-bottom:10px;color:rgba(191,239,245,0.4);font:9px/1.5 ui-monospace,monospace';
-
-    this.dataTab.appendChild(hint);
     this.dataTab.appendChild(this.textarea);
 
     this.dataTab.appendChild(
       actionButton('ВЫГРУЗИТЬ В ПОЛЕ', () => {
         this.textarea.value = this.store.exportJson();
-        this.say(`выгружено · правок ${this.store.patchCount()}`);
+        this.status.textContent = `выгружено · правок ${this.store.patchCount()}`;
       }),
     );
 
     this.dataTab.appendChild(
-      actionButton('КОПИРОВАТЬ', () => {
-        const text = this.textarea.value.trim().length > 0 ? this.textarea.value : this.store.exportJson();
-        this.textarea.value = text;
-        this.copy(text);
-      }),
-    );
-
-    this.dataTab.appendChild(
-      actionButton(
-        'ИМПОРТ',
-        () => {
-          const res = this.store.importJson(this.textarea.value);
-          if (res.ok) {
-            this.say(`импортировано · правок ${this.store.patchCount()}`);
-            this.render();
-          } else {
-            this.say(`ошибка: ${res.error}`);
-          }
-        },
-        true,
-      ),
+      actionButton('ИМПОРТ', () => {
+        const res = this.store.importJson(this.textarea.value);
+        this.status.textContent = res.ok ? 'импортировано' : `ошибка: ${res.error}`;
+        if (res.ok) this.render();
+      }, true),
     );
 
     this.dataTab.appendChild(
       actionButton('СБРОСИТЬ ВСЕ ПРАВКИ', () => {
         this.store.resetAll();
         this.textarea.value = '';
-        this.say('правки сброшены');
+        this.status.textContent = 'правки сброшены';
         this.render();
       }),
     );
   }
 
-  private copy(text: string): void {
-    if (navigator.clipboard !== undefined && navigator.clipboard.writeText !== undefined) {
-      navigator.clipboard
-        .writeText(text)
-        .then(() => this.say('скопировано в буфер'))
-        .catch(() => this.say('не удалось скопировать, выдели вручную'));
-      return;
-    }
-    this.say('буфер недоступен, выдели вручную');
-  }
-
-  private say(text: string): void {
-    this.status.textContent = text;
-  }
-
   setVisible(visible: boolean): void {
     this.root.style.display = visible ? 'flex' : 'none';
     if (visible) {
-      this.status.textContent = '';
+      this.status.textContent = `правок: ${this.store.patchCount()}`;
       this.render();
-      this.say(`правок: ${this.store.patchCount()}`);
     }
   }
 
@@ -216,6 +190,8 @@ export class AdminScreen {
     if (this.tab === 'enemies') this.enemyTab.mount(this.body);
     else if (this.tab === 'balance') this.balanceTab.mount(this.body);
     else if (this.tab === 'cards') this.cardsTab.mount(this.body);
+    else if (this.tab === 'stats') this.statsTab.mount(this.body);
+    else if (this.tab === 'music') this.musicTab.mount(this.body);
     else this.body.appendChild(this.dataTab);
   }
 }
