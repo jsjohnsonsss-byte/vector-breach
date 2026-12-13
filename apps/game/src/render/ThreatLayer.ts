@@ -1,5 +1,11 @@
 import type { World } from '@vb/sim';
-import { KIND_SHARD, SHARD_STATE_AIM, tracePath, PATH_CAP, SHARD_STOP_DIST_Q } from '@vb/sim';
+import {
+  KIND_SHARD,
+  SHARD_STATE_AIM,
+  SHARD_STOP_DIST_Q,
+  PATH_CAP,
+  tracePath,
+} from '@vb/sim';
 import type { Batch } from '../gl/Batch';
 import { fillSegment, strokePolyline } from './NeonStroke';
 import type { Projection } from './Projection';
@@ -8,7 +14,8 @@ const BEAM_LEN_Q = SHARD_STOP_DIST_Q * 5;
 
 /**
  * Слой угроз: вражеские лазерные прицелы и маркеры опасности.
- * По правилу Главы 1 этот слой рисуется поверх всех эффектов.
+ * По правилу Главы 1 этот слой рисуется поверх всех эффектов,
+ * ядро линий — кристально белое, ореол — красный.
  */
 export class ThreatLayer {
   private readonly px = new Float64Array(PATH_CAP);
@@ -25,12 +32,18 @@ export class ThreatLayer {
       if (st.kind[i] !== KIND_SHARD) continue;
       if (st.aiState[i] !== SHARD_STATE_AIM) continue;
 
-      this.drawBeam(world, i, glow, pulse);
-      this.drawMarker(st.x[i], st.y[i], glow, pulse);
+      this.drawBeam(world, i, glow, core, pulse);
+      this.drawMarker(st.x[i], st.y[i], glow, core, pulse);
     }
   }
 
-  private drawBeam(world: World, i: number, glow: Batch, pulse: number): void {
+  private drawBeam(
+    world: World,
+    i: number,
+    glow: Batch,
+    core: Batch,
+    pulse: number,
+  ): void {
     const st = world.store;
 
     const packed = tracePath(
@@ -63,11 +76,20 @@ export class ThreatLayer {
       const fade = travelled > total ? 0.12 : 0.9;
       const a = fade * (0.45 + 0.35 * pulse);
 
-      fillSegment(glow, x0, y0, x1, y1, 2.4, 1.0, 0.1, 0.25, a);
+      // Ореол прицела.
+      fillSegment(glow, x0, y0, x1, y1, 5.0, 1.0, 0.1, 0.25, a * 0.55);
+      // Ярко-белое ядро — слой угроз читается поверх любого эффекта.
+      fillSegment(core, x0, y0, x1, y1, 1.4, 1.0, 0.55, 0.62, a);
     }
   }
 
-  private drawMarker(xQ: number, yQ: number, glow: Batch, pulse: number): void {
+  private drawMarker(
+    xQ: number,
+    yQ: number,
+    glow: Batch,
+    core: Batch,
+    pulse: number,
+  ): void {
     const px = this.proj.toScreenX(xQ);
     const py = this.proj.toScreenY(yQ);
     const r = 14 + 6 * pulse;
@@ -79,7 +101,7 @@ export class ThreatLayer {
       this.ring[k * 2 + 1] = py + Math.sin(a) * r;
     }
 
-    strokePolyline(glow, glow, this.ring, SIDES, true, {
+    strokePolyline(glow, core, this.ring, SIDES, true, {
       r: 1.0,
       g: 0.15,
       b: 0.3,
