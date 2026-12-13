@@ -24,6 +24,9 @@ export const PLAYER_RADIUS = 24;
 export const PLAYER_VISUAL_RADIUS = 28;
 export const PLAYER_MAX_HP = 5;
 
+/** Сколько тиков горит вспышка на стене. */
+export const WALL_FLASH_TICKS = 14;
+
 export interface WorldInit {
   runSeed?: number;
   arenaW?: number;
@@ -39,6 +42,10 @@ export class World {
   readonly rng: Rng[];
   readonly run: RunState;
   readonly obstacles = new ObstacleField();
+
+  /** Вспышка при ударе о стену: 0 — лево, 1 — верх, 2 — право, 3 — низ. */
+  readonly wallFlash = new Int32Array(4);
+
   readonly arenaW: number;
   readonly arenaH: number;
   readonly runSeed: number;
@@ -180,6 +187,7 @@ export class World {
     st.clear();
     this.playerIndex = -1;
     this.wallInsetQ = 0;
+    this.wallFlash.fill(0);
     this.obstacles.clear();
 
     const d = this.run;
@@ -261,7 +269,13 @@ export class World {
   }
 
   step(): void {
+    for (let i = 0; i < 4; i++) {
+      if (this.wallFlash[i] > 0) this.wallFlash[i]--;
+    }
+    this.obstacles.decay();
+
     stepWorld(this);
+
     if (this.run.restartRequested && canRestart(this)) this.restart();
   }
 
