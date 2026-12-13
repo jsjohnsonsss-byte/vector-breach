@@ -3,7 +3,6 @@ import { dot, length, normInto } from '../math/VecFx';
 import {
   FACTION_ENEMY,
   FACTION_PLAYER,
-  KIND_BOSS,
   KIND_PROJECTILE,
 } from '../core/EntityStore';
 import {
@@ -34,8 +33,9 @@ const best = new Float64Array(2);
 const fanDir = new Float64Array(2);
 
 export function pulseRadiusQ(w: World): number {
-  const r = contentRegistry.pulseRadiusQ() + mul(contentRegistry.pulseRadiusQ(), w.run.mods.parryRadiusBonusQ);
-  return scaled(r, w.run.bonuses.get('parryRadius'));
+  const baseR = contentRegistry.pulseRadiusQ();
+  const withCard = baseR + mul(baseR, w.run.mods.parryRadiusBonusQ);
+  return scaled(withCard, w.run.bonuses.get('parryRadius'));
 }
 
 export function pulseCooldownTicks(): number {
@@ -50,7 +50,6 @@ export function tryPulse(w: World): boolean {
   d.pulseCooldown = pulseCooldownTicks();
   d.pulseCount++;
 
-  // Импульс теперь реально бьёт: урон + оглушение + отброс.
   applyPulseDamage(w);
   resolvePulse(w);
   if (d.mods.arcTargets > 0) applyArc(w);
@@ -62,6 +61,7 @@ export function forcePulse(w: World): void {
   d.pulseTicks = PULSE_TICKS;
   d.pulseCooldown = pulseCooldownTicks();
   d.pulseCount++;
+
   applyPulseDamage(w);
   resolvePulse(w);
   if (d.mods.arcTargets > 0) applyArc(w);
@@ -72,7 +72,7 @@ export function updatePulse(w: World): void {
   resolvePulse(w);
 }
 
-/** Урон кольца по всем врагам в радиусе. */
+/** Урон кольца по всем врагам в радиусе + оглушение. */
 function applyPulseDamage(w: World): void {
   const st = w.store;
   const d = w.run;
@@ -133,7 +133,7 @@ function resolvePulse(w: World): void {
   }
 }
 
-/** «Дуговой разряд»: цепь от игрока по ближайшим врагам. */
+/** «Дуговой разряд»: цепь идёт от игрока к цели, затем от цели к следующей. */
 function applyArc(w: World): void {
   const st = w.store;
   const d = w.run;
@@ -177,7 +177,6 @@ function applyArc(w: World): void {
       d.arcCount++;
     }
 
-    // Цепь идёт от предыдущей цели, а не от игрока.
     fromX = st.x[bestIdx];
     fromY = st.y[bestIdx];
 
