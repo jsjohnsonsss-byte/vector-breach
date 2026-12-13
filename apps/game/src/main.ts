@@ -9,6 +9,8 @@ import { TrajectoryRenderer } from './render/TrajectoryRenderer';
 import { ThreatLayer } from './render/ThreatLayer';
 import { PulseRenderer } from './render/PulseRenderer';
 import { FieldRenderer } from './render/FieldRenderer';
+import { ArcRenderer } from './render/ArcRenderer';
+import { HealthBarRenderer } from './render/HealthBarRenderer';
 import { SectorTrackRenderer } from './render/SectorTrackRenderer';
 import { HudRenderer } from './render/HudRenderer';
 import { Projection } from './render/Projection';
@@ -78,6 +80,8 @@ function boot(): void {
   const threats = new ThreatLayer(proj);
   const pulses = new PulseRenderer(proj);
   const fields = new FieldRenderer(proj);
+  const arcs = new ArcRenderer(proj);
+  const bars = new HealthBarRenderer(proj);
   const sectorTrack = new SectorTrackRenderer();
   const hud = new HudRenderer(proj);
   const worldPanel = new WorldPanel(host, det);
@@ -89,7 +93,6 @@ function boot(): void {
   });
   new InputSampler(canvas, (kind, sx, sy) => quantizer.on(kind, sx, sy));
 
-  // Аудио разблокируется первым же касанием (требование WebView).
   const unlockAudio = (): void => audio.unlock();
   canvas.addEventListener('pointerdown', unlockAudio, { passive: true });
   window.addEventListener('pointerdown', unlockAudio, { passive: true });
@@ -170,6 +173,7 @@ function boot(): void {
     terminal.hide();
     menuButton.setVisible(true);
 
+    audio.unlock();
     audio.setMode('run');
     audioBridge.reset(world);
     pushVolumes();
@@ -261,7 +265,6 @@ function boot(): void {
       }
     }
 
-    // Громкости подтягиваются раз в полсекунды — настройки меняются редко.
     volAcc += rawMs;
     if (volAcc >= 500) {
       volAcc = 0;
@@ -271,8 +274,9 @@ function boot(): void {
     audio.update(rawMs, {
       aiming: world.run.aiming,
       overdriveMult: world.run.overdriveQ / 1024,
-      running: screen === 'run' && !world.run.pendingCardPick && !world.run.pendingTerminal,
+      running: screen === 'run' && !world.run.dead,
       dead: world.run.dead,
+      sector: world.run.sectorIndex,
     });
 
     fpsAccum += rawMs;
@@ -330,6 +334,17 @@ function boot(): void {
     bCore.begin();
     entities.draw(world, bFill, bGlow, bCore, pulse);
     hud.drawCharges(world, bGlow, pulse);
+    hud.drawHealth(world, bFill, bGlow, bCore);
+    bFill.flush('normal', w, h);
+    bGlow.flush('add', w, h);
+    bCore.flush('add', w, h);
+    draws += bFill.drawCalls + bGlow.drawCalls + bCore.drawCalls;
+    verts += bFill.vertexCount + bGlow.vertexCount + bCore.vertexCount;
+
+    bFill.begin();
+    bGlow.begin();
+    bCore.begin();
+    bars.draw(world, bFill, bGlow, bCore);
     bFill.flush('normal', w, h);
     bGlow.flush('add', w, h);
     bCore.flush('add', w, h);
@@ -339,6 +354,14 @@ function boot(): void {
     bGlow.begin();
     bCore.begin();
     pulses.draw(world, bGlow, bCore);
+    bGlow.flush('add', w, h);
+    bCore.flush('add', w, h);
+    draws += bGlow.drawCalls + bCore.drawCalls;
+    verts += bGlow.vertexCount + bCore.vertexCount;
+
+    bGlow.begin();
+    bCore.begin();
+    arcs.draw(world, bGlow, bCore);
     bGlow.flush('add', w, h);
     bCore.flush('add', w, h);
     draws += bGlow.drawCalls + bCore.drawCalls;
