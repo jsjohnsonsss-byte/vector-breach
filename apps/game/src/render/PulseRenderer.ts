@@ -1,5 +1,5 @@
 import type { World } from '@vb/sim';
-import { PULSE_COOLDOWN_TICKS, PULSE_RADIUS_Q, PULSE_TICKS } from '@vb/sim';
+import { PARRY_FLASH_TICKS, PULSE_COOLDOWN_TICKS, PULSE_RADIUS_Q, PULSE_TICKS } from '@vb/sim';
 import type { Batch } from '../gl/Batch';
 import type { Projection } from './Projection';
 import { strokePolyline } from './NeonStroke';
@@ -9,8 +9,8 @@ const RING_SIDES = 24;
 const DASH_COUNT = 12;
 
 /**
- * Кольцо импульса: расширяющийся циан при тапе; после — тусклое серое
- * пунктирное кольцо оставшейся перезарядки (Глава 2.5).
+ * Кольцо импульса, пунктир перезарядки и вспышка подтверждения
+ * парирования в точке отражения снаряда.
  */
 export class PulseRenderer {
   private readonly ring = new Float64Array(RING_SIDES * 2);
@@ -18,6 +18,8 @@ export class PulseRenderer {
   constructor(private readonly proj: Projection) {}
 
   draw(world: World, glow: Batch, core: Batch): void {
+    this.drawParryFlash(world, glow, core);
+
     const st = world.store;
     const d = world.run;
     const p = world.playerIndex;
@@ -28,8 +30,7 @@ export class PulseRenderer {
 
     if (d.pulseTicks > 0) {
       const t = 1 - d.pulseTicks / PULSE_TICKS;
-      const r =
-        this.proj.metersToPx(PULSE_RADIUS_Q / Q) * (0.55 + 0.45 * t);
+      const r = this.proj.metersToPx(PULSE_RADIUS_Q / Q) * (0.55 + 0.45 * t);
       this.circle(px, py, r);
       const a = 0.85 * (1 - t);
       strokePolyline(glow, core, this.ring, RING_SIDES, true, {
@@ -64,6 +65,29 @@ export class PulseRenderer {
         });
       }
     }
+  }
+
+  /** Бело-циановое кольцо в точке успешного парирования. */
+  private drawParryFlash(world: World, glow: Batch, core: Batch): void {
+    const d = world.run;
+    if (d.parryFlashTicks <= 0) return;
+
+    const t = 1 - d.parryFlashTicks / PARRY_FLASH_TICKS;
+    const cx = this.proj.toScreenX(d.parryFlashX);
+    const cy = this.proj.toScreenY(d.parryFlashY);
+    const r = this.proj.metersToPx(26) * (0.4 + 1.6 * t);
+    const a = 0.95 * (1 - t);
+
+    this.circle(cx, cy, r);
+    strokePolyline(glow, core, this.ring, RING_SIDES, true, {
+      r: 0.55,
+      g: 1.0,
+      b: 1.0,
+      width: 3,
+      glowWidth: 22,
+      glowAlpha: a,
+      coreAlpha: Math.min(1, a + 0.4),
+    });
   }
 
   private circle(cx: number, cy: number, r: number): void {
