@@ -22,6 +22,7 @@ import { StatsOverlay } from './ui/StatsOverlay';
 import { OverdriveHud } from './ui/OverdriveHud';
 import { DeathOverlay } from './ui/DeathOverlay';
 import { RunMenuButton } from './ui/RunMenuButton';
+import { ContentPanel } from './ui/ContentPanel';
 import { HubScreen } from './screens/HubScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { CardPickScreen } from './screens/CardPickScreen';
@@ -34,6 +35,8 @@ import { FixedClock } from './game/FixedClock';
 import { InputSampler } from './game/InputSampler';
 import { InputQuantizer } from './game/InputQuantizer';
 import { AudioBridge } from './game/AudioBridge';
+import { LocalApi } from './net/LocalApi';
+import { ConfigService } from './net/ConfigService';
 
 const RUN_SEED = 20261213;
 
@@ -87,6 +90,7 @@ function boot(): void {
   const worldPanel = new WorldPanel(host, det);
   const stats = new StatsOverlay(host);
   const overdrive = new OverdriveHud(host);
+  const contentPanel = new ContentPanel(host);
 
   const quantizer = new InputQuantizer(world.commands, (sx, sy, out) => {
     proj.toArenaQ(sx, sy, out);
@@ -96,6 +100,27 @@ function boot(): void {
   const unlockAudio = (): void => audio.unlock();
   canvas.addEventListener('pointerdown', unlockAudio, { passive: true });
   window.addEventListener('pointerdown', unlockAudio, { passive: true });
+
+  // Контент-как-данные: пак накладывается на реестр при старте.
+  contentPanel.setPending();
+  const configService = new ConfigService();
+  void configService
+    .load(new LocalApi())
+    .then((res) => {
+      contentPanel.set({
+        version: res.version,
+        enemies: res.enemies,
+        fromCache: res.fromCache,
+        errors: res.errors,
+      });
+      console.info(
+        `[content] v${res.version} enemies=${res.enemies} cache=${res.fromCache} errors=${res.errors.length}`,
+      );
+    })
+    .catch((err: unknown) => {
+      console.error('[content] загрузка не удалась', err);
+      contentPanel.set({ version: 0, enemies: 0, fromCache: false, errors: ['загрузка не удалась'] });
+    });
 
   let screen: ScreenId = 'hub';
   let deathCommitted = false;
