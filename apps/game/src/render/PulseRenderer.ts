@@ -1,5 +1,10 @@
 import type { World } from '@vb/sim';
-import { PARRY_FLASH_TICKS, PULSE_COOLDOWN_TICKS, PULSE_RADIUS_Q, PULSE_TICKS } from '@vb/sim';
+import {
+  PARRY_FLASH_TICKS,
+  PULSE_TICKS,
+  pulseCooldownTicks,
+  pulseRadiusQ,
+} from '@vb/sim';
 import type { Batch } from '../gl/Batch';
 import type { Projection } from './Projection';
 import { strokePolyline } from './NeonStroke';
@@ -9,8 +14,8 @@ const RING_SIDES = 24;
 const DASH_COUNT = 12;
 
 /**
- * Кольцо импульса, пунктир перезарядки и вспышка подтверждения
- * парирования в точке отражения снаряда.
+ * Кольцо импульса, пунктир перезарядки и вспышка парирования.
+ * Радиус и кулдаун приходят из баланса, поэтому их правка видна сразу.
  */
 export class PulseRenderer {
   private readonly ring = new Float64Array(RING_SIDES * 2);
@@ -30,7 +35,7 @@ export class PulseRenderer {
 
     if (d.pulseTicks > 0) {
       const t = 1 - d.pulseTicks / PULSE_TICKS;
-      const r = this.proj.metersToPx(PULSE_RADIUS_Q / Q) * (0.55 + 0.45 * t);
+      const r = this.proj.metersToPx(pulseRadiusQ(world) / Q) * (0.55 + 0.45 * t);
       this.circle(px, py, r);
       const a = 0.85 * (1 - t);
       strokePolyline(glow, core, this.ring, RING_SIDES, true, {
@@ -46,7 +51,8 @@ export class PulseRenderer {
     }
 
     if (d.pulseCooldown > 0) {
-      const frac = d.pulseCooldown / PULSE_COOLDOWN_TICKS;
+      const total = Math.max(1, pulseCooldownTicks());
+      const frac = d.pulseCooldown / total;
       const r = Math.max(12, this.proj.metersToPx(st.radius[p] / Q) + 12);
       const span = (Math.PI * 2) / DASH_COUNT;
       const len = span * 0.45 * frac + 0.05;
@@ -67,7 +73,6 @@ export class PulseRenderer {
     }
   }
 
-  /** Бело-циановое кольцо в точке успешного парирования. */
   private drawParryFlash(world: World, glow: Batch, core: Batch): void {
     const d = world.run;
     if (d.parryFlashTicks <= 0) return;
