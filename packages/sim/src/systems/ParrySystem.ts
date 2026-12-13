@@ -1,21 +1,21 @@
-import { fromInt, mul } from '../math/Fx';
+import { fromFloat, fromInt, mul } from '../math/Fx';
 import { dot, length, normInto } from '../math/VecFx';
 import {
   FACTION_ENEMY,
   FACTION_PLAYER,
   KIND_PROJECTILE,
 } from '../core/EntityStore';
-import { PROJ_PARRY_DAMAGE_Q, PROJ_SPEED_RETURN_Q } from './ProjectileSystem';
+import { PROJ_PARRY_DAMAGE_Q, PROJ_SPEED_RETURN_Q, spawnProjectile } from './ProjectileSystem';
 import { OVERDRIVE_PARRY_Q, bumpOverdrive } from './OverdriveSystem';
+import { SYN_CHRONO, hasSynergy } from '../cards/CardSystem';
+import { hurtEnemy, killEnemy } from './DamageSystem';
 import type { World } from '../core/World';
 
-out; // заглушка, чтобы не ломать порядок импортов при последующих правках
 export const PULSE_RADIUS_Q = fromInt(130);
 export const PULSE_TICKS = 19;
 export const PULSE_COOLDOWN_TICKS = 90;
 export const PARRY_HISTORY_TICKS = 6;
 export const HITSTOP_TICKS = 7;
-/** Сколько тиков живёт вспышка подтверждения парирования. */
 export const PARRY_FLASH_TICKS = 16;
 
 const COS_45_Q = 724;
@@ -23,6 +23,7 @@ const COS_45_Q = 724;
 const base = new Float64Array(2);
 const candidate = new Float64Array(2);
 const best = new Float64Array(2);
+const fanDir = new Float64Array(2);
 
 export function tryPulse(w: World): boolean {
   const d = w.run;
@@ -31,13 +32,26 @@ export function tryPulse(w: World): boolean {
   d.pulseTicks = PULSE_TICKS;
   d.pulseCooldown = PULSE_COOLDOWN_TICKS;
   resolvePulse(w);
+  if (d.mods.arcTargets > 0) applyArc(w);
   return true;
 }
 
-/** Кольцо активно весь срок жизни — окно не обрезается одним тиком. */
+/** Бесплатный импульс от «Перегрузки конденсатора». */
+export function forcePulse(w: World): void {
+  const d = w.run;
+  d.pulseTicks = PULSE_TICKS;
+  d.pulseCooldown = PULSE_COOLDOWN_TICKS;
+  resolvePulse(w);
+  if (d.mods.arcTargets > 0) applyArc(w);
+}
+
 export function updatePulse(w: World): void {
   if (w.run.pulseTicks <= 0) return;
   resolvePulse(w);
+}
+
+function pulseRadiusQ(w: World): number {
+  return PULSE_RADIUS_Q + mul(PULSE_RADIUS_Q, w.run.mods.parryRadiusBonusQ);
 }
 
 function resolvePulse(w: World): void {
@@ -48,7 +62,7 @@ function resolvePulse(w: World): void {
 
   const px = st.x[player];
   const py = st.y[player];
-  const reach = PULSE_RADIUS_Q;
+  const reach = pulseRadiusQ(w);
 
   for (let i = 0; i < st.capacity; i++) {
     if (st.alive[i] === 0) continue;
@@ -58,9 +72,8 @@ function resolvePulse(w: World): void {
     let hit = false;
     const rr = reach + st.radius[i];
 
-    if (length(px - st.x[i], py - st.y[i]) <= rr) {
-      hit = true;
-    } else {
+    if (length(px - st.x[i], py - st.y[i]) <= rr) hit = true;
+    else {
       const ages = Math.min(d.trail.count(i), PARRY_HISTORY_TICKS);
       for (let age = 0; age < ages; age++) {
         if (length(px - d.trail.x(i, age), py - d.trail.y(i, age)) <= rr) {
@@ -74,11 +87,51 @@ function resolvePulse(w: World): void {
   }
 }
 
+/** «Дуговой разряд»: молния по ближайшим врагам в радиусе 300. */
+function applyArc(w: World): void {
+  const st = w.store;
+  const d = w.run;
+  const p = w.playerIndex;
+  if (p < 0) return;
+
+  const px = st.x[p];
+  const py = st.y[p];
+  const reach = fromInt(300);
+
+  for (let n = 0; n < d.mods.arcTargets; n++) {
+    let bestIdx = -1;
+    let bestDist = 0;
+
+    for (let i = 0; i < st.capacity; i++) {
+      if (st.alive[i] === 0) continue;
+      if (st.faction[i] !== FACTION_ENEMY) continue;
+      if (st.kind[i] === KIND_PROJECTILE) continue;
+      if (st.flash[i] > 4) continue;
+
+      const dist = length(px - st.x[i], py - st.y[i]);
+      if (dist > reach) continue;
+      if (bestIdx < 0 || dist < bestDist) {
+        bestIdx = i;
+        bestDist = dist;
+      }
+    }
+
+    if (bestIdx < 0) return;
+
+    hurtEnemy(w, bestIdx, d.mods.arcDamageQ);
+    if (st.hp[bestIdx] <= 0) killEnemy(w, bestIdx, false);
+  }
+}
+
+/** Автоматическое отражение (синергия «Шаровая молния»). */
+export function autoReflect(w: World, i: number): void {
+  reflect(w, i);
+}
+
 function reflect(w: World, i: number): void {
   const st = w.store;
   const d = w.run;
 
-  // Вспышка в точке отражения — видимое подтверждение успеха.
   d.parryFlashTicks = PARRY_FLASH_TICKS;
   d.parryFlashX = st.x[i];
   d.parryFlashY = st.y[i];
@@ -103,6 +156,33 @@ function reflect(w: World, i: number): void {
   d.parryCount++;
   d.hitStopTicks = HITSTOP_TICKS;
   bumpOverdrive(w, OVERDRIVE_PARRY_Q);
+
+  // «Зеркальный протокол»: веер дополнительных снарядов + сброс КД.
+  if (d.mods.parryFan > 1) {
+    for (let k = 1; k < d.mods.parryFan; k++) {
+      const ang = (k - (d.mods.parryFan - 1) / 2) * 0.32;
+      const cs = Math.cos(ang);
+      const sn = Math.sin(ang);
+      fanDir[0] = Math.round(tx * cs - ty * sn);
+      fanDir[1] = Math.round(tx * sn + ty * cs);
+      normInto(fanDir, 0, fanDir[0], fanDir[1]);
+      spawnProjectile(
+        w,
+        st.x[i],
+        st.y[i],
+        fanDir[0],
+        fanDir[1],
+        PROJ_SPEED_RETURN_Q * 1.3,
+        PROJ_PARRY_DAMAGE_Q,
+        FACTION_PLAYER,
+        300,
+      );
+    }
+  }
+  if (d.mods.parryResetPulse) d.pulseCooldown = 0;
+
+  // «Хроно-резонанс»: заморозка врагов на 1.2 секунды.
+  if (hasSynergy(w, SYN_CHRONO)) d.freezeTicks = 144;
 }
 
 function findTarget(
@@ -123,7 +203,6 @@ function findTarget(
 
     normInto(candidate, 0, st.x[j] - fromX, st.y[j] - fromY);
     if (candidate[0] === 0 && candidate[1] === 0) continue;
-
     if (dot(candidate[0], candidate[1], dirX, dirY) < COS_45_Q) continue;
 
     const dist = length(st.x[j] - fromX, st.y[j] - fromY);
