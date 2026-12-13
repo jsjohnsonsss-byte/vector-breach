@@ -3,10 +3,11 @@ import type { World } from '../core/World';
 
 export const HIT_X = 1;
 export const HIT_Y = 2;
+export const OBSTACLE_FLASH_TICKS = 16;
 
 /**
- * Выталкивание сущности из барьеров. Возвращает маску осей, по которым
- * было столкновение: рывок использует её, чтобы отразить направление.
+ * Выталкивание из плит. Возвращает маску осей столкновения, чтобы рывок
+ * отразился, и записывает вспышку плиты — она видна в рендере.
  */
 export function resolveObstacles(w: World, i: number): number {
   const st = w.store;
@@ -39,12 +40,14 @@ export function resolveObstacles(w: World, i: number): number {
       st.vy[i] = dy >= 0 ? Math.abs(st.vy[i]) : -Math.abs(st.vy[i]);
       mask |= HIT_Y;
     }
+
+    f.rectFlash[k] = OBSTACLE_FLASH_TICKS;
   }
 
   return mask;
 }
 
-/** Ловушки: касание снимает грань, если игрок не в неуязвимости. */
+/** Ловушки: касание снимает грань. */
 export function applyHazards(w: World): void {
   const d = w.run;
   const st = w.store;
