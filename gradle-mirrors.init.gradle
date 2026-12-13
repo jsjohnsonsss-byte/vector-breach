@@ -1,0 +1,28 @@
+// Зеркала Maven Central: GitHub Actions ходит с общих IP и получает
+// HTTP 429 от repo.maven.apache.org. Сначала пробуем зеркала, и только
+// потом оригинал. На состав зависимостей это не влияет — те же артефакты.
+
+gradle.beforeSettings { settings ->
+    settings.pluginManagement.repositories {
+        maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' }
+        maven { url = 'https://maven.aliyun.com/repository/central' }
+        google()
+        gradlePluginPortal()
+    }
+}
+
+gradle.allprojects { proj ->
+    proj.buildscript.repositories {
+        maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' }
+        maven { url = 'https://maven.aliyun.com/repository/central' }
+        google()
+        mavenCentral()
+    }
+
+    proj.repositories {
+        maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' }
+        maven { url = 'https://maven.aliyun.com/repository/central' }
+        google()
+        mavenCentral()
+    }
+}
