@@ -1,6 +1,6 @@
 import { ONE, div, fromFloat, fromInt, mul } from '../math/Fx';
 import { normInto } from '../math/VecFx';
-import { wrapAngle, KIND_PLAYER } from '../core/EntityStore';
+import { wrapAngle } from '../core/EntityStore';
 import type { World } from '../core/World';
 import { DASH_SPEED_Q, OVERHEAT_STREAK, endDash } from './DashSystem';
 
@@ -33,13 +33,35 @@ export function moveEntity(w: World, i: number): void {
   st.angle[i] = wrapAngle(st.angle[i] + st.spin[i]);
 }
 
+/**
+ * Границы арены с учётом сжатия стен: отступ одинаков со всех сторон.
+ * Если стены сошлись сильнее, чем позволяет радиус, сущность ставится
+ * в центр — летальный исход обрабатывает RunDirector.
+ */
 function bounceWalls(w: World, i: number): void {
   const st = w.store;
   const r = st.radius[i];
-  const minX = r;
-  const maxX = w.arenaW - r;
-  const minY = r;
-  const maxY = w.arenaH - r;
+  const inset = w.wallInsetQ;
+
+  let minX = inset + r;
+  let maxX = w.arenaW - inset - r;
+  let minY = inset + r;
+  let maxY = w.arenaH - inset - r;
+
+  if (maxX < minX) {
+    const c = w.arenaW >> 1;
+    st.x[i] = c;
+    st.vx[i] = 0;
+    minX = c;
+    maxX = c;
+  }
+  if (maxY < minY) {
+    const c = w.arenaH >> 1;
+    st.y[i] = c;
+    st.vy[i] = 0;
+    minY = c;
+    maxY = c;
+  }
 
   if (st.x[i] < minX) {
     st.x[i] = minX + (minX - st.x[i]);
@@ -77,10 +99,18 @@ export function dashStep(w: World): void {
   let vy = mul(d.dashDY, DASH_SPEED_Q);
 
   const r = st.radius[i];
-  const minX = r;
-  const maxX = w.arenaW - r;
-  const minY = r;
-  const maxY = w.arenaH - r;
+  const inset = w.wallInsetQ;
+  const minX = inset + r;
+  const maxX = w.arenaW - inset - r;
+  const minY = inset + r;
+  const maxY = w.arenaH - inset - r;
+
+  if (maxX <= minX || maxY <= minY) {
+    st.x[i] = w.arenaW >> 1;
+    st.y[i] = w.arenaH >> 1;
+    endDash(w);
+    return;
+  }
 
   let remQ = ONE;
   let bounces = 0;
@@ -203,5 +233,4 @@ function registerWallHit(w: World, side: number): void {
   endDash(w);
   st.vx[i] = mul(scratch[0], OVERHEAT_PUSH_Q);
   st.vy[i] = mul(scratch[1], OVERHEAT_PUSH_Q);
-  void KIND_PLAYER;
 }
