@@ -1,3 +1,5 @@
+import { ProjectileTrail } from './ProjectileTrail';
+
 /** Ёмкость буфера предпросмотра траектории (точек). */
 export const PATH_CAP = 96;
 
@@ -39,14 +41,33 @@ export class RunState {
   deathTicks = 0;
   restartRequested = false;
 
+  // — Импульс и парирование —
+  /** Остаток жизни кольца импульса (0.16 с = 19 тиков). */
+  pulseTicks = 0;
+  /** Перезарядка импульса (0.75 с = 90 тиков). */
+  pulseCooldown = 0;
+  /** Успешных парирований за забег. */
+  parryCount = 0;
+  /** Остановка кадра для акцента удара (0.06 с = 7 тиков). */
+  hitStopTicks = 0;
+
   // — Счёт забега —
   kills = 0;
   score = 0;
   spawnCooldownTicks = 0;
+  /** Номер волны: каждая третья — со Снайпером-Призмой. */
+  waveIndex = 0;
+
+  // — История позиций снарядов для парирования —
+  readonly trail: ProjectileTrail;
 
   // — Предпросмотр траектории —
   readonly pathX = new Float64Array(PATH_CAP);
   readonly pathY = new Float64Array(PATH_CAP);
   pathCount = 0;
   pathBounces = 0;
+
+  constructor(entityCapacity: number) {
+    this.trail = new ProjectileTrail(entityCapacity);
+  }
 }
