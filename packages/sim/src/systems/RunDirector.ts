@@ -158,12 +158,12 @@ export function advanceSector(w: World): void {
   d.holeCooldown = 90;
 
   const bossSector = d.sectorIndex % 5 === 0;
-  d.sectorTargetKills = bossSector ? 1 : d.sectorTargetKills + contentRegistry.killStep();
-  d.sectorTicks = def.sectorSeconds > 0
-    ? def.sectorSeconds * 120
-    : bossSector
-      ? contentRegistry.bossSectorTicks()
-      : contentRegistry.sectorTicks();
+  const step = contentRegistry.targetStepFor(d.mode);
+  d.sectorTargetKills = bossSector ? 1 : d.sectorTargetKills + step;
+
+  if (def.sectorSeconds > 0) d.sectorTicks = def.sectorSeconds * 120;
+  else if (bossSector) d.sectorTicks = contentRegistry.bossSectorTicks();
+  else d.sectorTicks = contentRegistry.sectorTicksFor(d.mode);
 
   d.sectorCleared = false;
   d.sectorClearTicks = 0;
@@ -173,6 +173,5 @@ export function advanceSector(w: World): void {
 
   w.wallInsetQ = 0;
 
-  // Новый уровень — новая расстановка барьеров и ловушек.
   generateObstacles(w);
 }
