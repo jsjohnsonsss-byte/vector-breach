@@ -5,7 +5,10 @@ export const MODE_HORDE = 3;
 export const MODE_PUZZLE = 4;
 export const MODE_BOSS_RUSH = 5;
 export const MODE_DUEL = 6;
-export const MODE_COUNT = 7;
+export const MODE_DAILY = 7;
+export const MODE_MUTATOR = 8;
+export const MODE_SANDBOX = 9;
+export const MODE_COUNT = 10;
 
 export interface ModeDef {
   id: number;
@@ -25,7 +28,7 @@ export const MODE_DEFS: ModeDef[] = [
     sectorCap: 10, sectorSeconds: 0, bossRush: false, clearToWin: false,
   },
   {
-    id: MODE_ENDLESS, key: 'endless', name: 'ЭТАПЫ',
+    id: MODE_ENDLESS, key: 'stages', name: 'ЭТАПЫ',
     hint: 'Этапы по 10 уровней. Чем глубже, тем злее арена',
     sectorCap: 0, sectorSeconds: 0, bossRush: false, clearToWin: false,
   },
@@ -54,6 +57,21 @@ export const MODE_DEFS: ModeDef[] = [
     hint: 'Гонка против призрака своего лучшего забега',
     sectorCap: 10, sectorSeconds: 0, bossRush: false, clearToWin: false,
   },
+  {
+    id: MODE_DAILY, key: 'daily', name: 'ВЗЛОМ ДНЯ',
+    hint: 'Один сид на весь мир. Одна попытка в сутки',
+    sectorCap: 10, sectorSeconds: 0, bossRush: false, clearToWin: false,
+  },
+  {
+    id: MODE_MUTATOR, key: 'mutator', name: 'АНОМАЛИЯ ДНЯ',
+    hint: 'Забег с изменёнными правилами и бонусом к награде',
+    sectorCap: 10, sectorSeconds: 0, bossRush: false, clearToWin: false,
+  },
+  {
+    id: MODE_SANDBOX, key: 'sandbox', name: 'ПЕСОЧНИЦА',
+    hint: 'Бессмертие и плотный поток. Для проверки идей',
+    sectorCap: 0, sectorSeconds: 0, bossRush: false, clearToWin: false,
+  },
 ];
 
 export function modeById(id: number): ModeDef {
@@ -71,7 +89,6 @@ export interface DifficultyDef {
   rewardQ: number;
 }
 
-/** Названия в духе игры вместо «легко/сложно». */
 export const DIFFICULTIES: DifficultyDef[] = [
   { id: 0, key: 'guest', name: 'ГОСТЬ', hint: 'Враги тоньше и медленнее', hpQ: 717, speedQ: 870, rewardQ: 614 },
   { id: 1, key: 'operator', name: 'ОПЕРАТОР', hint: 'Штатный режим', hpQ: 1024, speedQ: 1024, rewardQ: 1024 },
@@ -85,7 +102,6 @@ export function difficultyById(id: number): DifficultyDef {
   return DIFFICULTIES[1];
 }
 
-/** Этап: по 10 уровней в каждом. */
 export const LEVELS_PER_STAGE = 10;
 
 export function stageOf(level: number): number {
