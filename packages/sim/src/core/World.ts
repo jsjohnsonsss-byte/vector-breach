@@ -6,7 +6,6 @@ import { RunState } from './RunState';
 import { stepWorld } from './Tick';
 import { spawnShard } from '../systems/SpawnSystem';
 import { canRestart } from '../systems/DamageSystem';
-import { MAX_CHARGES } from '../systems/DashSystem';
 import { OVERDRIVE_MIN_Q } from '../systems/OverdriveSystem';
 import { sidesForHp } from '../rules/hpFigures';
 import { addCard, recompute, rollOffers } from '../cards/CardSystem';
@@ -24,7 +23,7 @@ export const PLAYER_RADIUS = 24;
 export const PLAYER_VISUAL_RADIUS = 28;
 export const PLAYER_MAX_HP = 5;
 
-/** Сколько тиков горит вспышка на стене. */
+/** Тики жизни вспышки на стене. */
 export const WALL_FLASH_TICKS = 14;
 
 export interface WorldInit {
@@ -42,8 +41,6 @@ export class World {
   readonly rng: Rng[];
   readonly run: RunState;
   readonly obstacles = new ObstacleField();
-
-  /** Вспышка при ударе о стену: 0 — лево, 1 — верх, 2 — право, 3 — низ. */
   readonly wallFlash = new Int32Array(4);
 
   readonly arenaW: number;
@@ -67,16 +64,18 @@ export class World {
     this.arenaW = init?.arenaW ?? fromInt(DEFAULT_ARENA_W);
     this.arenaH = init?.arenaH ?? fromInt(DEFAULT_ARENA_H);
 
-    const mode = init?.mode ?? MODE_CAMPAIGN;
+    const modeId = modeById(init?.mode ?? MODE_CAMPAIGN).id;
     const diff = difficultyById(init?.difficulty ?? 1);
+    const mp = contentRegistry.modeParams(modeId);
+
     this.diffHpQ = diff.hpQ;
-    this.diffSpeedQ = diff.speedQ;
-    this.diffRewardQ = diff.rewardQ;
+    this.diffSpeedQ = Math.floor((diff.speedQ * mp.aggressionQ) / 1024);
+    this.diffRewardQ = Math.floor((diff.rewardQ * mp.cashMulQ) / 1024);
 
     this.store = new EntityStore();
     this.commands = new CommandBuffer();
     this.run = new RunState(this.store.capacity);
-    this.run.mode = modeById(mode).id;
+    this.run.mode = modeId;
     this.run.difficulty = diff.id;
     this.run.startLevel = Math.max(1, init?.startLevel ?? 1);
 
@@ -86,8 +85,11 @@ export class World {
     this.rng = rng;
 
     recompute(this);
-    this.run.sectorTicks = contentRegistry.sectorTicks();
-    this.run.sectorTargetKills = contentRegistry.baseKills();
+
+    this.run.maxCharges = contentRegistry.chargesFor(modeId);
+    this.run.charges = this.run.maxCharges;
+    this.run.sectorTicks = contentRegistry.sectorTicksFor(modeId);
+    this.run.sectorTargetKills = contentRegistry.targetBaseFor(modeId);
 
     this.spawnPlayer();
     applyModeStart(this);
@@ -191,8 +193,8 @@ export class World {
     this.obstacles.clear();
 
     const d = this.run;
-    d.charges = MAX_CHARGES;
-    d.maxCharges = MAX_CHARGES;
+    d.maxCharges = contentRegistry.chargesFor(d.mode);
+    d.charges = d.maxCharges;
     d.rechargeTicks = 0;
     d.dashTicks = 0;
     d.dashBounces = 0;
@@ -227,7 +229,7 @@ export class World {
     d.arcCount = 0;
     d.sectorIndex = 1;
     d.sectorKills = 0;
-    d.sectorTargetKills = contentRegistry.baseKills();
+    d.sectorTargetKills = contentRegistry.targetBaseFor(d.mode);
     d.sectorCleared = false;
     d.sectorClearTicks = 0;
     d.compressing = false;
@@ -259,7 +261,7 @@ export class World {
 
     recompute(this);
 
-    d.sectorTicks = contentRegistry.sectorTicks();
+    d.sectorTicks = contentRegistry.sectorTicksFor(d.mode);
 
     this.spawnPlayer();
     applyModeStart(this);
