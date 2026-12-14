@@ -1,8 +1,3 @@
-/**
- * Контракт обмена с серверной частью. Локальный адаптер реализует его
- * целиком, поэтому замена на HTTP — замена одной реализации.
- */
-
 export interface ContentManifest {
   version: number;
   etag: string;
@@ -27,7 +22,6 @@ export interface SubmitPayload {
   sector: number;
   kills: number;
   parries: number;
-  /** Прошёл ли забег локальную проверку реплея. */
   verified: boolean;
 }
 
@@ -44,7 +38,6 @@ export interface LeaderboardEntry {
   sector: number;
   at: number;
   verified: boolean;
-  /** Эталонный ориентир, а не живой игрок. */
   ref: boolean;
 }
 
@@ -53,6 +46,7 @@ export interface ApiClient {
   getEnemyPack(): Promise<unknown>;
   getBalance(): Promise<unknown>;
   getCardPack(): Promise<unknown>;
+  getModePack(): Promise<unknown>;
 
   getAccount(): Promise<AccountProfile>;
   renameAccount(nickname: string): Promise<AccountProfile>;
