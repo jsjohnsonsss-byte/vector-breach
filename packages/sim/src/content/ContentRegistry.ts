@@ -1,25 +1,28 @@
 import { fromInt } from '../math/Fx';
 import { applyCardTexts } from '../cards/registry';
 import { KIND_BOSS, KIND_NPC } from '../core/EntityStore';
-import { DEFAULT_BALANCE, DEFAULT_ENEMIES } from './DefaultContent';
+import {
+  DEFAULT_BALANCE,
+  DEFAULT_ENEMIES,
+  DEFAULT_MODE_PARAMS,
+} from './DefaultContent';
+import { clampModeParams, paramsById, type ModeParams } from '../modes/ModeParams';
 import type { BalanceNumbers, CardTextData, EnemyStats } from './ContentTypes';
 
 const TICKS = 120;
 
-/**
- * Реестр активного контента. Классические архетипы лежат в byKind,
- * блочные НПС — в отдельном массиве npcs, ссылка идёт через defIndex.
- */
 export class ContentRegistry {
   balance: BalanceNumbers = DEFAULT_BALANCE;
   enemyVersion = 0;
   balanceVersion = 0;
   cardVersion = 0;
+  modeVersion = 0;
   errors: string[] = [];
 
   private byKind: Array<EnemyStats | null> = [];
   private ordered: EnemyStats[] = [];
   private npcs: EnemyStats[] = [];
+  private modes: ModeParams[] = DEFAULT_MODE_PARAMS.map((p) => ({ ...p }));
 
   constructor() {
     this.applyEnemies(DEFAULT_ENEMIES);
@@ -56,6 +59,20 @@ export class ContentRegistry {
     this.cardVersion++;
   }
 
+  /** Наложение пака режимов на встроенные значения. */
+  applyModes(list: ModeParams[]): void {
+    const base = DEFAULT_MODE_PARAMS.map((p) => ({ ...p }));
+
+    for (const p of list) {
+      const idx = base.findIndex((b) => b.id === p.id);
+      if (idx < 0) continue;
+      base[idx] = clampModeParams({ ...base[idx], ...p });
+    }
+
+    this.modes = base;
+    this.modeVersion++;
+  }
+
   enemy(kind: number): EnemyStats | null {
     if (kind < 0 || kind >= this.byKind.length) return null;
     return this.byKind[kind];
@@ -70,14 +87,12 @@ export class ContentRegistry {
     return this.npcs.length;
   }
 
-  /** Все включённые НПС. */
   npcList(): EnemyStats[] {
     const out: EnemyStats[] = [];
     for (const e of this.npcs) if (e.enabled) out.push(e);
     return out;
   }
 
-  /** Индекс НПС в массиве (для defIndex при спавне). */
   npcIndexOf(def: EnemyStats): number {
     for (let i = 0; i < this.npcs.length; i++) {
       if (this.npcs[i].id === def.id) return i;
@@ -119,6 +134,55 @@ export class ContentRegistry {
     const e = this.enemy(kind);
     return e === null ? 0 : e.cost;
   }
+
+  // — Параметры режимов —
+
+  modeParams(id: number): ModeParams {
+    return paramsById(this.modes, id);
+  }
+
+  modeParamsList(): ModeParams[] {
+    return this.modes;
+  }
+
+  spawnIntervalFor(mode: number): number {
+    return Math.max(20, this.modeParams(mode).spawnIntervalTicks);
+  }
+
+  waveSizeFor(mode: number): number {
+    return Math.max(1, this.modeParams(mode).waveSize);
+  }
+
+  maxAliveFor(mode: number): number {
+    return Math.max(1, this.modeParams(mode).maxAlive);
+  }
+
+  aggressionFor(mode: number): number {
+    return this.modeParams(mode).aggressionQ;
+  }
+
+  cashMulFor(mode: number): number {
+    return this.modeParams(mode).cashMulQ;
+  }
+
+  chargesFor(mode: number): number {
+    return Math.max(1, this.modeParams(mode).charges);
+  }
+
+  sectorTicksFor(mode: number): number {
+    const sec = this.modeParams(mode).sectorSeconds;
+    return sec > 0 ? Math.round(sec * TICKS) : this.sectorTicks();
+  }
+
+  targetBaseFor(mode: number): number {
+    return Math.max(1, this.modeParams(mode).targetBase);
+  }
+
+  targetStepFor(mode: number): number {
+    return Math.max(0, this.modeParams(mode).targetStep);
+  }
+
+  // — Базовые значения баланса —
 
   sectorTicks(): number {
     return Math.round(this.balance.sectorDurationSec * TICKS);
