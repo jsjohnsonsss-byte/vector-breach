@@ -19,8 +19,8 @@ import { updateBlockAi } from '../ai/BlockAI';
 import type { World } from '../core/World';
 
 /**
- * Единая точка обновления ИИ. Снаряды пропускаются: у них тоже
- * faction = ENEMY, и раньше они попадали в ветку default.
+ * Единая точка обновления ИИ. В бою с клановым боссом архетип сектора
+ * не вызывается: иначе он ставит своё кольцо и дублирует способности.
  */
 export function updateAi(w: World): void {
   const st = w.store;
@@ -31,6 +31,8 @@ export function updateAi(w: World): void {
     if (st.alive[i] === 0) continue;
     if (st.faction[i] !== FACTION_ENEMY) continue;
     if (st.kind[i] === KIND_PROJECTILE) continue;
+
+    if (st.kind[i] === KIND_BOSS && w.run.bossFight) continue;
 
     switch (st.kind[i]) {
       case KIND_SHARD:
