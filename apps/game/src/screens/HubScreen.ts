@@ -1,7 +1,7 @@
 import { DIFFICULTIES } from '@vb/sim';
 import type { SaveData } from '../save/SaveStore';
 import { titleName } from '../meta/cosmetics';
-import { t } from '../ui/i18n';
+import { btn } from '../ui/kit';
 
 export interface HubActions {
   onPlay: () => void;
@@ -16,12 +16,15 @@ export interface HubActions {
   onDifficulty: (diff: number) => void;
 }
 
-/** Главное меню: кнопки, сводка, выбор сложности, значок наушников. */
+/**
+ * Главное меню: карточка профиля, ряд сложности, главная кнопка и сетка
+ * разделов. Собирается из компонентов кита, публичный API не изменился.
+ */
 export class HubScreen {
   private readonly root: HTMLDivElement;
-  private readonly record: HTMLDivElement;
+  private readonly hero: HTMLDivElement;
   private readonly adminBtn: HTMLButtonElement;
-  private readonly diffBtns: HTMLButtonElement[] = [];
+  private readonly diffChips: HTMLButtonElement[] = [];
   private readonly diffHint: HTMLDivElement;
   private readonly onAdminRef: () => void;
   private readonly onDifficultyRef: (diff: number) => void;
@@ -34,190 +37,135 @@ export class HubScreen {
 
     this.root = document.createElement('div');
     this.root.style.cssText = [
-      'position:fixed',
-      'inset:0',
-      'display:none',
-      'flex-direction:column',
-      'align-items:center',
-      'justify-content:center',
-      'background:radial-gradient(circle at 50% 38%, rgba(0,40,55,0.5), rgba(5,5,8,0.9) 70%)',
-      'z-index:9990',
-      'font-family:ui-monospace,monospace',
-      'padding:16px',
-      'box-sizing:border-box',
-      'text-align:center',
-      'pointer-events:auto',
+      'position:fixed', 'inset:0', 'display:none', 'flex-direction:column',
+      'background:radial-gradient(circle at 50% 32%, rgba(0,36,48,0.55), rgba(5,5,8,0.94) 70%)',
+      'z-index:9990', 'font-family:ui-monospace,monospace',
+      'padding:calc(14px + env(safe-area-inset-top)) 16px calc(14px + env(safe-area-inset-bottom))',
+      'box-sizing:border-box', 'pointer-events:auto', 'overflow-y:auto',
     ].join(';');
+
+    // Шапка
+    const brand = document.createElement('div');
+    brand.style.cssText = 'text-align:center;margin-bottom:12px';
 
     const title = document.createElement('div');
+    title.textContent = 'VECTOR BREACH';
     title.style.cssText = [
-      'color:#00F3FF',
-      'font:700 25px/1.1 ui-monospace,monospace',
-      'letter-spacing:0.14em',
-      'text-shadow:0 0 18px rgba(0,243,255,0.55), 0 0 46px rgba(0,243,255,0.22)',
+      'color:#00F3FF', 'font:700 24px/1.1 ui-monospace,monospace',
+      'letter-spacing:0.16em',
+      'text-shadow:0 0 18px rgba(0,243,255,0.5), 0 0 46px rgba(0,243,255,0.2)',
     ].join(';');
-    title.textContent = t('appTitle');
 
     const sub = document.createElement('div');
-    sub.style.cssText = [
-      'margin-top:7px',
-      'color:rgba(191,239,245,0.62)',
-      'font:9px/1 ui-monospace,monospace',
-      'letter-spacing:0.34em',
-    ].join(';');
-    sub.textContent = t('appSubtitle');
+    sub.textContent = 'НЕОНОВЫЙ ВЗЛОМ';
+    sub.style.cssText =
+      'margin-top:6px;color:rgba(191,239,245,0.5);font:8px/1 ui-monospace,monospace;letter-spacing:0.34em';
 
-    this.record = document.createElement('div');
-    this.record.style.cssText = [
-      'margin-top:13px',
-      'padding:8px 12px',
+    brand.appendChild(title);
+    brand.appendChild(sub);
+
+    // Карточка оператора
+    this.hero = document.createElement('div');
+    this.hero.style.cssText = [
+      'padding:12px 13px', 'margin-bottom:11px', 'border-radius:12px',
       'border:1px solid rgba(0,243,255,0.22)',
-      'border-radius:8px',
-      'background:rgba(0,0,0,0.55)',
-      'color:#9fe9f2',
-      'font:10px/1.6 ui-monospace,monospace',
-      'letter-spacing:0.05em',
-      'white-space:pre-line',
-      'min-width:212px',
+      'background:linear-gradient(160deg, rgba(0,40,52,0.55), rgba(0,0,0,0.5))',
+      'color:#9fe9f2', 'font:10px/1.6 ui-monospace,monospace',
+      'white-space:pre-line', 'letter-spacing:0.04em',
+      'box-shadow:0 0 26px rgba(0,243,255,0.08)',
     ].join(';');
 
-    // Ряд сложности: пять кнопок в духе игры.
+    // Ряд сложности
     const diffRow = document.createElement('div');
-    diffRow.style.cssText = 'display:flex;gap:4px;margin-top:12px;max-width:236px;flex-wrap:wrap;justify-content:center';
+    diffRow.style.cssText =
+      'display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap;justify-content:center';
 
     for (const d of DIFFICULTIES) {
-      const b = document.createElement('button');
-      b.textContent = d.name;
-      b.dataset.diff = String(d.id);
-      b.style.cssText = [
-        'flex:1 0 30%',
-        'padding:7px 3px',
-        'border-radius:6px',
-        'cursor:pointer',
-        'background:transparent',
-        'border:1px solid rgba(191,239,245,0.18)',
-        'color:rgba(191,239,245,0.55)',
-        'font:700 7px/1 ui-monospace,monospace',
-        'letter-spacing:0.06em',
+      const chip = document.createElement('button');
+      chip.textContent = d.name;
+      chip.dataset.diff = String(d.id);
+      chip.style.cssText = [
+        'flex:1 0 30%', 'padding:8px 3px', 'border-radius:7px', 'cursor:pointer',
+        'background:transparent', 'border:1px solid rgba(191,239,245,0.16)',
+        'color:rgba(191,239,245,0.5)',
+        'font:700 7px/1 ui-monospace,monospace', 'letter-spacing:0.06em',
       ].join(';');
-      b.addEventListener('pointerdown', (e) => {
+      chip.addEventListener('click', (e) => {
         e.stopPropagation();
         this.setDifficulty(d.id);
         this.onDifficultyRef(d.id);
       });
-      this.diffBtns.push(b);
-      diffRow.appendChild(b);
+      this.diffChips.push(chip);
+      diffRow.appendChild(chip);
     }
 
     this.diffHint = document.createElement('div');
     this.diffHint.style.cssText =
-      'margin-top:6px;color:rgba(191,239,245,0.32);font:8px/1.4 ui-monospace,monospace;letter-spacing:0.06em';
+      'text-align:center;margin-bottom:12px;color:rgba(191,239,245,0.3);font:8px/1.4 ui-monospace,monospace';
 
-    const play = this.button(t('play'), true, actions.onPlay);
-    play.style.marginTop = '12px';
+    // Главные кнопки
+    const play = btn('ИГРАТЬ', actions.onPlay, { primary: true, width: '100%' });
+    play.style.marginBottom = '7px';
 
-    const modes = this.button(t('modes'), false, actions.onModes);
-    modes.style.marginTop = '6px';
+    const modes = btn('РЕЖИМЫ', actions.onModes, { width: '100%' });
+    modes.style.marginBottom = '11px';
 
-    const tutorial = this.button(t('tutorial'), false, actions.onTutorial);
-    tutorial.style.marginTop = '6px';
+    // Сетка разделов
+    const grid = document.createElement('div');
+    grid.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:6px';
 
-    const rowA = document.createElement('div');
-    rowA.style.cssText = 'display:flex;gap:7px;margin-top:6px';
+    const items: Array<{ label: string; action: () => void }> = [
+      { label: 'ПРОФИЛЬ', action: actions.onProfile },
+      { label: 'РЕЙТИНГ', action: actions.onRating },
+      { label: 'КЛАН', action: actions.onClan },
+      { label: 'ЧАТ', action: actions.onChat },
+      { label: 'ОБУЧЕНИЕ', action: actions.onTutorial },
+      { label: 'НАСТРОЙКИ', action: actions.onSettings },
+    ];
 
-    const profile = this.button(t('profile'), false, actions.onProfile);
-    profile.style.minWidth = '101px';
+    for (const it of items) {
+      const b = btn(it.label, it.action, { width: '100%' });
+      b.style.padding = '12px 8px';
+      b.style.fontSize = '10px';
+      grid.appendChild(b);
+    }
 
-    const rating = this.button(t('rating'), false, actions.onRating);
-    rating.style.minWidth = '101px';
-
-    rowA.appendChild(profile);
-    rowA.appendChild(rating);
-
-    const rowB = document.createElement('div');
-    rowB.style.cssText = 'display:flex;gap:7px;margin-top:6px';
-
-    const clan = this.button(t('clan'), false, actions.onClan);
-    clan.style.minWidth = '101px';
-
-    const chat = this.button(t('chat'), false, actions.onChat);
-    chat.style.minWidth = '101px';
-
-    rowB.appendChild(clan);
-    rowB.appendChild(chat);
-
-    const settings = this.button(t('settings'), false, actions.onSettings);
-    settings.style.marginTop = '6px';
-
-    this.adminBtn = this.button(t('admin'), false, () => this.onAdminRef());
-    this.adminBtn.style.marginTop = '6px';
-    this.adminBtn.style.borderColor = 'rgba(255,179,0,0.7)';
+    this.adminBtn = btn('АДМИНКА', () => this.onAdminRef(), {
+      width: '100%',
+      accent: 'rgba(255,179,0,0.75)',
+    });
+    this.adminBtn.style.marginTop = '7px';
+    this.adminBtn.style.borderColor = 'rgba(255,179,0,0.6)';
     this.adminBtn.style.color = '#FFB300';
     this.adminBtn.style.display = 'none';
 
-    const phones = document.createElement('div');
-    phones.textContent = t('headphones');
-    phones.style.cssText = [
-      'margin-top:10px',
-      'padding:5px 11px',
-      'border:1px solid rgba(0,243,255,0.3)',
-      'border-radius:20px',
-      'color:rgba(0,243,255,0.8)',
-      'font:8px/1 ui-monospace,monospace',
-      'letter-spacing:0.14em',
-      'background:rgba(0,20,26,0.5)',
-    ].join(';');
+    const footer = document.createElement('div');
+    footer.textContent = '◄))  ЛУЧШЕ В НАУШНИКАХ  ·  СВАЙП — РЫВОК, ТАП — ИМПУЛЬС';
+    footer.style.cssText =
+      'margin-top:12px;text-align:center;color:rgba(0,243,255,0.4);font:7px/1.4 ui-monospace,monospace;letter-spacing:0.12em';
 
-    this.root.appendChild(title);
-    this.root.appendChild(sub);
-    this.root.appendChild(this.record);
+    this.root.appendChild(brand);
+    this.root.appendChild(this.hero);
     this.root.appendChild(diffRow);
     this.root.appendChild(this.diffHint);
     this.root.appendChild(play);
     this.root.appendChild(modes);
-    this.root.appendChild(tutorial);
-    this.root.appendChild(rowA);
-    this.root.appendChild(rowB);
-    this.root.appendChild(settings);
+    this.root.appendChild(grid);
     this.root.appendChild(this.adminBtn);
-    this.root.appendChild(phones);
+    this.root.appendChild(footer);
     host.appendChild(this.root);
 
     this.setDifficulty(1);
   }
 
-  private button(label: string, primary: boolean, onTap: () => void): HTMLButtonElement {
-    const b = document.createElement('button');
-    b.textContent = label;
-    b.style.cssText = [
-      'min-width:210px',
-      'padding:10px 14px',
-      'border-radius:9px',
-      'background:transparent',
-      `border:1.5px solid ${primary ? 'rgba(0,243,255,0.85)' : 'rgba(0,243,255,0.32)'}`,
-      `color:${primary ? '#00F3FF' : 'rgba(191,239,245,0.78)'}`,
-      `font:700 ${primary ? 14 : 11}px/1 ui-monospace,monospace`,
-      'letter-spacing:0.16em',
-      `box-shadow:${primary ? '0 0 22px rgba(0,243,255,0.28) inset, 0 0 18px rgba(0,243,255,0.16)' : 'none'}`,
-      'cursor:pointer',
-      'pointer-events:auto',
-    ].join(';');
-    b.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
-      onTap();
-    });
-    return b;
-  }
-
-  /** Подсветка выбранной сложности. */
   setDifficulty(diff: number): void {
     this.diff = diff;
 
-    for (const b of this.diffBtns) {
-      const active = Number(b.dataset.diff) === diff;
-      b.style.borderColor = active ? 'rgba(255,179,0,0.85)' : 'rgba(191,239,245,0.18)';
-      b.style.color = active ? '#FFB300' : 'rgba(191,239,245,0.55)';
-      b.style.background = active ? 'rgba(40,28,0,0.5)' : 'transparent';
+    for (const chip of this.diffChips) {
+      const active = Number(chip.dataset.diff) === diff;
+      chip.style.borderColor = active ? 'rgba(255,179,0,0.85)' : 'rgba(191,239,245,0.16)';
+      chip.style.color = active ? '#FFB300' : 'rgba(191,239,245,0.5)';
+      chip.style.background = active ? 'rgba(38,26,0,0.55)' : 'transparent';
     }
 
     const found = DIFFICULTIES.find((x) => x.id === diff);
@@ -234,11 +182,13 @@ export class HubScreen {
 
   refresh(data: SaveData): void {
     const title = titleName(data.meta.title);
-    this.record.textContent =
-      `${title}   ·   ${t('level')} ${data.progress.level}\n` +
-      `${t('record')}  ${data.best.score}\n` +
-      `${t('sector')}  ${data.best.sector}   ·   ${t('kills')}  ${data.best.kills}\n` +
-      `${t('parries')}  ${data.best.parries}   ·   ${t('bits')}  ${data.totals.bits}`;
+    const diff = DIFFICULTIES.find((x) => x.id === this.diff);
+
+    this.hero.textContent =
+      `ОПЕРАТОР · ${title}\n` +
+      `УРОВЕНЬ ${data.progress.level}   ·   БИТЫ ${data.totals.bits}\n` +
+      `РЕКОРД ${data.best.score}   ·   СЕКТОР ${data.best.sector}\n` +
+      `СЛОЖНОСТЬ ${diff === undefined ? '—' : diff.name}`;
 
     this.adminBtn.style.display = data.admin.role === 'dev' ? 'block' : 'none';
   }
