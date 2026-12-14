@@ -1,6 +1,5 @@
 import { Synth } from './Synth';
 import { Sequencer } from './Sequencer';
-import { AmbientDrone } from './AmbientDrone';
 import { SampleRateGuard } from './SampleRateGuard';
 import { BtLatency } from './BtLatency';
 import { AudioLifecycle, type LifecycleTarget } from './AudioLifecycle';
@@ -33,6 +32,10 @@ const PROGRESSIONS: number[][] = [
 
 const ARP_DEGREES = [0, 3, 7, 10, 12, 10, 7, 3];
 
+/**
+ * Звук игры. Фонового гула нет: в хабе тишина, музыка только в бою.
+ * Граф создаётся при первом касании — требование WebView.
+ */
 export class AudioEngine implements LifecycleTarget {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -41,7 +44,6 @@ export class AudioEngine implements LifecycleTarget {
   private musicFilter: BiquadFilterNode | null = null;
   private synth: Synth | null = null;
   private seq: Sequencer | null = null;
-  private drone: AmbientDrone | null = null;
 
   private readonly guard = new SampleRateGuard();
   private readonly lat = new BtLatency();
@@ -90,7 +92,6 @@ export class AudioEngine implements LifecycleTarget {
       this.synth = new Synth(ctx, sfxBus);
       this.seq = new Sequencer(ctx, musicBus);
       this.seq.setTrack(this.track);
-      this.drone = new AmbientDrone(ctx, musicBus);
 
       new AudioLifecycle(ctx, this).attach();
       this.applyVolumes(0.2);
@@ -108,7 +109,6 @@ export class AudioEngine implements LifecycleTarget {
     return this.track;
   }
 
-  /** Проигрывает два такта полного микса — для финальной проверки в студии. */
   previewAll(): void {
     this.unlock();
 
@@ -121,9 +121,8 @@ export class AudioEngine implements LifecycleTarget {
     const stepSec = 60 / Math.max(30, tr.bpm) / 4;
     const dur = stepSec * 3 * Math.max(0.3, tr.decay);
     const prog = PROGRESSIONS[0];
-    const bars = 2;
 
-    for (let bar = 0; bar < bars; bar++) {
+    for (let bar = 0; bar < 2; bar++) {
       const root = prog[bar % 4] + tr.root;
       const barTime = t0 + bar * stepSec * 16;
 
@@ -137,11 +136,7 @@ export class AudioEngine implements LifecycleTarget {
         if (stepOn(tr.hatMask, s)) this.prevHat(ctx, out, time, tr.drumsGain * 0.16 * tr.hatDrive);
         if (stepOn(tr.arpMask, s)) {
           const note = ARP_DEGREES[(s >> 1) % ARP_DEGREES.length];
-          this.prevTone(
-            ctx, out, tr.arpWave,
-            semitoneFreq(55 * Math.pow(2, tr.arpOctave), root + note),
-            time, dur * 0.6, tr.arpGain, tr.cutoff, tr.detune,
-          );
+          this.prevTone(ctx, out, tr.arpWave, semitoneFreq(55 * Math.pow(2, tr.arpOctave), root + note), time, dur * 0.6, tr.arpGain, tr.cutoff, tr.detune);
         }
       }
 
@@ -182,11 +177,7 @@ export class AudioEngine implements LifecycleTarget {
     if (layer === 'arp') {
       const deg = [0, 3, 7, 10];
       for (let i = 0; i < 8; i++) {
-        this.prevTone(
-          ctx, out, tr.arpWave,
-          semitoneFreq(55 * Math.pow(2, tr.arpOctave), root + deg[i % 4]),
-          t0 + i * stepSec * 2, dur * 0.6, tr.arpGain, tr.cutoff, tr.detune,
-        );
+        this.prevTone(ctx, out, tr.arpWave, semitoneFreq(55 * Math.pow(2, tr.arpOctave), root + deg[i % 4]), t0 + i * stepSec * 2, dur * 0.6, tr.arpGain, tr.cutoff, tr.detune);
       }
       return;
     }
@@ -296,7 +287,6 @@ export class AudioEngine implements LifecycleTarget {
     this.mode = mode;
     this.seq?.stop();
     this.seqRunning = false;
-    this.drone?.stop();
   }
 
   update(dtMs: number, frame: AudioFrame): void {
@@ -312,7 +302,6 @@ export class AudioEngine implements LifecycleTarget {
     }
 
     if (this.mode === 'run' && frame.running && !frame.dead) {
-      this.drone?.stop();
       if (this.seq !== null) {
         if (!this.seqRunning) {
           this.seq.setSector(frame.sector);
@@ -328,9 +317,6 @@ export class AudioEngine implements LifecycleTarget {
       this.seq?.stop();
       this.seqRunning = false;
     }
-
-    if (this.mode === 'hub') this.drone?.start();
-    else this.drone?.stop();
   }
 
   kill(comboIndex: number): void {
