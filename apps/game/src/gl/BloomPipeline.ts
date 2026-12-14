@@ -6,10 +6,8 @@ const DOWNSCALE = 2;
 const THRESHOLD = 0.55;
 
 /**
- * Свой bloom без внешних библиотек: сцена рендерится в буфер, яркие
- * пиксели вытягиваются отдельно, размываются в двух направлениях и
- * складываются с исходной картинкой. Стоимость — два прохода по
- * уменьшенной вчетверо текстуре.
+ * Свой bloom: сцена в буфер, порог яркости, два прохода размытия на
+ * половинном разрешении, композит. При просадке fps выключается.
  */
 export class BloomPipeline {
   private readonly bright: Program;
@@ -68,7 +66,6 @@ export class BloomPipeline {
     this.uCompStrength = this.composite.u('uStrength');
   }
 
-  /** Качество: при просадке fps bloom выключается целиком. */
   setEnabled(on: boolean): void {
     this.enabled = on;
   }
@@ -82,24 +79,22 @@ export class BloomPipeline {
     this.outH = hh;
 
     this.scene.ensure(ww, hh);
-    this.halfA.ensure(ww / DOWNSCALE, hh / DOWNSCALE);
-    this.halfB.ensure(ww / DOWNSCALE, hh / DOWNSCALE);
+    this.halfA.ensure(Math.max(1, ww / DOWNSCALE), Math.max(1, hh / DOWNSCALE));
+    this.halfB.ensure(Math.max(1, ww / DOWNSCALE), Math.max(1, hh / DOWNSCALE));
   }
 
-  /** Начало кадра: сцена пишется в буфер, а не на экран. */
   beginScene(): void {
     this.scene.bind();
     this.gl.clear(this.gl.COLOR_BUFFER_BIT);
   }
 
-  /** Финальная сборка и вывод на экран. */
+  /** Сборка кадра: bloom либо прямое копирование сцены на экран. */
   present(strength: number): void {
     const gl = this.gl;
+    gl.disable(gl.BLEND);
 
     if (this.enabled) {
-      gl.disable(gl.BLEND);
-
-      // 1. Вытягиваем яркие пиксели в половинный буфер.
+      // 1. Порог яркости в половинный буфер.
       this.bright.use();
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.halfA.framebuffer);
       gl.viewport(0, 0, this.halfA.width, this.halfA.height);
@@ -115,17 +110,17 @@ export class BloomPipeline {
       gl.viewport(0, 0, this.halfB.width, this.halfB.height);
       gl.bindTexture(gl.TEXTURE_2D, this.halfA.texture);
       gl.uniform1i(this.uBlurTex, 0);
-      gl.uniform2f(this.uBlurDir, 1 / this.halfA.width, 0);
+      gl.uniform2f(this.uBlurDir, 1 / Math.max(1, this.halfA.width), 0);
       this.drawQuad();
 
       // 3. Размытие по вертикали.
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.halfA.framebuffer);
       gl.viewport(0, 0, this.halfA.width, this.halfA.height);
       gl.bindTexture(gl.TEXTURE_2D, this.halfB.texture);
-      gl.uniform2f(this.uBlurDir, 0, 1 / this.halfB.height);
+      gl.uniform2f(this.uBlurDir, 0, 1 / Math.max(1, this.halfB.height));
       this.drawQuad();
 
-      // 4. Композит: сцена плюс свечение.
+      // 4. Композит на экран.
       this.composite.use();
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, this.outW, this.outH);
@@ -135,29 +130,32 @@ export class BloomPipeline {
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, this.halfA.texture);
       gl.uniform1i(this.uCompBloom, 1);
-      gl.uniform1f(this.uCompStrength, strength);
+      gl.uniform1f(this.uCompStrength, Math.max(0, strength));
       this.drawQuad();
 
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, null);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-      return;
+    } else {
+      // Bloom выключен: копируем сцену композитом с нулевой силой.
+      this.composite.use();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, this.outW, this.outH);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.scene.texture);
+      gl.uniform1i(this.uCompScene, 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.scene.texture);
+      gl.uniform1i(this.uCompBloom, 1);
+      gl.uniform1f(this.uCompStrength, 0);
+      this.drawQuad();
+
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.activeTexture(gl.TEXTURE0);
     }
 
-    // Bloom выключен: просто показываем сцену.
-    gl.disable(gl.BLEND);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, this.outW, this.outH);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.scene.texture);
-    gl.uniform1i(this.uCompScene, this.uCompScene);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-
-    gl.bindVertexArray(this.vao);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    gl.bindVertexArray(null);
   }
 
   private drawQuad(): void {
