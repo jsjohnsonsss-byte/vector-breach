@@ -24,6 +24,7 @@ export function freeStep(w: World, i: number): void {
 
 export function moveEntity(w: World, i: number): void {
   const st = w.store;
+  const isPlayer = i === w.playerIndex;
 
   if (st.faction[i] === FACTION_ENEMY) {
     st.x[i] += Math.floor((st.vx[i] * w.diffSpeedQ) / 1024);
@@ -34,9 +35,7 @@ export function moveEntity(w: World, i: number): void {
   }
 
   bounceWalls(w, i);
-  if (resolveObstacles(w, i) !== 0 && i === w.playerIndex) {
-    w.wallFlash[1] = Math.max(w.wallFlash[1], WALL_FLASH_TICKS >> 1);
-  }
+  resolveObstacles(w, i, isPlayer);
   st.angle[i] = wrapAngle(st.angle[i] + st.spin[i]);
 }
 
@@ -216,7 +215,7 @@ export function dashStep(w: World): void {
     if (remQ <= 0) break;
   }
 
-  const mask = resolveObstacles(w, i);
+  const mask = resolveObstacles(w, i, true);
   if (mask !== 0 && d.dashTicks > 0) {
     if ((mask & HIT_X) !== 0) d.dashDX = -d.dashDX;
     if ((mask & HIT_Y) !== 0) d.dashDY = -d.dashDY;
