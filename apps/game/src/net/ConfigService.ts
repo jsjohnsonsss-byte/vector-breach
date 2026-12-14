@@ -2,11 +2,12 @@ import {
   compileBalance,
   compileCards,
   compileEnemies,
+  compileModes,
   contentRegistry,
 } from '@vb/sim';
 import type { ApiClient } from './ApiClient';
 
-const CACHE_KEY = 'vb.content.v2';
+const CACHE_KEY = 'vb.content.v3';
 
 interface Cached {
   etag: string;
@@ -14,29 +15,29 @@ interface Cached {
   enemies: unknown;
   balance: unknown;
   cards: unknown;
+  modes: unknown;
 }
 
 export interface LoadedContent {
   version: number;
   enemies: number;
+  modes: number;
   fromCache: boolean;
   errors: string[];
 }
 
-/**
- * Загрузка контента. Совпал etag — паки не запрашиваются вовсе,
- * иначе скачиваются, валидируются и накладываются на реестр.
- */
+/** Загрузка паков: совпал etag — ничего не скачиваем. */
 export class ConfigService {
   async load(api: ApiClient): Promise<LoadedContent> {
     const manifest = await api.getManifest();
     const cache = this.readCache();
 
     if (cache !== null && cache.etag === manifest.etag) {
-      const applied = this.apply(cache.enemies, cache.balance, cache.cards);
+      const applied = this.apply(cache.enemies, cache.balance, cache.cards, cache.modes);
       return {
         version: cache.version,
         enemies: applied.enemies,
+        modes: applied.modes,
         fromCache: true,
         errors: applied.errors,
       };
@@ -45,7 +46,8 @@ export class ConfigService {
     const enemies = await api.getEnemyPack();
     const balance = await api.getBalance();
     const cards = await api.getCardPack();
-    const applied = this.apply(enemies, balance, cards);
+    const modes = await api.getModePack();
+    const applied = this.apply(enemies, balance, cards, modes);
 
     this.writeCache({
       etag: manifest.etag,
@@ -53,11 +55,13 @@ export class ConfigService {
       enemies,
       balance,
       cards,
+      modes,
     });
 
     return {
       version: manifest.version,
       enemies: applied.enemies,
+      modes: applied.modes,
       fromCache: false,
       errors: applied.errors,
     };
@@ -67,7 +71,8 @@ export class ConfigService {
     enemiesRaw: unknown,
     balanceRaw: unknown,
     cardsRaw: unknown,
-  ): { enemies: number; errors: string[] } {
+    modesRaw: unknown,
+  ): { enemies: number; modes: number; errors: string[] } {
     const errors: string[] = [];
 
     const e = compileEnemies(enemiesRaw);
@@ -82,8 +87,16 @@ export class ConfigService {
     errors.push(...c.errors);
     if (c.ok && c.pack !== null) contentRegistry.applyCards(c.pack.cards);
 
+    const m = compileModes(modesRaw);
+    errors.push(...m.errors);
+    if (m.ok && m.pack !== null) contentRegistry.applyModes(m.pack.modes);
+
     contentRegistry.errors = errors;
-    return { enemies: contentRegistry.count(), errors };
+    return {
+      enemies: contentRegistry.count(),
+      modes: contentRegistry.modeParamsList().length,
+      errors,
+    };
   }
 
   private readCache(): Cached | null {
@@ -100,6 +113,7 @@ export class ConfigService {
         enemies: parsed.enemies ?? null,
         balance: parsed.balance ?? null,
         cards: parsed.cards ?? null,
+        modes: parsed.modes ?? null,
       };
     } catch {
       return null;
@@ -110,7 +124,7 @@ export class ConfigService {
     try {
       localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
     } catch {
-      // приватный режим — работаем без кэша
+      // приватный режим
     }
   }
 }
