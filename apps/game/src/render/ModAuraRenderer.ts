@@ -4,9 +4,10 @@ import type { Batch } from '../gl/Batch';
 import type { Projection } from './Projection';
 import { strokePolyline, fillSegment } from './NeonStroke';
 import { writeRegularPolygon } from './PolygonFactory';
-import { getLooks, hueToRgb } from '../meta/looks';
+import { AURAS, CORES, SIGILS, getLooks, hueToRgb } from '../meta/looks';
 
 const Q = 1024;
+const MAX_PTS = 32;
 
 const CLASS_RGB: Array<[number, number, number]> = [
   [0.0, 0.95, 1.0],
@@ -16,104 +17,229 @@ const CLASS_RGB: Array<[number, number, number]> = [
 ];
 
 /**
- * Аура прокачки и сигил внешнего вида:
- *  • орбитальные узлы по числу карт, цвет — класс карты;
- *  • внешнее кольцо при активной синергии;
- *  • сигил героя из настроек внешнего вида.
+ * Визуал прокачки и кастома: сигил, ореол и ядро вокруг героя плюс
+ * орбитальные узлы карт и кольцо синергии.
  */
 export class ModAuraRenderer {
-  private readonly ring = new Float64Array(48);
+  private readonly ring = new Float64Array(MAX_PTS * 2);
   private readonly node = new Float64Array(8);
-  private readonly sigil = new Float64Array(24);
-  private readonly spoke = new Float64Array(4);
+  private readonly poly = new Float64Array(24);
 
   constructor(private readonly proj: Projection) {}
 
   draw(world: World, glow: Batch, core: Batch, pulse: number): void {
     const st = world.store;
-    const d = world.run;
     const p = world.playerIndex;
     if (p < 0 || !st.isAlive(p)) return;
 
     const px = this.proj.toScreenX(st.x[p]);
     const py = this.proj.toScreenY(st.y[p]);
-    const baseR = (st.radius[p] / Q) * this.proj.scale * 1.25;
+    const baseR = (st.radius[p] / Q) * this.proj.scale;
 
-    this.drawSigil(px, py, baseR, glow, core, pulse);
+    const looks = getLooks();
+    const [r, g, b] = hueToRgb(looks.hue);
+    const alpha = (looks.alpha / 100) * (0.45 + 0.35 * pulse);
+    const spin = performance.now() * 0.00055;
+
+    this.drawAura(px, py, baseR, looks.aura, r, g, b, alpha, spin, glow, core);
+    this.drawSigil(px, py, baseR, looks.sigil, r, g, b, alpha, spin, glow, core);
+    this.drawCore(px, py, baseR, looks.core, r, g, b, alpha, spin, glow, core);
     this.drawCardNodes(world, px, py, baseR, glow, pulse);
     this.drawSynergyRing(world, px, py, baseR, glow, core, pulse);
-
-    void d;
   }
 
-  /** Сигил героя: вращающийся контур вокруг фигуры. */
+  private drawAura(
+    px: number,
+    py: number,
+    baseR: number,
+    id: number,
+    r: number,
+    g: number,
+    b: number,
+    alpha: number,
+    spin: number,
+    glow: Batch,
+    core: Batch,
+  ): void {
+    const def = AURAS[id];
+    if (def === undefined || def.rings === 0) return;
+
+    for (let k = 0; k < def.rings; k++) {
+      const radius = baseR * ((def.radiusMul / 100) + k * 0.12);
+      const segs = def.dash > 0 ? def.dash : 20;
+      const step = (Math.PI * 2) / segs;
+      const phase = spin * (def.spin / 20) + k;
+
+      if (def.dash > 0) {
+        for (let i = 0; i < segs; i++) {
+          const a0 = phase + i * step;
+          const a1 = a0 + step * 0.55;
+          this.ring[i * 2] = px + Math.cos(a0) * radius;
+          this.ring[i * 2 + 1] = py + Math.sin(a0) * radius;
+          this.ring[i * 2 + 2] = px + Math.cos(a1) * radius;
+          this.ring[i * 2 + 3] = py + Math.sin(a1) * radius;
+          const a = alpha * (1 - k * 0.15);
+          strokePolyline(glow, core, this.ring, 2, false, {
+            r, g, b,
+            width: 1.1,
+            glowWidth: 10,
+            glowAlpha: a * 0.7,
+            coreAlpha: Math.min(1, a + 0.2),
+          });
+        }
+      } else {
+        for (let i = 0; i < segs; i++) {
+          const a = phase + (i / segs) * Math.PI * 2;
+          this.ring[i * 2] = px + Math.cos(a) * radius;
+          this.ring[i * 2 + 1] = py + Math.sin(a) * radius;
+        }
+        const a = alpha * (1 - k * 0.15);
+        strokePolyline(glow, core, this.ring, segs, true, {
+          r, g, b,
+          width: 1.1,
+          glowWidth: 11,
+          glowAlpha: a * 0.65,
+          coreAlpha: Math.min(1, a + 0.2),
+        });
+      }
+    }
+  }
+
   private drawSigil(
     px: number,
     py: number,
     baseR: number,
+    id: number,
+    r: number,
+    g: number,
+    b: number,
+    alpha: number,
+    spin: number,
     glow: Batch,
     core: Batch,
-    pulse: number,
   ): void {
-    const looks = getLooks();
-    if (looks.sigil === 0) return;
+    const def = SIGILS[id];
+    if (def === undefined || def.sides < 3 || def.layers === 0) return;
 
-    const [r, g, b] = hueToRgb(looks.hue);
-    const alpha = (looks.alpha / 100) * (0.45 + 0.35 * pulse);
-    const rr = baseR * 1.75;
-    const spin = performance.now() * 0.0006;
+    const radius = baseR * (def.radiusMul / 100);
 
-    if (looks.sigil === 3) {
-      // Звезда: два наложенных треугольника со сдвигом.
-      const SIDES = 3;
+    for (let layer = 0; layer < def.layers; layer++) {
+      const rot = spin + layer * (Math.PI / def.layers);
+      const rr = radius * (1 - layer * 0.12);
 
-      for (let layer = 0; layer < 2; layer++) {
-        const rot = spin + layer * Math.PI;
-        for (let i = 0; i < SIDES; i++) {
-          const a = rot + (Math.PI * 2 * i) / SIDES - Math.PI / 2;
-          this.sigil[i * 2] = px + Math.cos(a) * rr;
-          this.sigil[i * 2 + 1] = py + Math.sin(a) * rr;
+      if (def.star) {
+        const pts = def.sides;
+        for (let i = 0; i < pts; i++) {
+          const a = rot + (Math.PI * 2 * i) / pts - Math.PI / 2;
+          this.poly[i * 2] = px + Math.cos(a) * rr;
+          this.poly[i * 2 + 1] = py + Math.sin(a) * rr;
         }
-        strokePolyline(glow, core, this.sigil, SIDES, true, {
+        strokePolyline(glow, core, this.poly, pts, true, {
           r, g, b,
           width: 1.1,
+          glowWidth: 12,
+          glowAlpha: alpha * 0.75,
+          coreAlpha: Math.min(1, alpha + 0.2),
+        });
+      } else {
+        writeRegularPolygon(this.poly, px, py, rr, def.sides, rot);
+        strokePolyline(glow, core, this.poly, def.sides, true, {
+          r, g, b,
+          width: 1.2,
           glowWidth: 12,
           glowAlpha: alpha * 0.8,
           coreAlpha: Math.min(1, alpha + 0.25),
         });
       }
+    }
+  }
+
+  private drawCore(
+    px: number,
+    py: number,
+    baseR: number,
+    id: number,
+    r: number,
+    g: number,
+    b: number,
+    alpha: number,
+    spin: number,
+    glow: Batch,
+    core: Batch,
+  ): void {
+    const def = CORES[id];
+    if (def === undefined || def.shape === 0) return;
+
+    const sz = Math.max(2, baseR * (def.sizeMul / 100));
+
+    if (def.shape === 1) {
+      fillSegment(core, px - sz, py, px + sz, py, 2.2, r, g, b, Math.min(1, alpha + 0.35));
       return;
     }
 
-    const sides = looks.sigil === 1 ? 3 : 6;
-    writeRegularPolygon(this.sigil, px, py, rr, sides, spin);
-    strokePolyline(glow, core, this.sigil, sides, true, {
-      r, g, b,
-      width: 1.2,
-      glowWidth: 12,
-      glowAlpha: alpha,
-      coreAlpha: Math.min(1, alpha + 0.3),
-    });
+    if (def.shape === 2) {
+      fillSegment(core, px - sz, py, px + sz, py, 1.8, r, g, b, Math.min(1, alpha + 0.3));
+      fillSegment(core, px, py - sz, px, py + sz, 1.8, r, g, b, Math.min(1, alpha + 0.3));
+      return;
+    }
 
-    if (looks.sigil === 2) {
-      // Шесть коротких лучей наружу — «ядро».
+    if (def.shape === 3) {
+      this.poly[0] = px; this.poly[1] = py - sz;
+      this.poly[2] = px + sz; this.poly[3] = py;
+      this.poly[4] = px; this.poly[5] = py + sz;
+      this.poly[6] = px - sz; this.poly[7] = py;
+      strokePolyline(glow, core, this.poly, 4, true, {
+        r, g, b, width: 1.3, glowWidth: 10,
+        glowAlpha: alpha * 0.7, coreAlpha: Math.min(1, alpha + 0.3),
+      });
+      return;
+    }
+
+    if (def.shape === 4) {
+      for (let i = 0; i < 3; i++) {
+        const a = spin + (Math.PI * 2 * i) / 3;
+        const dx = px + Math.cos(a) * sz * 0.5;
+        const dy = py + Math.sin(a) * sz * 0.5;
+        fillSegment(core, dx - 1.6, dy, dx + 1.6, dy, 1.6, r, g, b, Math.min(1, alpha + 0.3));
+      }
+      return;
+    }
+
+    if (def.shape === 6 || def.shape === 7) {
+      const sides = def.shape === 6 ? 6 : 8;
       for (let i = 0; i < sides; i++) {
         const a = spin + (Math.PI * 2 * i) / sides;
-        const x0 = px + Math.cos(a) * (rr + 3);
-        const y0 = py + Math.sin(a) * (rr + 3);
-        const x1 = px + Math.cos(a) * (rr + 9);
-        const y1 = py + Math.sin(a) * (rr + 9);
-        this.spoke[0] = x0; this.spoke[1] = y0;
-        this.spoke[2] = x1; this.spoke[3] = y1;
-        strokePolyline(glow, glow, this.spoke, 2, false, {
-          r, g, b,
-          width: 1,
-          glowWidth: 6,
-          glowAlpha: alpha * 0.6,
-          coreAlpha: alpha * 0.5,
-        });
+        const x1 = px + Math.cos(a) * sz * 0.45;
+        const y1 = py + Math.sin(a) * sz * 0.45;
+        const x0 = px + Math.cos(a) * sz;
+        const y0 = py + Math.sin(a) * sz;
+        fillSegment(core, x0, y0, x1, y1, 1.4, r, g, b, Math.min(1, alpha + 0.25));
       }
+      return;
     }
+
+    if (def.shape === 8) {
+      for (let i = 0; i < 8; i++) {
+        const a = spin + i * 0.5;
+        const rr = sz * (0.2 + i * 0.1);
+        const x = px + Math.cos(a) * rr;
+        const y = py + Math.sin(a) * rr;
+        fillSegment(core, x - 1.4, y, x + 1.4, y, 1.4, r, g, b, Math.min(1, alpha + 0.2));
+      }
+      return;
+    }
+
+    writeRegularPolygon(this.poly, px, py, sz, 5, spin);
+    strokePolyline(glow, core, this.poly, 5, true, {
+      r, g, b, width: 1.1, glowWidth: 9,
+      glowAlpha: alpha * 0.6, coreAlpha: Math.min(1, alpha + 0.25),
+    });
+    const gsz = sz * 0.5;
+    writeRegularPolygon(this.poly, px, py, gsz, 3, -spin);
+    strokePolyline(glow, glow, this.poly, 3, true, {
+      r, g, b, width: 0.9, glowWidth: 7,
+      glowAlpha: alpha * 0.4, coreAlpha: alpha * 0.5,
+    });
   }
 
   private drawCardNodes(
@@ -184,7 +310,7 @@ export class ModAuraRenderer {
     if (d.synergyMask === 0) return;
 
     const SIDES = 24;
-    const rr = baseR * 2.1;
+    const rr = baseR * 2.25;
     const spin = -world.tick * 0.02;
 
     for (let i = 0; i < SIDES; i++) {
@@ -194,11 +320,8 @@ export class ModAuraRenderer {
     }
 
     strokePolyline(glow, core, this.ring, SIDES, true, {
-      r: 1.0,
-      g: 0.8,
-      b: 0.3,
-      width: 1.2,
-      glowWidth: 14,
+      r: 1.0, g: 0.8, b: 0.3,
+      width: 1.2, glowWidth: 14,
       glowAlpha: 0.2 + 0.16 * pulse,
       coreAlpha: 0.48,
     });
