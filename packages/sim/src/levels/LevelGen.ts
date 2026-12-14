@@ -6,7 +6,6 @@ export const MAX_HAZARDS = 5;
 
 const Q = 1024;
 
-/** Барьеры и ловушки уровня. flash — визуальная реакция на удар. */
 export class ObstacleField {
   rectCount = 0;
   readonly rects = new Float64Array(MAX_RECTS * 4);
@@ -38,7 +37,11 @@ function overlaps(
   );
 }
 
-/** Автогенерация препятствий из потока ГПСЧ №7. */
+/**
+ * Автогенерация препятствий из потока ГПСЧ №7.
+ * Порог появления зависит от сложности: на «Госте» арена остаётся
+ * чистой заметно дольше, на «Чёрном льду» объекты приходят раньше.
+ */
 export function generateObstacles(w: World): void {
   const f = w.obstacles;
   f.clear();
@@ -49,7 +52,10 @@ export function generateObstacles(w: World): void {
   const level = d.sectorIndex;
   const diff = d.difficulty;
 
-  if (level < 3 && diff < 2) return;
+  const rectFrom = 6 + diff * 2;
+  const hazardFrom = rectFrom + 3;
+
+  if (level < rectFrom) return;
 
   const rng = w.rng[7];
   const aw = w.arenaW;
@@ -57,8 +63,11 @@ export function generateObstacles(w: World): void {
   const cx = aw >> 1;
   const cy = ah >> 1;
 
-  const wantRects = Math.min(MAX_RECTS, 1 + Math.floor(level / 4) + diff);
-  const wantHazards = Math.min(MAX_HAZARDS, diff + Math.floor(level / 6));
+  const extra = Math.floor((level - rectFrom) / 3) + 1;
+  const wantRects = Math.min(MAX_RECTS, extra);
+
+  const hazardsWanted =
+    level >= hazardFrom ? Math.min(MAX_HAZARDS, diff + Math.floor((level - hazardFrom) / 2)) : 0;
 
   const marginQ = 60 * Q;
   const keepoutQ = 300 * Q;
@@ -100,7 +109,7 @@ export function generateObstacles(w: World): void {
     }
   }
 
-  for (let i = 0; i < wantHazards; i++) {
+  for (let i = 0; i < hazardsWanted; i++) {
     for (let attempt = 0; attempt < 24; attempt++) {
       const px = marginQ + rng.rangeQ(0, aw - marginQ * 2);
       const py = marginQ + rng.rangeQ(0, ah - marginQ * 2);
