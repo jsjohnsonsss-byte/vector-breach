@@ -7,6 +7,8 @@ export * from './boosts/Boosts';
 export * from './modes/ModeTypes';
 export * from './modes/ModeParams';
 export * from './modes/ModeDirector';
+export * from './modes/Seeds';
+export * from './modes/Mutators';
 export * from './levels/LevelGen';
 export * from './levels/ObstacleSystem';
 export * from './ai/blocks/BlockTypes';
