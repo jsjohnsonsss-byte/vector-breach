@@ -4,13 +4,25 @@ export type QuestKind = 'daily' | 'weekly' | 'monthly';
 
 export type QuestMetric = 'kills' | 'parries' | 'sectors' | 'runs' | 'bossDamage';
 
+/** Десять категорий клановых возможностей. */
+export type PerkCategory =
+  | 'frame'
+  | 'banner'
+  | 'tag'
+  | 'badge'
+  | 'hud'
+  | 'anthem'
+  | 'trail'
+  | 'aura'
+  | 'emote'
+  | 'theme';
+
 export interface ClanMember {
   id: string;
   name: string;
   role: ClanRole;
   level: number;
   cxp: number;
-  /** Бот-заглушка локального режима: на сервере заменяется живым игроком. */
   bot: boolean;
   lastSeenDay: number;
 }
@@ -84,8 +96,11 @@ export interface ClanData {
   day: number;
   month: number;
   nextLogId: number;
-  /** Счёт последнего забега: им бьют кланового босса. */
   lastScore: number;
+  /** Купленные клановые возможности. */
+  perks: string[];
+  /** Надетые возможности: категория → id. */
+  equipped: Record<string, string>;
 }
 
 export const ROLE_LABELS: Record<ClanRole, string> = {
