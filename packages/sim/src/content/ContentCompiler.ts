@@ -1,5 +1,11 @@
-import { DEFAULT_BALANCE, DEFAULT_CARD_TEXTS, DEFAULT_ENEMIES } from './DefaultContent';
+import {
+  DEFAULT_BALANCE,
+  DEFAULT_CARD_TEXTS,
+  DEFAULT_ENEMIES,
+  DEFAULT_MODE_PARAMS,
+} from './DefaultContent';
 import { MAX_BLOCKS, blockTypeFromName, type BlockSpec } from '../ai/blocks/BlockTypes';
+import { clampModeParams, MODE_PARAM_DEFAULTS, type ModeParams } from '../modes/ModeParams';
 import type {
   BalanceNumbers,
   BalancePack,
@@ -7,6 +13,7 @@ import type {
   CardsPack,
   EnemyPack,
   EnemyStats,
+  ModesPack,
 } from './ContentTypes';
 
 export interface EnemyCompile {
@@ -24,6 +31,12 @@ export interface BalanceCompile {
 export interface CardsCompile {
   ok: boolean;
   pack: CardsPack | null;
+  errors: string[];
+}
+
+export interface ModesCompile {
+  ok: boolean;
+  pack: ModesPack | null;
   errors: string[];
 }
 
@@ -80,7 +93,6 @@ function parseBlocks(raw: unknown, errors: string[], tag: string): BlockSpec[] {
   return out;
 }
 
-/** Валидация пака врагов. Kind 9 — блочный НПС, требует blocks. */
 export function compileEnemies(raw: unknown): EnemyCompile {
   const errors: string[] = [];
 
@@ -230,6 +242,64 @@ export function compileCards(raw: unknown): CardsCompile {
   }
 
   return { ok: true, pack: { version: num(raw['version'], 1), cards: out }, errors };
+}
+
+/** Пак параметров режимов: неизвестные id пропускаются. */
+export function compileModes(raw: unknown): ModesCompile {
+  const errors: string[] = [];
+
+  if (!isObj(raw)) return { ok: false, pack: null, errors: ['пак режимов: ожидался объект'] };
+
+  const rawList = raw['modes'];
+  if (!Array.isArray(rawList)) {
+    return { ok: false, pack: null, errors: ['пак режимов: нет массива modes'] };
+  }
+
+  const out: ModeParams[] = [];
+  const seen = new Set<number>();
+
+  for (let i = 0; i < rawList.length; i++) {
+    const item = rawList[i];
+    if (!isObj(item)) {
+      errors.push(`modes[${i}]: не объект`);
+      continue;
+    }
+
+    const id = num(item['id'], -1);
+    if (id < 0 || id >= MODE_PARAM_DEFAULTS.length) {
+      errors.push(`modes[${i}]: id ${String(item['id'])} вне 0…${MODE_PARAM_DEFAULTS.length - 1}`);
+      continue;
+    }
+    if (seen.has(id)) {
+      errors.push(`modes[${i}]: дубликат id ${id}`);
+      continue;
+    }
+
+    const def = MODE_PARAM_DEFAULTS[id];
+    seen.add(id);
+
+    out.push(
+      clampModeParams({
+        id,
+        key: str(item['key'], def.key),
+        spawnIntervalTicks: num(item['spawnIntervalTicks'], def.spawnIntervalTicks),
+        waveSize: num(item['waveSize'], def.waveSize),
+        maxAlive: num(item['maxAlive'], def.maxAlive),
+        aggressionQ: num(item['aggressionQ'], def.aggressionQ),
+        sectorSeconds: num(item['sectorSeconds'], def.sectorSeconds),
+        targetBase: num(item['targetBase'], def.targetBase),
+        targetStep: num(item['targetStep'], def.targetStep),
+        cashMulQ: num(item['cashMulQ'], def.cashMulQ),
+        charges: num(item['charges'], def.charges),
+      }),
+    );
+  }
+
+  if (out.length === 0) {
+    return { ok: false, pack: null, errors: [...errors, 'пак режимов: ни одной записи'] };
+  }
+
+  return { ok: true, pack: { version: num(raw['version'], 1), modes: out }, errors };
 }
 
 function clamp(v: number, lo: number, hi: number): number {
