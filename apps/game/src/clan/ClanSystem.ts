@@ -1,4 +1,5 @@
 import type { SaveStore } from '../save/SaveStore';
+import { PERKS, perkById } from './ClanPerks';
 import type {
   ClanBoss,
   ClanData,
@@ -211,10 +212,6 @@ function applyBotDay(d: ClanData, day: number): void {
   d.level = clamp(1 + Math.floor(d.cxp / CXP_PER_LEVEL), 1, CLAN_LEVEL_MAX);
 }
 
-/**
- * Локальный «клановый сервер». Все мутации проходят здесь, поэтому при
- * переезде на настоящий сервер меняются только методы этого класса.
- */
 export class ClanSystem {
   data: ClanData | null = null;
 
@@ -250,14 +247,10 @@ export class ClanSystem {
     const day = dayNow();
     const week = weekNow();
     const month = monthNow();
-
-    this.save.data.totals.bits -= CLAN_CREATE_BITS;
-    this.save.commit();
-
     const members = makeMembers(day);
 
     this.data = {
-      version: 1,
+      version: 2,
       name: trimmed,
       tag: tagUp,
       emblem,
@@ -275,6 +268,8 @@ export class ClanSystem {
       month,
       nextLogId: 1,
       lastScore: 0,
+      perks: [],
+      equipped: {},
     };
 
     this.log(`клан «${trimmed}» [${tagUp}] создан`);
@@ -298,7 +293,6 @@ export class ClanSystem {
     this.persist();
   }
 
-  /** Вклад обычного забега: прогресс задач, опыт и очки клана. */
   onRun(stats: ClanRunStats): void {
     const d = this.data;
     if (d === null) return;
@@ -324,10 +318,6 @@ export class ClanSystem {
     this.persist();
   }
 
-  /**
-   * Запись результата боя с боссом. Вызывается ОДИН раз после боя и
-   * только здесь списывается попытка — во время боя счётчик не трогаем.
-   */
   recordBossResult(damage: number): string {
     const d = this.data;
     if (d === null) return 'клана нет';
@@ -412,6 +402,66 @@ export class ClanSystem {
     return 'товар не найден';
   }
 
+  // — Клановые возможности —
+
+  perkOwned(id: string): boolean {
+    const d = this.data;
+    return d !== null && d.perks.indexOf(id) >= 0;
+  }
+
+  perkEquipped(id: string): boolean {
+    const d = this.data;
+    if (d === null) return false;
+    const p = perkById(id);
+    if (p === null) return false;
+    return d.equipped[p.category] === id;
+  }
+
+  ownPerkCount(): number {
+    const d = this.data;
+    return d === null ? 0 : d.perks.length;
+  }
+
+  buyPerk(id: string): string {
+    const d = this.data;
+    if (d === null) return 'клана нет';
+
+    const p = perkById(id);
+    if (p === null) return 'возможность не найдена';
+    if (d.perks.indexOf(id) >= 0) return 'уже открыто';
+    if (d.level < p.levelReq) return `нужен ${p.levelReq}-й уровень клана`;
+    if (d.cp < p.price) return 'недостаточно CP';
+
+    d.cp -= p.price;
+    d.perks.push(id);
+    d.equipped[p.category] = id;
+
+    this.log(`открыта возможность: ${p.name}`);
+    this.persist();
+    return `открыто: ${p.name}`;
+  }
+
+  equipPerk(id: string): string {
+    const d = this.data;
+    if (d === null) return 'клана нет';
+
+    const p = perkById(id);
+    if (p === null) return 'возможность не найдена';
+    if (d.perks.indexOf(id) < 0) return 'сначала нужно открыть';
+
+    d.equipped[p.category] = id;
+    this.persist();
+    return `надето: ${p.name}`;
+  }
+
+  equipNone(category: string): string {
+    const d = this.data;
+    if (d === null) return 'клана нет';
+    delete d.equipped[category];
+    this.persist();
+    return 'снято';
+  }
+
   memberOf(id: string): ClanMember | null {
     const d = this.data;
     if (d === null) return null;
@@ -484,8 +534,14 @@ export class ClanSystem {
       if (typeof parsed.name !== 'string' || typeof parsed.tag !== 'string') return null;
       if (parsed.emblem === undefined || parsed.boss === undefined) return null;
 
+      const perks = Array.isArray(parsed.perks) ? parsed.perks.filter((x) => typeof x === 'string') : [];
+      const equipped =
+        typeof parsed.equipped === 'object' && parsed.equipped !== null
+          ? (parsed.equipped as Record<string, string>)
+          : {};
+
       return {
-        version: 1,
+        version: 2,
         name: parsed.name,
         tag: parsed.tag,
         emblem: parsed.emblem,
@@ -503,9 +559,13 @@ export class ClanSystem {
         month: typeof parsed.month === 'number' ? parsed.month : monthNow(),
         nextLogId: typeof parsed.nextLogId === 'number' ? parsed.nextLogId : 1,
         lastScore: typeof parsed.lastScore === 'number' ? parsed.lastScore : 0,
+        perks,
+        equipped,
       };
     } catch {
       return null;
     }
   }
 }
+
+export const CLAN_PERK_TOTAL = PERKS.length;
