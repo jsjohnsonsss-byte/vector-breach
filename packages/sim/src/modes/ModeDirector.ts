@@ -7,6 +7,7 @@ import {
   MODE_ENDLESS,
   MODE_HORDE,
   MODE_PUZZLE,
+  MODE_SANDBOX,
   MODE_SPRINT,
 } from './ModeTypes';
 import { FACTION_ENEMY, KIND_PROJECTILE, KIND_SHARD } from '../core/EntityStore';
@@ -34,8 +35,9 @@ export function applyModeStart(w: World): void {
   const step = contentRegistry.targetStepFor(d.mode);
   d.sectorTargetKills = base + (d.sectorIndex - 1) * step;
 
-  if (def.sectorSeconds > 0) d.sectorTicks = def.sectorSeconds * 120;
-  else d.sectorTicks = contentRegistry.sectorTicksFor(d.mode);
+  d.sectorTicks = def.sectorSeconds > 0
+    ? def.sectorSeconds * 120
+    : contentRegistry.sectorTicksFor(d.mode);
 
   if (def.id === MODE_PUZZLE) {
     d.sectorTargetKills = PUZZLE_ENEMIES;
@@ -46,7 +48,7 @@ export function applyModeStart(w: World): void {
     spawnPuzzleEnemies(w);
   }
 
-  if (d.mode === MODE_HORDE) d.sectorTargetKills = 999999;
+  if (d.mode === MODE_HORDE || d.mode === MODE_SANDBOX) d.sectorTargetKills = 999999;
 
   generateObstacles(w);
 }
@@ -87,6 +89,11 @@ function countEnemies(w: World): number {
 export function updateMode(w: World): void {
   const d = w.run;
   if (d.runOver || d.victory) return;
+
+  if (d.mode === MODE_SANDBOX) {
+    d.sectorTicks = 120;
+    return;
+  }
 
   if (d.mode === MODE_PUZZLE) {
     if (d.dead) return;
