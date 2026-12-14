@@ -1,16 +1,18 @@
 import { fromInt } from '../math/Fx';
 import { applyCardTexts } from '../cards/registry';
 import { KIND_BOSS, KIND_NPC } from '../core/EntityStore';
-import {
-  DEFAULT_BALANCE,
-  DEFAULT_ENEMIES,
-  DEFAULT_MODE_PARAMS,
-} from './DefaultContent';
-import { clampModeParams, paramsById, type ModeParams } from '../modes/ModeParams';
+import { DEFAULT_BALANCE, DEFAULT_ENEMIES } from './DefaultContent';
+import { clampModeParams, MODE_PARAM_DEFAULTS, paramsById, type ModeParams } from '../modes/ModeParams';
 import type { BalanceNumbers, CardTextData, EnemyStats } from './ContentTypes';
 
 const TICKS = 120;
 
+type ModePatch = Partial<Omit<ModeParams, 'id' | 'key'>>;
+
+/**
+ * Активный контент. База режимов приходит из пака, а оверрайды админа
+ * лежат отдельно — поэтому загрузка пака больше не стирает правки.
+ */
 export class ContentRegistry {
   balance: BalanceNumbers = DEFAULT_BALANCE;
   enemyVersion = 0;
@@ -22,7 +24,9 @@ export class ContentRegistry {
   private byKind: Array<EnemyStats | null> = [];
   private ordered: EnemyStats[] = [];
   private npcs: EnemyStats[] = [];
-  private modes: ModeParams[] = DEFAULT_MODE_PARAMS.map((p) => ({ ...p }));
+
+  private modeBase: ModeParams[] = DEFAULT_MODE_PARAMS.map((p) => ({ ...p }));
+  private modeOverrides: Record<string, ModePatch> = {};
 
   constructor() {
     this.applyEnemies(DEFAULT_ENEMIES);
@@ -59,7 +63,7 @@ export class ContentRegistry {
     this.cardVersion++;
   }
 
-  /** Наложение пака режимов на встроенные значения. */
+  /** Пак режимов обновляет только базу, правки админа остаются. */
   applyModes(list: ModeParams[]): void {
     const base = DEFAULT_MODE_PARAMS.map((p) => ({ ...p }));
 
@@ -69,8 +73,47 @@ export class ContentRegistry {
       base[idx] = clampModeParams({ ...base[idx], ...p });
     }
 
-    this.modes = base;
+    this.modeBase = base;
     this.modeVersion++;
+  }
+
+  setModeOverride(id: number, patch: ModePatch): void {
+    const key = String(id);
+    const cur: ModePatch = { ...(this.modeOverrides[key] ?? {}) };
+    const keys = Object.keys(patch) as Array<keyof ModePatch>;
+
+    for (const k of keys) {
+      const v = patch[k];
+      if (typeof v === 'number' && Number.isFinite(v)) cur[k] = v;
+    }
+
+    this.modeOverrides[key] = cur;
+    this.modeVersion++;
+  }
+
+  resetModeOverrides(): void {
+    this.modeOverrides = {};
+    this.modeVersion++;
+  }
+
+  modeOverridesSnapshot(): Record<string, ModePatch> {
+    const out: Record<string, ModePatch> = {};
+    const keys = Object.keys(this.modeOverrides);
+    for (const k of keys) out[k] = { ...this.modeOverrides[k] };
+    return out;
+  }
+
+  /** Итоговые параметры режима: база пака плюс правки админа. */
+  modeParams(id: number): ModeParams {
+    const base = paramsById(this.modeBase, id);
+    const ov: ModePatch = this.modeOverrides[String(id)] ?? {};
+    return clampModeParams({ ...base, ...ov });
+  }
+
+  modeParamsList(): ModeParams[] {
+    const out: ModeParams[] = [];
+    for (const b of this.modeBase) out.push(this.modeParams(b.id));
+    return out;
   }
 
   enemy(kind: number): EnemyStats | null {
@@ -135,16 +178,6 @@ export class ContentRegistry {
     return e === null ? 0 : e.cost;
   }
 
-  // — Параметры режимов —
-
-  modeParams(id: number): ModeParams {
-    return paramsById(this.modes, id);
-  }
-
-  modeParamsList(): ModeParams[] {
-    return this.modes;
-  }
-
   spawnIntervalFor(mode: number): number {
     return Math.max(20, this.modeParams(mode).spawnIntervalTicks);
   }
@@ -181,8 +214,6 @@ export class ContentRegistry {
   targetStepFor(mode: number): number {
     return Math.max(0, this.modeParams(mode).targetStep);
   }
-
-  // — Базовые значения баланса —
 
   sectorTicks(): number {
     return Math.round(this.balance.sectorDurationSec * TICKS);
