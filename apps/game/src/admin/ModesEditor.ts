@@ -3,7 +3,6 @@ import { card, numberField, panel, title } from './ui';
 
 const KEY = 'vb.modes.override.v1';
 
-/** Только числовые поля: строковые (key) не редактируются ползунком. */
 type NumKey =
   | 'spawnIntervalTicks'
   | 'waveSize'
@@ -28,14 +27,17 @@ function loadOverrides(): Record<string, Override> {
   }
 }
 
-/** Редактор параметров всех режимов. Правки применяются сразу. */
+/**
+ * Редактор параметров режимов. Правки живут в реестре отдельно от пака,
+ * поэтому загрузка контента их не стирает.
+ */
 export class ModesEditor {
   private readonly root: HTMLDivElement;
   private overrides: Record<string, Override>;
 
   constructor() {
     this.overrides = loadOverrides();
-    this.applyToRegistry();
+    this.applyAll();
     this.root = document.createElement('div');
   }
 
@@ -44,23 +46,26 @@ export class ModesEditor {
     this.render();
   }
 
-  private applyToRegistry(): void {
-    const list: ModeParams[] = [];
+  /** Перенос сохранённых правок в реестр. */
+  private applyAll(): void {
+    contentRegistry.resetModeOverrides();
 
-    for (const base of contentRegistry.modeParamsList()) {
-      const ov: Override = this.overrides[String(base.id)] ?? {};
-      const merged: ModeParams = { ...base };
+    const ids = Object.keys(this.overrides);
+    for (const idStr of ids) {
+      const id = Number(idStr);
+      if (!Number.isFinite(id)) continue;
+
+      const ov = this.overrides[idStr];
+      const patch: Override = {};
       const keys = Object.keys(ov) as NumKey[];
 
       for (const k of keys) {
         const v = ov[k];
-        if (typeof v === 'number' && Number.isFinite(v)) merged[k] = v;
+        if (typeof v === 'number' && Number.isFinite(v)) patch[k] = v;
       }
 
-      list.push(merged);
+      contentRegistry.setModeOverride(id, patch);
     }
-
-    contentRegistry.applyModes(list);
   }
 
   private persist(): void {
@@ -69,7 +74,7 @@ export class ModesEditor {
     } catch {
       // приватный режим
     }
-    this.applyToRegistry();
+    this.applyAll();
   }
 
   private set(id: number, key: NumKey, value: number): void {
@@ -84,12 +89,14 @@ export class ModesEditor {
 
     const hint = document.createElement('div');
     hint.textContent =
-      'Параметры применяются к следующему запуску режима. Здесь логика волн и целей, отдельно от общего баланса.';
+      'Применяется к следующему запуску режима. Текущие значения видны в HUD боя: строка «РЕЖИМ».';
     hint.style.cssText =
       'margin-bottom:10px;color:rgba(191,239,245,0.4);font:9px/1.5 ui-monospace,monospace';
     this.root.appendChild(hint);
 
-    for (const p of contentRegistry.modeParamsList()) {
+    const list: ModeParams[] = contentRegistry.modeParamsList();
+
+    for (const p of list) {
       this.root.appendChild(panel(p.key.toUpperCase()));
       const box = card();
       box.appendChild(title(`режим ${p.id}`, '#00F3FF'));
