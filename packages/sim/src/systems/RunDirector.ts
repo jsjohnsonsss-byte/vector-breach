@@ -3,7 +3,14 @@ import { FACTION_ENEMY, KIND_PROJECTILE } from '../core/EntityStore';
 import { crushPlayer } from './DamageSystem';
 import { rollOffers } from '../cards/CardSystem';
 import { contentRegistry } from '../content/ContentRegistry';
-import { modeById, MODE_BOSS_RUSH, MODE_HORDE, MODE_PUZZLE, MODE_SPRINT } from '../modes/ModeTypes';
+import {
+  modeById,
+  MODE_BOSS_RUSH,
+  MODE_HORDE,
+  MODE_PUZZLE,
+  MODE_SANDBOX,
+  MODE_SPRINT,
+} from '../modes/ModeTypes';
 import { updateMode } from '../modes/ModeDirector';
 import { generateObstacles } from '../levels/LevelGen';
 import type { World } from '../core/World';
@@ -23,7 +30,8 @@ export function updateSectorTimer(w: World): void {
   updateMode(w);
   if (d.runOver || d.victory) return;
 
-  if (d.mode === MODE_HORDE || d.mode === MODE_PUZZLE) return;
+  // Песочница, Орда и Лабиринт не имеют таймера сжатия.
+  if (d.mode === MODE_HORDE || d.mode === MODE_PUZZLE || d.mode === MODE_SANDBOX) return;
 
   if (d.sectorCleared) {
     if (d.sectorClearTicks > 0) d.sectorClearTicks--;
@@ -61,7 +69,7 @@ function openCardPick(w: World): void {
 
 export function updateCompression(w: World): void {
   const d = w.run;
-  if (!d.compressing || d.runOver) return;
+  if (!d.compressing || d.runOver || d.sandbox) return;
 
   w.wallInsetQ += COMPRESS_SPEED_Q;
   if (w.wallInsetQ > MAX_INSET_Q) w.wallInsetQ = MAX_INSET_Q;
@@ -99,7 +107,7 @@ function compressEnemies(w: World): void {
 
 export function checkCrush(w: World): void {
   const d = w.run;
-  if (!d.compressing || d.runOver) return;
+  if (!d.compressing || d.runOver || d.sandbox) return;
 
   const st = w.store;
   const p = w.playerIndex;
