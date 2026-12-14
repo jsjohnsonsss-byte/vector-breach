@@ -9,6 +9,7 @@ import type {
 import enemiesJson from '../content/data/enemies.json';
 import balanceJson from '../content/data/balance.json';
 import cardsJson from '../content/data/cards.json';
+import modesJson from '../content/data/modes.json';
 
 const ACCOUNT_KEY = 'vb.account.v1';
 const BOARD_KEY = 'vb.board.v1';
@@ -65,10 +66,6 @@ function writeJson(key: string, value: unknown): void {
   }
 }
 
-/**
- * Локальный «сервер»: паки внутри приложения, аккаунт и рейтинг —
- * в localStorage. Контракт совпадает с будущим HTTP-клиентом.
- */
 export class LocalApi implements ApiClient {
   private readonly contentVersion: number;
   private cachedAccount: AccountProfile | null = null;
@@ -77,7 +74,8 @@ export class LocalApi implements ApiClient {
     const ev = typeof enemiesJson.version === 'number' ? enemiesJson.version : 1;
     const bv = typeof balanceJson.version === 'number' ? balanceJson.version : 1;
     const cv = typeof cardsJson.version === 'number' ? cardsJson.version : 1;
-    this.contentVersion = ev * 10000 + bv * 100 + cv;
+    const mv = typeof modesJson.version === 'number' ? modesJson.version : 1;
+    this.contentVersion = ev * 100000 + bv * 1000 + cv * 10 + mv;
   }
 
   getManifest(): Promise<ContentManifest> {
@@ -88,6 +86,7 @@ export class LocalApi implements ApiClient {
         { name: 'enemies', version: enemiesJson.version },
         { name: 'balance', version: balanceJson.version },
         { name: 'cards', version: cardsJson.version },
+        { name: 'modes', version: modesJson.version },
       ],
     });
   }
@@ -104,7 +103,9 @@ export class LocalApi implements ApiClient {
     return Promise.resolve(cardsJson as unknown);
   }
 
-  // — Аккаунт —
+  getModePack(): Promise<unknown> {
+    return Promise.resolve(modesJson as unknown);
+  }
 
   getAccount(): Promise<AccountProfile> {
     if (this.cachedAccount !== null) return Promise.resolve(this.cachedAccount);
@@ -113,14 +114,7 @@ export class LocalApi implements ApiClient {
     const acc: StoredAccount =
       stored !== null && typeof stored.id === 'string'
         ? stored
-        : {
-            id: genId(),
-            nickname: '',
-            createdAt: Date.now(),
-            runs: 0,
-            bestScore: 0,
-            bestSector: 1,
-          };
+        : { id: genId(), nickname: '', createdAt: Date.now(), runs: 0, bestScore: 0, bestSector: 1 };
 
     writeJson(ACCOUNT_KEY, acc);
     this.cachedAccount = this.toProfile(acc);
