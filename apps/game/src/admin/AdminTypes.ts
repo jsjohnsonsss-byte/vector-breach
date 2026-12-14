@@ -11,6 +11,7 @@ export interface EnemyOverride {
   minSector?: number;
   every?: number;
   priority?: number;
+  color?: number;
   enabled?: boolean;
 }
 
@@ -21,7 +22,7 @@ export interface CardOverride {
 
 export interface AdminOverrides {
   version: number;
-  /** Ключ — числовой вид врага (kind). */
+  /** Ключ — строковый id врага (kind у блочных НПС одинаковый). */
   enemies: Record<string, EnemyOverride>;
   balance: Partial<BalanceNumbers>;
   /** Ключ — id карты строкой. */
