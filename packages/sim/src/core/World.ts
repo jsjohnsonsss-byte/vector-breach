@@ -11,8 +11,9 @@ import { sidesForHp } from '../rules/hpFigures';
 import { addCard, recompute, rollOffers } from '../cards/CardSystem';
 import { advanceSector } from '../systems/RunDirector';
 import { contentRegistry } from '../content/ContentRegistry';
-import { difficultyById, MODE_CAMPAIGN, modeById } from '../modes/ModeTypes';
+import { difficultyById, MODE_CAMPAIGN, MODE_MUTATOR, MODE_SANDBOX, modeById } from '../modes/ModeTypes';
 import { applyModeStart } from '../modes/ModeDirector';
+import { mutatorById } from '../modes/Mutators';
 import { ObstacleField, generateObstacles } from '../levels/LevelGen';
 
 export const DEFAULT_ARENA_W = 1080;
@@ -33,6 +34,7 @@ export interface WorldInit {
   mode?: number;
   difficulty?: number;
   startLevel?: number;
+  mutatorId?: number;
 }
 
 export class World {
@@ -68,16 +70,35 @@ export class World {
     const diff = difficultyById(init?.difficulty ?? 1);
     const mp = contentRegistry.modeParams(modeId);
 
-    this.diffHpQ = diff.hpQ;
-    this.diffSpeedQ = Math.floor((diff.speedQ * mp.aggressionQ) / 1024);
-    this.diffRewardQ = Math.floor((diff.rewardQ * mp.cashMulQ) / 1024);
+    let aggressionQ = mp.aggressionQ;
+    let cashMulQ = mp.cashMulQ;
+    let hpQ = 1024;
+    let charges = contentRegistry.chargesFor(modeId);
+
+    const mutId = modeId === MODE_MUTATOR ? (init?.mutatorId ?? 0) : -1;
+    const mut = mutId >= 0 ? mutatorById(mutId) : null;
+
+    if (mut !== null) {
+      aggressionQ = Math.floor((aggressionQ * mut.aggressionQ) / 1024);
+      cashMulQ = Math.floor((cashMulQ * mut.cashMulQ) / 1024);
+      hpQ = mut.hpQ;
+      charges = Math.max(1, charges + mut.chargesDelta);
+    }
+
+    this.diffHpQ = Math.floor((diff.hpQ * hpQ) / 1024);
+    this.diffSpeedQ = Math.floor((diff.speedQ * aggressionQ) / 1024);
+    this.diffRewardQ = Math.floor((diff.rewardQ * cashMulQ) / 1024);
 
     this.store = new EntityStore();
     this.commands = new CommandBuffer();
     this.run = new RunState(this.store.capacity);
-    this.run.mode = modeId;
-    this.run.difficulty = diff.id;
-    this.run.startLevel = Math.max(1, init?.startLevel ?? 1);
+
+    const d = this.run;
+    d.mode = modeId;
+    d.difficulty = diff.id;
+    d.startLevel = Math.max(1, init?.startLevel ?? 1);
+    d.mutatorId = mut === null ? -1 : mut.id;
+    d.sandbox = modeId === MODE_SANDBOX;
 
     const streams = deriveStreams(this.runSeed);
     const rng: Rng[] = [];
@@ -86,15 +107,15 @@ export class World {
 
     recompute(this);
 
-    this.run.maxCharges = contentRegistry.chargesFor(modeId);
-    this.run.charges = this.run.maxCharges;
-    this.run.sectorTicks = contentRegistry.sectorTicksFor(modeId);
-    this.run.sectorTargetKills = contentRegistry.targetBaseFor(modeId);
+    d.maxCharges = charges;
+    d.charges = charges;
+    d.sectorTicks = contentRegistry.sectorTicksFor(modeId);
+    d.sectorTargetKills = contentRegistry.targetBaseFor(modeId);
 
     this.spawnPlayer();
     applyModeStart(this);
 
-    if (this.run.puzzleDashes === 0) spawnShard(this);
+    if (d.puzzleDashes === 0) spawnShard(this);
   }
 
   spawnPlayer(): number {
@@ -194,6 +215,10 @@ export class World {
 
     const d = this.run;
     d.maxCharges = contentRegistry.chargesFor(d.mode);
+    if (d.mutatorId >= 0) {
+      const m = mutatorById(d.mutatorId);
+      if (m !== null) d.maxCharges = Math.max(1, d.maxCharges + m.chargesDelta);
+    }
     d.charges = d.maxCharges;
     d.rechargeTicks = 0;
     d.dashTicks = 0;
