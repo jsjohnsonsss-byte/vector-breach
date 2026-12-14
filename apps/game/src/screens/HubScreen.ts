@@ -2,6 +2,7 @@ import { DIFFICULTIES } from '@vb/sim';
 import type { SaveData } from '../save/SaveStore';
 import { titleName, paletteHex } from '../meta/cosmetics';
 import { HeroPreview } from '../ui/HeroPreview';
+import { CreditsScreen } from '../ui/CreditsScreen';
 import { btn } from '../ui/kit';
 
 export interface HubActions {
@@ -18,14 +19,15 @@ export interface HubActions {
 }
 
 /**
- * Главное меню. Сверху — витрина героя: фигура с сигилом, ореолом и
- * ядром, ниже карточка прогресса, сложность, кнопки и сетка разделов.
+ * Главное меню. Сверху витрина героя, далее карточка прогресса,
+ * сложность, кнопки и сетка разделов. Кредиты — оверлей внутри хаба.
  */
 export class HubScreen {
   private readonly root: HTMLDivElement;
   private readonly hero: HeroPreview;
   private readonly info: HTMLDivElement;
   private readonly adminBtn: HTMLButtonElement;
+  private readonly credits: CreditsScreen;
   private readonly diffChips: HTMLButtonElement[] = [];
   private readonly diffHint: HTMLDivElement;
   private readonly onAdminRef: () => void;
@@ -65,7 +67,6 @@ export class HubScreen {
     brand.appendChild(title);
     brand.appendChild(sub);
 
-    // Витрина героя
     const stage = document.createElement('div');
     stage.style.cssText = [
       'position:relative', 'margin:6px auto 8px', 'width:100%', 'max-width:260px',
@@ -152,10 +153,16 @@ export class HubScreen {
     this.adminBtn.style.color = '#FFB300';
     this.adminBtn.style.display = 'none';
 
+    const creditsBtn = btn('КРЕДИТЫ', () => this.credits.show(), { width: '100%' });
+    creditsBtn.style.marginTop = '6px';
+    creditsBtn.style.padding = '9px 8px';
+    creditsBtn.style.fontSize = '9px';
+    creditsBtn.style.color = 'rgba(191,239,245,0.45)';
+
     const footer = document.createElement('div');
     footer.textContent = '◄))  ЛУЧШЕ В НАУШНИКАХ  ·  СВАЙП — РЫВОК, ТАП — ИМПУЛЬС';
     footer.style.cssText =
-      'margin-top:10px;text-align:center;color:rgba(0,243,255,0.35);font:7px/1.4 ui-monospace,monospace;letter-spacing:0.12em';
+      'margin-top:9px;text-align:center;color:rgba(0,243,255,0.35);font:7px/1.4 ui-monospace,monospace;letter-spacing:0.12em';
 
     this.root.appendChild(brand);
     this.root.appendChild(stage);
@@ -166,8 +173,11 @@ export class HubScreen {
     this.root.appendChild(modes);
     this.root.appendChild(grid);
     this.root.appendChild(this.adminBtn);
+    this.root.appendChild(creditsBtn);
     this.root.appendChild(footer);
     host.appendChild(this.root);
+
+    this.credits = new CreditsScreen(host);
 
     this.setDifficulty(1);
   }
@@ -193,6 +203,7 @@ export class HubScreen {
   setVisible(visible: boolean): void {
     this.root.style.display = visible ? 'flex' : 'none';
     this.hero.setVisible(visible);
+    if (!visible) this.credits.hide();
   }
 
   refresh(data: SaveData): void {
