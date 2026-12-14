@@ -6,12 +6,27 @@ import { fillSegment, strokePolyline } from './NeonStroke';
 
 const Q = 1024;
 const CORNER = 9;
-const EDGE_DIV = 26;
 
-/**
- * Арена 2020-х: рамка с бегущими градиентными импульсами, вспышки при
- * ударах, дышащие плиты и вращающиеся ловушки.
- */
+/** Палитра арены по сложности: цвет и характер меняются, не только код. */
+interface Palette {
+  r: number;
+  g: number;
+  b: number;
+  hazardR: number;
+  hazardG: number;
+  hazardB: number;
+  /** Скорость бегущих импульсов. */
+  flow: number;
+}
+
+function paletteFor(diff: number): Palette {
+  if (diff <= 0) return { r: 0.25, g: 0.8, b: 0.9, hazardR: 1.0, hazardG: 0.55, hazardB: 0.35, flow: 0.28 };
+  if (diff === 1) return { r: 0.35, g: 0.85, b: 0.95, hazardR: 1.0, hazardG: 0.25, hazardB: 0.35, flow: 0.38 };
+  if (diff === 2) return { r: 1.0, g: 0.72, b: 0.2, hazardR: 1.0, hazardG: 0.35, hazardB: 0.2, flow: 0.46 };
+  if (diff === 3) return { r: 0.72, g: 0.38, b: 1.0, hazardR: 1.0, hazardG: 0.2, hazardB: 0.5, flow: 0.55 };
+  return { r: 1.0, g: 0.2, b: 0.28, hazardR: 1.0, hazardG: 0.1, hazardB: 0.2, flow: 0.66 };
+}
+
 export class ArenaFxRenderer {
   private readonly seg = new Float64Array(4);
   private readonly diamond = new Float64Array(8);
@@ -21,6 +36,8 @@ export class ArenaFxRenderer {
 
   drawBorder(world: World, glow: Batch, core: Batch, t: number, pulse: number): void {
     const d = world.run;
+    const pal = paletteFor(d.difficulty);
+
     const insetPx = this.proj.metersToPx(world.wallInsetQ / Q);
     const x0 = this.proj.ox + insetPx;
     const y0 = this.proj.oy + insetPx;
@@ -31,15 +48,16 @@ export class ArenaFxRenderer {
     const closing = world.wallInsetQ > 0;
     const hot = d.overheatTicks > 0;
 
-    const baseR = hot ? 1.0 : closing ? 1.0 : 0.35;
-    const baseG = hot ? 0.28 : closing ? 0.42 : 0.85;
-    const baseB = hot ? 0.2 : closing ? 0.1 : 0.95;
+    const baseR = hot ? 1.0 : closing ? 1.0 : pal.r;
+    const baseG = hot ? 0.28 : closing ? 0.42 : pal.g;
+    const baseB = hot ? 0.2 : closing ? 0.1 : pal.b;
 
+    // Верх=1, право=2, низ=3, лево=0 — индексы совпадают с симуляцией.
     const edges: Array<[number, number, number, number, number]> = [
-      [x0, y0, x1, y0, 0],
+      [x0, y0, x1, y0, 1],
       [x1, y0, x1, y1, 2],
       [x1, y1, x0, y1, 3],
-      [x0, y1, x0, y0, 1],
+      [x0, y1, x0, y0, 0],
     ];
 
     const s = this.seg;
@@ -67,8 +85,8 @@ export class ArenaFxRenderer {
         });
       }
 
-      for (let k = 0; k < EDGE_DIV / 6; k++) {
-        const phase = (t * 0.38 + k / (EDGE_DIV / 6) + flashIdx * 0.11) % 1;
+      for (let k = 0; k < 4; k++) {
+        const phase = (t * pal.flow + k / 4 + flashIdx * 0.11) % 1;
         const len = 0.055 + 0.02 * Math.sin(t * 2 + k);
         const a0 = phase;
         const a1 = Math.min(1, phase + len);
@@ -94,7 +112,7 @@ export class ArenaFxRenderer {
       dm[4] = cx; dm[5] = cy + sz;
       dm[6] = cx - sz; dm[7] = cy;
       strokePolyline(glow, core, dm, 4, true, {
-        r: 0.6, g: 1, b: 1,
+        r: baseR, g: baseG, b: baseB,
         width: 1.5, glowWidth: 16,
         glowAlpha: 0.4 + 0.3 * pulse,
         coreAlpha: 0.9,
@@ -104,6 +122,7 @@ export class ArenaFxRenderer {
 
   drawObstacles(world: World, fill: Batch, glow: Batch, core: Batch, t: number, pulse: number): void {
     const f = world.obstacles;
+    const pal = paletteFor(world.run.difficulty);
     const s = this.seg;
 
     for (let k = 0; k < f.rectCount; k++) {
@@ -171,7 +190,7 @@ export class ArenaFxRenderer {
       const hy = this.proj.toScreenY(f.hazards[o + 1]);
       const hr = this.proj.metersToPx(f.hazards[o + 2] / Q);
 
-      const spin = t * 1.6 + k;
+      const spin = t * (1.2 + world.run.difficulty * 0.2) + k;
       const SIDES = 16;
 
       for (let i = 0; i < SIDES; i++) {
@@ -181,7 +200,7 @@ export class ArenaFxRenderer {
       }
 
       strokePolyline(glow, core, this.ring, SIDES, true, {
-        r: 1.0, g: 0.25, b: 0.35,
+        r: pal.hazardR, g: pal.hazardG, b: pal.hazardB,
         width: 1.8, glowWidth: 20,
         glowAlpha: 0.28 + 0.32 * pulse,
         coreAlpha: 0.8,
@@ -193,7 +212,7 @@ export class ArenaFxRenderer {
         this.ring[i * 2 + 1] = hy + Math.sin(a) * hr * 0.6;
       }
       strokePolyline(glow, glow, this.ring, SIDES, true, {
-        r: 1.0, g: 0.4, b: 0.5,
+        r: pal.hazardR, g: pal.hazardG + 0.15, b: pal.hazardB + 0.1,
         width: 1.0, glowWidth: 10,
         glowAlpha: 0.18, coreAlpha: 0.3,
       });
