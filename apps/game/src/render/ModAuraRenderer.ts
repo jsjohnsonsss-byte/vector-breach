@@ -5,6 +5,7 @@ import type { Projection } from './Projection';
 import { strokePolyline, fillSegment } from './NeonStroke';
 import { writeRegularPolygon } from './PolygonFactory';
 import { AURAS, CORES, SIGILS, getLooks, hueToRgb } from '../meta/looks';
+import { getClanFx } from '../meta/clanFx';
 
 const Q = 1024;
 const MAX_PTS = 32;
@@ -17,8 +18,8 @@ const CLASS_RGB: Array<[number, number, number]> = [
 ];
 
 /**
- * Визуал прокачки и кастома: сигил, ореол и ядро вокруг героя плюс
- * орбитальные узлы карт и кольцо синергии.
+ * Шлейф рывка, ореол, сигил, ядро героя, орбитальные узлы карт и кольцо
+ * синергии. Шлейф и ореол перекрашиваются надетым оформлением клана.
  */
 export class ModAuraRenderer {
   private readonly ring = new Float64Array(MAX_PTS * 2);
@@ -37,15 +38,71 @@ export class ModAuraRenderer {
     const baseR = (st.radius[p] / Q) * this.proj.scale;
 
     const looks = getLooks();
-    const [r, g, b] = hueToRgb(looks.hue);
+    const fx = getClanFx();
+    const [lr, lg, lb] = hueToRgb(looks.hue);
     const alpha = (looks.alpha / 100) * (0.45 + 0.35 * pulse);
     const spin = performance.now() * 0.00055;
 
-    this.drawAura(px, py, baseR, looks.aura, r, g, b, alpha, spin, glow, core);
-    this.drawSigil(px, py, baseR, looks.sigil, r, g, b, alpha, spin, glow, core);
-    this.drawCore(px, py, baseR, looks.core, r, g, b, alpha, spin, glow, core);
+    this.drawTrail(world, px, py, baseR, fx.trailHue, pulse, glow, core);
+
+    const auraHue = fx.auraHue >= 0 ? fx.auraHue : looks.hue;
+    const [ar, ag, ab] = hueToRgb(auraHue);
+
+    this.drawAura(px, py, baseR, looks.aura, ar, ag, ab, alpha, spin, glow, core);
+    this.drawSigil(px, py, baseR, looks.sigil, lr, lg, lb, alpha, spin, glow, core);
+    this.drawCore(px, py, baseR, looks.core, lr, lg, lb, alpha, spin, glow, core);
     this.drawCardNodes(world, px, py, baseR, glow, pulse);
     this.drawSynergyRing(world, px, py, baseR, glow, core, pulse);
+  }
+
+  /** Шлейф за рывком: три затухающих полосы в цвет оформления. */
+  private drawTrail(
+    world: World,
+    px: number,
+    py: number,
+    baseR: number,
+    hue: number,
+    pulse: number,
+    glow: Batch,
+    core: Batch,
+  ): void {
+    const d = world.run;
+    if (d.dashTicks <= 0) return;
+
+    const total = Math.max(1, d.dashTotalTicks);
+    const t = d.dashTicks / total;
+    const dirX = d.dashDX / 1024;
+    const dirY = d.dashDY / 1024;
+    if (dirX === 0 && dirY === 0) return;
+
+    const [r, g, b] = hue >= 0 ? hueToRgb(hue) : hueToRgb(getLooks().hue);
+    const len = baseR * (2.0 + 2.8 * t);
+
+    for (let k = 0; k < 3; k++) {
+      const shrink = k * 0.22;
+      const x1 = px - dirX * len * (1 - shrink);
+      const y1 = py - dirY * len * (1 - shrink);
+      const x0 = px - dirX * len * (0.22 + shrink);
+      const y0 = py - dirY * len * (0.22 + shrink);
+
+      const a = (0.42 - k * 0.12) * t * (0.7 + 0.3 * pulse);
+      const w = baseR * (0.5 - k * 0.13);
+
+      this.poly[0] = x0;
+      this.poly[1] = y0;
+      this.poly[2] = x1;
+      this.poly[3] = y1;
+
+      strokePolyline(glow, core, this.poly, 2, false, {
+        r, g, b,
+        width: w,
+        glowWidth: w * 3.4,
+        glowAlpha: a,
+        coreAlpha: Math.min(1, a + 0.2),
+      });
+    }
+
+    fillSegment(core, px, py, px - dirX * baseR * 0.9, py - dirY * baseR * 0.9, baseR * 0.4, r, g, b, 0.5 * t);
   }
 
   private drawAura(
@@ -65,7 +122,7 @@ export class ModAuraRenderer {
     if (def === undefined || def.rings === 0) return;
 
     for (let k = 0; k < def.rings; k++) {
-      const radius = baseR * ((def.radiusMul / 100) + k * 0.12);
+      const radius = baseR * (def.radiusMul / 100 + k * 0.12);
       const segs = def.dash > 0 ? def.dash : 20;
       const step = (Math.PI * 2) / segs;
       const phase = spin * (def.spin / 20) + k;
