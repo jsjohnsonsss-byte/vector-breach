@@ -6,10 +6,10 @@ export const HIT_Y = 2;
 export const OBSTACLE_FLASH_TICKS = 16;
 
 /**
- * Выталкивание из плит. Возвращает маску осей столкновения, чтобы рывок
- * отразился, и записывает вспышку плиты — она видна в рендере.
+ * Выталкивание из плит. Вспышку ставит только игрок: иначе от касаний
+ * врагов на арене начинается световая чехарда.
  */
-export function resolveObstacles(w: World, i: number): number {
+export function resolveObstacles(w: World, i: number, canFlash: boolean): number {
   const st = w.store;
   const f = w.obstacles;
   if (f.rectCount === 0) return 0;
@@ -41,13 +41,12 @@ export function resolveObstacles(w: World, i: number): number {
       mask |= HIT_Y;
     }
 
-    f.rectFlash[k] = OBSTACLE_FLASH_TICKS;
+    if (canFlash) f.rectFlash[k] = OBSTACLE_FLASH_TICKS;
   }
 
   return mask;
 }
 
-/** Ловушки: касание снимает грань. */
 export function applyHazards(w: World): void {
   const d = w.run;
   const st = w.store;
