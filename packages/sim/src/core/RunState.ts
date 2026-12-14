@@ -13,7 +13,7 @@ export const SECTOR_KILL_STEP = 2;
 export const BOSS_FIGHT_TICKS = 5400;
 
 export class RunState {
-  // — Режим и сложность —
+  // — Режим —
   mode = 0;
   difficulty = 1;
   startLevel = 1;
@@ -22,6 +22,10 @@ export class RunState {
   victory = false;
   checkpointSector = 0;
   puzzleDashes = 0;
+  /** Мутатор дня, -1 — не применён. */
+  mutatorId = -1;
+  /** Песочница: игрок неуязвим, таймеры не идут. */
+  sandbox = false;
 
   // — Ввод —
   dragActive = false;
