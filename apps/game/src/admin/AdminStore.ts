@@ -18,9 +18,8 @@ function pickNum(v: number | undefined, def: number): number {
 }
 
 /**
- * Правки админки хранятся отдельно от паков: база фиксируется при
- * старте, сверху накладываются оверрайды. Поэтому сброс правок
- * возвращает исходные значения, а не «то, что было при первом запуске».
+ * Правки админки. Ключ оверрайда — строковый id врага, а не вид:
+ * у блочных НПС вид один на всех (9), различает их только id.
  */
 export class AdminStore {
   private baseEnemies: EnemyStats[] = [];
@@ -34,15 +33,19 @@ export class AdminStore {
     return this.save.data.admin.overrides;
   }
 
-  /** Снимок паков «как есть». Вызывать один раз после загрузки контента. */
   captureBase(): void {
     if (this.captured) return;
     this.captured = true;
 
     this.baseEnemies = [];
+
     for (let kind = 2; kind <= 7; kind++) {
       const e = contentRegistry.enemy(kind);
       if (e !== null) this.baseEnemies.push({ ...e });
+    }
+
+    for (const e of contentRegistry.npcList()) {
+      this.baseEnemies.push({ ...e });
     }
 
     this.baseBalance = { ...contentRegistry.balance };
@@ -51,14 +54,14 @@ export class AdminStore {
     this.apply();
   }
 
-  /** Наложение правок на реестр: база + оверрайды. */
   apply(): void {
     const o = this.overrides;
 
     if (this.baseEnemies.length > 0) {
       const list: EnemyStats[] = [];
+
       for (const base of this.baseEnemies) {
-        const ov: EnemyOverride = o.enemies[String(base.kind)] ?? {};
+        const ov: EnemyOverride = o.enemies[base.id] ?? {};
         list.push({
           ...base,
           hp: Math.round(pickNum(ov.hp, base.hp)),
@@ -69,9 +72,11 @@ export class AdminStore {
           minSector: Math.round(pickNum(ov.minSector, base.minSector)),
           every: Math.round(pickNum(ov.every, base.every)),
           priority: Math.round(pickNum(ov.priority, base.priority)),
+          color: Math.round(pickNum(ov.color, base.color)),
           enabled: typeof ov.enabled === 'boolean' ? ov.enabled : base.enabled,
         });
       }
+
       contentRegistry.applyEnemies(list);
     }
 
@@ -101,26 +106,37 @@ export class AdminStore {
     }
   }
 
+  /** Все враги: классические архетипы и блочные НПС. */
   enemyList(): EnemyStats[] {
     const out: EnemyStats[] = [];
+    const seen = new Set<string>();
+
     for (let kind = 2; kind <= 7; kind++) {
       const e = contentRegistry.enemy(kind);
-      if (e !== null) out.push(e);
+      if (e !== null) {
+        out.push(e);
+        seen.add(e.id);
+      }
     }
+
+    for (const e of contentRegistry.npcList()) {
+      if (seen.has(e.id)) continue;
+      out.push(e);
+    }
+
     return out;
   }
 
-  setEnemyField(kind: number, field: keyof EnemyOverride, value: number | boolean): void {
-    const key = String(kind);
-    const cur: EnemyOverride = this.overrides.enemies[key] ?? {};
+  setEnemyField(id: string, field: keyof EnemyOverride, value: number | boolean): void {
+    const cur: EnemyOverride = this.overrides.enemies[id] ?? {};
 
     if (typeof value === 'boolean') {
       if (field === 'enabled') cur.enabled = value;
-    } else {
-      if (field !== 'enabled') cur[field] = value;
+    } else if (field !== 'enabled') {
+      cur[field] = value;
     }
 
-    this.overrides.enemies[key] = cur;
+    this.overrides.enemies[id] = cur;
     this.save.commit();
     this.apply();
   }
@@ -133,12 +149,11 @@ export class AdminStore {
   }
 
   setCardText(id: number, field: 'name' | 'short', value: string): void {
-    const key = String(id);
-    const cur: CardOverride = this.overrides.cards[key] ?? {};
+    const cur: CardOverride = this.overrides.cards[String(id)] ?? {};
     if (field === 'name') cur.name = value;
     else cur.short = value;
 
-    this.overrides.cards[key] = cur;
+    this.overrides.cards[String(id)] = cur;
     this.save.commit();
     this.apply();
   }
