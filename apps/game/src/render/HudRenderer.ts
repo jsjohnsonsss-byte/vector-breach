@@ -3,6 +3,8 @@ import { PLAYER_MAX_HP } from '@vb/sim';
 import type { Batch } from '../gl/Batch';
 import type { Projection } from './Projection';
 import { strokePolyline, fillSegment } from './NeonStroke';
+import { getClanFx } from '../meta/clanFx';
+import { hueToRgb } from '../meta/looks';
 
 const Q = 1024;
 const BAR_W = 56;
@@ -10,9 +12,8 @@ const BAR_H = 4;
 const BAR_GAP = 3;
 
 /**
- * Диегетический HUD: заряды рывка вокруг игрока и полоска здоровья
- * над ним. Форма фигуры остаётся главным индикатором, полоска —
- * точная расшифровка для тех, кто хочет видеть числа.
+ * Диегетический HUD: заряды рывка вокруг героя и полоска здоровья.
+ * Активные заряды перекрашиваются надетым оформлением клана (hud).
  */
 export class HudRenderer {
   private readonly node = new Float64Array(8);
@@ -29,6 +30,9 @@ export class HudRenderer {
     const py = this.proj.toScreenY(st.y[p]);
     const baseR = (st.radius[p] / Q) * this.proj.scale;
     const orbit = baseR * 0.55;
+
+    const hudHue = getClanFx().hudHue;
+    const [ar, ag, ab] = hudHue >= 0 ? hueToRgb(hudHue) : [0.4, 1.0, 1.0];
 
     const total = d.maxCharges;
     const spinning = (world.tick * 0.02) % (Math.PI * 2);
@@ -47,12 +51,12 @@ export class HudRenderer {
       n[4] = nx; n[5] = ny + s;
       n[6] = nx - s; n[7] = ny;
 
-      fillSegment(glow, nx - s, ny, nx + s, ny, 1.2, 0, 0.95, 1, active ? 0.5 : 0.14);
+      fillSegment(glow, nx - s, ny, nx + s, ny, 1.2, ar * 0.2, ag, ab, active ? 0.5 : 0.14);
 
       strokePolyline(glow, glow, n, 4, true, {
-        r: active ? 0.4 : 0.35,
-        g: active ? 1 : 0.4,
-        b: 1,
+        r: active ? ar : 0.35,
+        g: active ? ag : 0.4,
+        b: active ? ab : 1,
         width: active ? 1.4 : 1,
         glowWidth: active ? 8 : 4,
         glowAlpha: active ? 0.5 + 0.4 * pulse : 0.12,
