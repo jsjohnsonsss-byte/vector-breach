@@ -17,7 +17,6 @@ export class BloomPipeline {
   private readonly halfA: RenderTarget;
   private readonly halfB: RenderTarget;
   private readonly vao: WebGLVertexArrayObject;
-  private readonly vbo: WebGLBuffer;
   private readonly uBrightTex: WebGLUniformLocation;
   private readonly uBrightThreshold: WebGLUniformLocation;
   private readonly uBlurTex: WebGLUniformLocation;
@@ -44,7 +43,6 @@ export class BloomPipeline {
     if (vao === null || vbo === null) throw new Error('Не удалось создать quad для bloom');
 
     this.vao = vao;
-    this.vbo = vbo;
 
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
@@ -88,13 +86,11 @@ export class BloomPipeline {
     this.gl.clear(this.gl.COLOR_BUFFER_BIT);
   }
 
-  /** Сборка кадра: bloom либо прямое копирование сцены на экран. */
   present(strength: number): void {
     const gl = this.gl;
     gl.disable(gl.BLEND);
 
     if (this.enabled) {
-      // 1. Порог яркости в половинный буфер.
       this.bright.use();
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.halfA.framebuffer);
       gl.viewport(0, 0, this.halfA.width, this.halfA.height);
@@ -104,7 +100,6 @@ export class BloomPipeline {
       gl.uniform1f(this.uBrightThreshold, THRESHOLD);
       this.drawQuad();
 
-      // 2. Размытие по горизонтали.
       this.blur.use();
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.halfB.framebuffer);
       gl.viewport(0, 0, this.halfB.width, this.halfB.height);
@@ -113,14 +108,12 @@ export class BloomPipeline {
       gl.uniform2f(this.uBlurDir, 1 / Math.max(1, this.halfA.width), 0);
       this.drawQuad();
 
-      // 3. Размытие по вертикали.
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.halfA.framebuffer);
       gl.viewport(0, 0, this.halfA.width, this.halfA.height);
       gl.bindTexture(gl.TEXTURE_2D, this.halfB.texture);
       gl.uniform2f(this.uBlurDir, 0, 1 / Math.max(1, this.halfB.height));
       this.drawQuad();
 
-      // 4. Композит на экран.
       this.composite.use();
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, this.outW, this.outH);
@@ -136,7 +129,6 @@ export class BloomPipeline {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, null);
     } else {
-      // Bloom выключен: копируем сцену композитом с нулевой силой.
       this.composite.use();
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, this.outW, this.outH);
