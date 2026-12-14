@@ -5,6 +5,7 @@ import {
 import type { RunReplay } from '@vb/sim';
 import { AudioEngine } from '@vb/audio';
 import { createSurface } from './gl/Context';
+import { BloomPipeline } from './gl/BloomPipeline';
 import { Program, SOLID_VS, SOLID_FS } from './gl/Program';
 import { Batch } from './gl/Batch';
 import { BackgroundGrid } from './render/BackgroundGrid';
@@ -73,6 +74,7 @@ import { ChatStub } from './chat/ChatStub';
 import { loadBestEntry, saveBestReplay } from './duel/BestRun';
 
 const RUN_SEED = 20261213;
+const BLOOM_STRENGTH = 1.45;
 
 type ScreenId =
   | 'hub'
@@ -99,6 +101,7 @@ function boot(): void {
   const diag = new Diagnostics(host);
   const surf = createSurface(canvas);
   const prog = new Program(surf.gl, SOLID_VS, SOLID_FS);
+  const bloom = new BloomPipeline(surf.gl);
 
   const dbgInfo = surf.gl.getExtension('WEBGL_debug_renderer_info');
   diag.setRenderer(
@@ -163,7 +166,6 @@ function boot(): void {
   let currentMode = 0;
   let currentDiff = 1;
   let world = new World({ runSeed: RUN_SEED, mode: 0, difficulty: 1 });
-
   let ghost: GhostWorld | null = null;
 
   const quantizer = new InputQuantizer(
@@ -196,7 +198,7 @@ function boot(): void {
       });
       adminStore.captureBase();
       console.info(
-        `[content] v${res.version} enemies=${res.enemies} cache=${res.fromCache} errors=${res.errors.length}`,
+        `[content] v${res.version} enemies=${res.enemies} modes=${res.modes} cache=${res.fromCache} errors=${res.errors.length}`,
       );
     })
     .catch((err: unknown) => {
@@ -422,7 +424,6 @@ function boot(): void {
     else tutorial.stop();
   }
 
-  /** Босс клана в своём мире, с той же сложностью и препятствиями. */
   function startBossFightRun(): void {
     if (!clanSystem.inClan) return;
 
@@ -625,6 +626,7 @@ function boot(): void {
   let fpsAccum = 0;
   let fpsFrames = 0;
   let t = 0;
+  let lowFpsStreak = 0;
 
   const frame = (now: number): void => {
     const rawMs = now - last;
@@ -696,17 +698,23 @@ function boot(): void {
       fps = (fpsFrames * 1000) / fpsAccum;
       fpsAccum = 0;
       fpsFrames = 0;
+
+      // При устойчивой просадке bloom отключается, чтобы не жечь батарею.
+      if (fps < 40) lowFpsStreak++;
+      else lowFpsStreak = 0;
+      bloom.setEnabled(lowFpsStreak < 3);
     }
 
     const gl = surf.gl;
     const w = surf.cssWidth;
     const h = surf.cssHeight;
-    const pulse = 0.5 + 0.5 * Math.sin(t * 2.4);
 
-    gl.clear(gl.COLOR_BUFFER_BIT);
-
-    // Вне боя мир не рисуется: фон меню полностью перекрывает сцену.
+    // В меню сцена не рисуется: фон полностью перекрывает экран.
     if (screen !== 'run') {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, surf.pixelWidth, surf.pixelHeight);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+
       snap.fps = fps;
       snap.frameMs = rawMs;
       snap.drawCalls = 0;
@@ -720,7 +728,12 @@ function boot(): void {
       return;
     }
 
+    const pulse = 0.5 + 0.5 * Math.sin(t * 2.4);
+
     proj.fit(w, h, world.arenaW, world.arenaH);
+
+    bloom.resize(surf.pixelWidth, surf.pixelHeight);
+    bloom.beginScene();
 
     let draws = 0;
     let verts = 0;
@@ -829,6 +842,8 @@ function boot(): void {
     bCore.flush('add', w, h);
     draws += bGlow.drawCalls + bCore.drawCalls;
     verts += bGlow.vertexCount + bCore.vertexCount;
+
+    bloom.present(BLOOM_STRENGTH);
 
     snap.fps = fps;
     snap.frameMs = rawMs;
