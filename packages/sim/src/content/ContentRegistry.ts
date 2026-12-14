@@ -2,7 +2,12 @@ import { fromInt } from '../math/Fx';
 import { applyCardTexts } from '../cards/registry';
 import { KIND_BOSS, KIND_NPC } from '../core/EntityStore';
 import { DEFAULT_BALANCE, DEFAULT_ENEMIES } from './DefaultContent';
-import { clampModeParams, MODE_PARAM_DEFAULTS, paramsById, type ModeParams } from '../modes/ModeParams';
+import {
+  clampModeParams,
+  MODE_PARAM_DEFAULTS,
+  paramsById,
+  type ModeParams,
+} from '../modes/ModeParams';
 import type { BalanceNumbers, CardTextData, EnemyStats } from './ContentTypes';
 
 const TICKS = 120;
@@ -11,7 +16,7 @@ type ModePatch = Partial<Omit<ModeParams, 'id' | 'key'>>;
 
 /**
  * Активный контент. База режимов приходит из пака, а оверрайды админа
- * лежат отдельно — поэтому загрузка пака больше не стирает правки.
+ * лежат отдельно — загрузка пака больше не стирает правки.
  */
 export class ContentRegistry {
   balance: BalanceNumbers = DEFAULT_BALANCE;
@@ -25,7 +30,7 @@ export class ContentRegistry {
   private ordered: EnemyStats[] = [];
   private npcs: EnemyStats[] = [];
 
-  private modeBase: ModeParams[] = DEFAULT_MODE_PARAMS.map((p) => ({ ...p }));
+  private modeBase: ModeParams[] = MODE_PARAM_DEFAULTS.map((p: ModeParams) => ({ ...p }));
   private modeOverrides: Record<string, ModePatch> = {};
 
   constructor() {
@@ -65,10 +70,10 @@ export class ContentRegistry {
 
   /** Пак режимов обновляет только базу, правки админа остаются. */
   applyModes(list: ModeParams[]): void {
-    const base = DEFAULT_MODE_PARAMS.map((p) => ({ ...p }));
+    const base: ModeParams[] = MODE_PARAM_DEFAULTS.map((p: ModeParams) => ({ ...p }));
 
     for (const p of list) {
-      const idx = base.findIndex((b) => b.id === p.id);
+      const idx = base.findIndex((b: ModeParams) => b.id === p.id);
       if (idx < 0) continue;
       base[idx] = clampModeParams({ ...base[idx], ...p });
     }
@@ -103,7 +108,7 @@ export class ContentRegistry {
     return out;
   }
 
-  /** Итоговые параметры режима: база пака плюс правки админа. */
+  /** Итоговые параметры: база пака плюс правки админа. */
   modeParams(id: number): ModeParams {
     const base = paramsById(this.modeBase, id);
     const ov: ModePatch = this.modeOverrides[String(id)] ?? {};
