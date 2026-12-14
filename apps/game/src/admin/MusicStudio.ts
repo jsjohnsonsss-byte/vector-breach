@@ -18,7 +18,6 @@ function loadTrack(): TrackDef {
   }
 }
 
-/** Студия: полный трек + предпрослушивание каждого слоя. */
 export class MusicStudio {
   private readonly root: HTMLDivElement;
   private track: TrackDef;
@@ -47,6 +46,21 @@ export class MusicStudio {
 
   private render(): void {
     this.root.textContent = '';
+
+    // Финальное прослушивание всего микса.
+    const full = document.createElement('button');
+    full.textContent = '▶ ПРОСЛУШАТЬ ВСЁ';
+    full.style.cssText = [
+      'width:100%', 'padding:13px', 'margin-bottom:12px', 'border-radius:9px',
+      'background:rgba(0,40,52,0.5)', 'border:1.5px solid rgba(0,255,156,0.75)',
+      'color:#00FF9C', 'font:700 12px/1 ui-monospace,monospace',
+      'letter-spacing:0.16em', 'cursor:pointer',
+    ].join(';');
+    full.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      this.audio.previewAll();
+    });
+    this.root.appendChild(full);
 
     this.root.appendChild(panel('ТЕМП И ТОНАЛЬНОСТЬ'));
     const base = card();
@@ -92,37 +106,19 @@ export class MusicStudio {
 
     this.root.appendChild(panel('СЛОИ И ТЕМБРЫ'));
 
-    const layers: Array<{ id: LayerId; label: string; gain: (v: number) => void; gainVal: number; wave: (w: OscillatorType) => void; waveVal: OscillatorType }> = [
-      {
-        id: 'bass', label: 'БАС', gainVal: this.track.bassGain,
-        gain: (v) => (this.track.bassGain = v),
-        waveVal: this.track.bassWave,
-        wave: (w) => (this.track.bassWave = w),
-      },
-      {
-        id: 'drums', label: 'УДАРНЫЕ', gainVal: this.track.drumsGain,
-        gain: (v) => (this.track.drumsGain = v),
-        waveVal: 'square',
-        wave: () => undefined,
-      },
-      {
-        id: 'arp', label: 'АРПЕДЖИО', gainVal: this.track.arpGain,
-        gain: (v) => (this.track.arpGain = v),
-        waveVal: this.track.arpWave,
-        wave: (w) => (this.track.arpWave = w),
-      },
-      {
-        id: 'pad', label: 'ПОДЛОЖКА', gainVal: this.track.padGain,
-        gain: (v) => (this.track.padGain = v),
-        waveVal: this.track.padWave,
-        wave: (w) => (this.track.padWave = w),
-      },
-      {
-        id: 'lead', label: 'ВЕДОМАЯ', gainVal: this.track.leadGain,
-        gain: (v) => (this.track.leadGain = v),
-        waveVal: this.track.leadWave,
-        wave: (w) => (this.track.leadWave = w),
-      },
+    const layers: Array<{
+      id: LayerId;
+      label: string;
+      gainVal: number;
+      gain: (v: number) => void;
+      waveVal: OscillatorType;
+      wave: (w: OscillatorType) => void;
+    }> = [
+      { id: 'bass', label: 'БАС', gainVal: this.track.bassGain, gain: (v) => (this.track.bassGain = v), waveVal: this.track.bassWave, wave: (w) => (this.track.bassWave = w) },
+      { id: 'drums', label: 'УДАРНЫЕ', gainVal: this.track.drumsGain, gain: (v) => (this.track.drumsGain = v), waveVal: 'square', wave: () => undefined },
+      { id: 'arp', label: 'АРПЕДЖИО', gainVal: this.track.arpGain, gain: (v) => (this.track.arpGain = v), waveVal: this.track.arpWave, wave: (w) => (this.track.arpWave = w) },
+      { id: 'pad', label: 'ПОДЛОЖКА', gainVal: this.track.padGain, gain: (v) => (this.track.padGain = v), waveVal: this.track.padWave, wave: (w) => (this.track.padWave = w) },
+      { id: 'lead', label: 'ВЕДОМАЯ', gainVal: this.track.leadGain, gain: (v) => (this.track.leadGain = v), waveVal: this.track.leadWave, wave: (w) => (this.track.leadWave = w) },
     ];
 
     for (const l of layers) {
@@ -133,7 +129,7 @@ export class MusicStudio {
       head.appendChild(title(l.label, '#00F3FF'));
 
       const playBtn = document.createElement('button');
-      playBtn.textContent = '▶ ПРОСЛУШАТЬ';
+      playBtn.textContent = '▶ СЛОЙ';
       playBtn.style.cssText = [
         'padding:6px 9px', 'border-radius:6px', 'background:transparent',
         'border:1px solid rgba(0,255,156,0.6)', 'color:#00FF9C',
@@ -146,7 +142,6 @@ export class MusicStudio {
       head.appendChild(playBtn);
 
       box.appendChild(head);
-
       box.appendChild(this.slider('Громкость', l.gainVal, (v) => l.gain(v)));
 
       if (l.id !== 'drums') {
@@ -242,7 +237,7 @@ export class MusicStudio {
     this.root.appendChild(reset);
 
     const note = document.createElement('div');
-    note.textContent = 'Изменения слышны сразу. «ПРОСЛУШАТЬ» играет слой отдельно.';
+    note.textContent = '«ПРОСЛУШАТЬ ВСЁ» играет два такта полного микса. «СЛОЙ» — только один слой.';
     note.style.cssText =
       'margin-top:10px;color:rgba(191,239,245,0.35);font:9px/1.4 ui-monospace,monospace';
     this.root.appendChild(note);
