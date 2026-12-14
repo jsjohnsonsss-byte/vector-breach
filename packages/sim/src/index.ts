@@ -5,6 +5,7 @@ export * from './math/Rng';
 export * from './tuning/CombatTuning';
 export * from './boosts/Boosts';
 export * from './modes/ModeTypes';
+export * from './modes/ModeParams';
 export * from './modes/ModeDirector';
 export * from './levels/LevelGen';
 export * from './levels/ObstacleSystem';
