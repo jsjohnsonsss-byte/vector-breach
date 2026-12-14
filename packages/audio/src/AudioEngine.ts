@@ -5,7 +5,7 @@ import { SampleRateGuard } from './SampleRateGuard';
 import { BtLatency } from './BtLatency';
 import { AudioLifecycle, type LifecycleTarget } from './AudioLifecycle';
 import { intensityFor } from './AdaptiveLayers';
-import { DEFAULT_TRACK, type TrackDef } from './Track';
+import { DEFAULT_TRACK, stepOn, type TrackDef } from './Track';
 import { fade, glide, pluck } from './dsp/Envelope';
 import { semitoneFreq } from './dsp/Pentatonic';
 
@@ -23,6 +23,15 @@ export interface AudioFrame {
 const FULL_CUTOFF = 16000;
 const SLOW_CUTOFF = 340;
 const DEAD_CUTOFF = 2600;
+
+const PROGRESSIONS: number[][] = [
+  [0, 0, 5, 3],
+  [-2, -2, 3, 1],
+  [3, 3, 8, 6],
+  [-4, -4, 1, -1],
+];
+
+const ARP_DEGREES = [0, 3, 7, 10, 12, 10, 7, 3];
 
 export class AudioEngine implements LifecycleTarget {
   private ctx: AudioContext | null = null;
@@ -99,10 +108,49 @@ export class AudioEngine implements LifecycleTarget {
     return this.track;
   }
 
-  /**
-   * Предпрослушивание слоя: короткий фрагмент из четырёх шагов.
-   * Позволяет услышать слой сразу, не полагаясь на описание.
-   */
+  /** Проигрывает два такта полного микса — для финальной проверки в студии. */
+  previewAll(): void {
+    this.unlock();
+
+    const ctx = this.ctx;
+    const out = this.musicBus;
+    if (ctx === null || out === null) return;
+
+    const tr = this.track;
+    const t0 = ctx.currentTime + 0.05;
+    const stepSec = 60 / Math.max(30, tr.bpm) / 4;
+    const dur = stepSec * 3 * Math.max(0.3, tr.decay);
+    const prog = PROGRESSIONS[0];
+    const bars = 2;
+
+    for (let bar = 0; bar < bars; bar++) {
+      const root = prog[bar % 4] + tr.root;
+      const barTime = t0 + bar * stepSec * 16;
+
+      for (let s = 0; s < 16; s++) {
+        const time = barTime + s * stepSec;
+
+        if (s % 4 === 0) {
+          this.prevTone(ctx, out, tr.bassWave, semitoneFreq(55, root), time, dur, tr.bassGain, tr.bassCutoff, tr.detune * 0.25);
+        }
+        if (stepOn(tr.kickMask, s)) this.prevKick(ctx, out, time, tr.drumsGain);
+        if (stepOn(tr.hatMask, s)) this.prevHat(ctx, out, time, tr.drumsGain * 0.16 * tr.hatDrive);
+        if (stepOn(tr.arpMask, s)) {
+          const note = ARP_DEGREES[(s >> 1) % ARP_DEGREES.length];
+          this.prevTone(
+            ctx, out, tr.arpWave,
+            semitoneFreq(55 * Math.pow(2, tr.arpOctave), root + note),
+            time, dur * 0.6, tr.arpGain, tr.cutoff, tr.detune,
+          );
+        }
+      }
+
+      this.prevTone(ctx, out, tr.padWave, semitoneFreq(110, root + 3), barTime, dur * 4, tr.padGain, tr.cutoff * 0.6, 0);
+      this.prevTone(ctx, out, tr.padWave, semitoneFreq(110, root + 7), barTime, dur * 4, tr.padGain * 0.8, tr.cutoff * 0.6, 0);
+      this.prevTone(ctx, out, tr.leadWave, semitoneFreq(220, root + 12), barTime, dur * 3, tr.leadGain, tr.leadCutoff, tr.detune);
+    }
+  }
+
   preview(layer: LayerId): void {
     this.unlock();
 
@@ -137,11 +185,7 @@ export class AudioEngine implements LifecycleTarget {
         this.prevTone(
           ctx, out, tr.arpWave,
           semitoneFreq(55 * Math.pow(2, tr.arpOctave), root + deg[i % 4]),
-          t0 + i * stepSec * 2,
-          dur * 0.6,
-          tr.arpGain,
-          tr.cutoff,
-          tr.detune,
+          t0 + i * stepSec * 2, dur * 0.6, tr.arpGain, tr.cutoff, tr.detune,
         );
       }
       return;
@@ -167,6 +211,8 @@ export class AudioEngine implements LifecycleTarget {
     cutoff: number,
     detune: number,
   ): void {
+    if (peak <= 0.0001) return;
+
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     const f = ctx.createBiquadFilter();
@@ -188,6 +234,8 @@ export class AudioEngine implements LifecycleTarget {
   }
 
   private prevKick(ctx: AudioContext, out: AudioNode, time: number, gain: number): void {
+    if (gain <= 0.0001) return;
+
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
 
@@ -203,6 +251,8 @@ export class AudioEngine implements LifecycleTarget {
   }
 
   private prevHat(ctx: AudioContext, out: AudioNode, time: number, gain: number): void {
+    if (gain <= 0.0001) return;
+
     const len = Math.floor(ctx.sampleRate * 0.06);
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buf.getChannelData(0);
