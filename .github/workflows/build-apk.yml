@@ -21,33 +21,6 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Restore debug keystore
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: vb-debug-keystore-v1
-
-      - name: Restore Gradle caches
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: vb-gradle-cache-v1
-          restore-keys: |
-            vb-gradle-cache-v1
-
-      - name: Gradle global settings
-        run: |
-          mkdir -p ~/.gradle
-          cat > ~/.gradle/gradle.properties <<'EOF'
-          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
-          org.gradle.parallel=true
-          org.gradle.caching=true
-          org.gradle.internal.repository.max.tentatives=8
-          org.gradle.internal.repository.initial.backoff=800
-          EOF
-
       - name: Install dependencies
         run: |
           if [ -f package-lock.json ]; then
@@ -75,26 +48,69 @@ jobs:
         working-directory: apps/game/android
         run: sed -i "s/versionCode [0-9]*/versionCode ${{ github.run_number }}/" app/build.gradle
 
-      - name: Assemble debug APK
+      - name: Detect signing secrets
+        id: sign
+        run: |
+          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Decode keystore
+        if: steps.sign.outputs.available == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          ls -l "$RUNNER_TEMP/release.keystore"
+
+      - name: Assemble release APK
+        if: steps.sign.outputs.available == 'true'
         working-directory: apps/game/android
         run: |
           chmod +x gradlew
-          for attempt in 1 2 3; do
-            echo "=== Gradle attempt $attempt ==="
-            if ./gradlew assembleDebug --no-daemon --stacktrace \
-                 -I ../../../gradle-mirrors.init.gradle; then
-              exit 0
-            fi
-            echo "=== attempt $attempt failed, пауза 25 с ==="
-            sleep 25
-          done
-          echo "=== Gradle не собрался после 3 попыток ==="
-          exit 1
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Align and sign release APK
+        if: steps.sign.outputs.available == 'true'
+        working-directory: apps/game/android
+        env:
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          SRC=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          echo "исходный APK: $SRC"
+
+          "$BT/zipalign" -f -p 4 "$SRC" "$RUNNER_TEMP/aligned.apk"
+
+          "$BT/apksigner" sign \
+            --ks "$RUNNER_TEMP/release.keystore" \
+            --ks-pass "pass:$KS_PASS" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --key-pass "pass:$KEY_PASS" \
+            --out "$RUNNER_TEMP/vector-breach-release.apk" \
+            "$RUNNER_TEMP/aligned.apk"
+
+          "$BT/apksigner" verify --verbose "$RUNNER_TEMP/vector-breach-release.apk"
+          mkdir -p out
+          cp "$RUNNER_TEMP/vector-breach-release.apk" out/
+
+      - name: Assemble debug APK
+        if: steps.sign.outputs.available != 'true'
+        working-directory: apps/game/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          mkdir -p out
+          cp app/build/outputs/apk/debug/*.apk out/
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: vector-breach-apk-${{ github.run_number }}
-          path: apps/game/android/app/build/outputs/apk/debug/*.apk
+          path: apps/game/android/out/*.apk
           if-no-files-found: error
           retention-days: 30
