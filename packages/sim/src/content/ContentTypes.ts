@@ -1,10 +1,5 @@
 import type { BlockSpec } from '../ai/blocks/BlockTypes';
-
-/**
- * Контент-как-данные: враги, числа баланса и тексты карт.
- * Классические архетипы имеют kind 2…7 и зашитое поведение.
- * НПС из блочного конструктора имеют kind 9 и массив blocks.
- */
+import type { ModeParams } from '../modes/ModeParams';
 
 export interface EnemyStats {
   id: string;
@@ -20,9 +15,7 @@ export interface EnemyStats {
   every: number;
   priority: number;
   enabled: boolean;
-  /** Цвет контура, 0xRRGGBB. Для kind 9 задаётся в паке. */
   color: number;
-  /** Блоки поведения. Только для kind 9. */
   blocks: BlockSpec[];
 }
 
@@ -61,4 +54,9 @@ export interface BalancePack {
 export interface CardsPack {
   version: number;
   cards: CardTextData[];
+}
+
+export interface ModesPack {
+  version: number;
+  modes: ModeParams[];
 }
