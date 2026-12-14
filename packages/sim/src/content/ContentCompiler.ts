@@ -2,7 +2,6 @@ import {
   DEFAULT_BALANCE,
   DEFAULT_CARD_TEXTS,
   DEFAULT_ENEMIES,
-  DEFAULT_MODE_PARAMS,
 } from './DefaultContent';
 import { MAX_BLOCKS, blockTypeFromName, type BlockSpec } from '../ai/blocks/BlockTypes';
 import { clampModeParams, MODE_PARAM_DEFAULTS, type ModeParams } from '../modes/ModeParams';
@@ -244,7 +243,6 @@ export function compileCards(raw: unknown): CardsCompile {
   return { ok: true, pack: { version: num(raw['version'], 1), cards: out }, errors };
 }
 
-/** Пак параметров режимов: неизвестные id пропускаются. */
 export function compileModes(raw: unknown): ModesCompile {
   const errors: string[] = [];
 
