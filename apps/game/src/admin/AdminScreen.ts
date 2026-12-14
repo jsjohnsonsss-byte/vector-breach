@@ -7,13 +7,15 @@ import { CardsEditor } from './CardsEditor';
 import { StatsEditor } from './StatsEditor';
 import { MusicStudio } from './MusicStudio';
 import { MatrixEditor } from './MatrixEditor';
+import { ModesEditor } from './ModesEditor';
 import { actionButton, panel } from './ui';
 
-type Tab = 'enemies' | 'balance' | 'cards' | 'stats' | 'music' | 'matrix' | 'data';
+type Tab = 'enemies' | 'balance' | 'modes' | 'cards' | 'stats' | 'music' | 'matrix' | 'data';
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'enemies', label: 'ВРАГИ' },
   { id: 'balance', label: 'БАЛАНС' },
+  { id: 'modes', label: 'РЕЖИМЫ' },
   { id: 'cards', label: 'КАРТЫ' },
   { id: 'stats', label: 'НАВЫКИ' },
   { id: 'music', label: 'МУЗЫКА' },
@@ -34,6 +36,7 @@ export class AdminScreen {
   private readonly statsTab: StatsEditor;
   private readonly musicTab: MusicStudio;
   private readonly matrixTab: MatrixEditor;
+  private readonly modesTab: ModesEditor;
 
   private tab: Tab = 'enemies';
 
@@ -50,6 +53,7 @@ export class AdminScreen {
     this.statsTab = new StatsEditor(store, tree);
     this.musicTab = new MusicStudio(audio);
     this.matrixTab = new MatrixEditor();
+    this.modesTab = new ModesEditor();
 
     this.root = document.createElement('div');
     this.root.style.cssText = [
@@ -193,6 +197,7 @@ export class AdminScreen {
 
     if (this.tab === 'enemies') this.enemyTab.mount(this.body);
     else if (this.tab === 'balance') this.balanceTab.mount(this.body);
+    else if (this.tab === 'modes') this.modesTab.mount(this.body);
     else if (this.tab === 'cards') this.cardsTab.mount(this.body);
     else if (this.tab === 'stats') this.statsTab.mount(this.body);
     else if (this.tab === 'music') this.musicTab.mount(this.body);
