@@ -2,7 +2,7 @@ import type { ClanSystem } from '../clan/ClanSystem';
 import { ROLE_LABELS } from '../clan/ClanTypes';
 import type { ClanQuest } from '../clan/ClanTypes';
 import { PERKS, PERK_CATEGORIES, equippedHue, perksOf } from '../clan/ClanPerks';
-import { drawEmblem } from '../clan/EmblemCanvas';
+import { ClanPedestal } from '../ui/ClanPedestal';
 import { t } from '../ui/i18n';
 
 type Tab = 'overview' | 'quests' | 'boss' | 'shop' | 'perks' | 'log';
@@ -20,11 +20,13 @@ function hsl(hue: number, light: number, alpha = 1): string {
   return `hsla(${hue}, 100%, ${light}%, ${alpha})`;
 }
 
-/** Клан: обзор, задачи, босс, магазин, 100 возможностей, журнал. */
+/** Клан: пьедестал с эмблемой, задачи, босс, магазин, 100 возможностей. */
 export class ClanScreen {
   private readonly root: HTMLDivElement;
   private readonly body: HTMLDivElement;
   private readonly status: HTMLDivElement;
+  private readonly pedestalHost: HTMLDivElement;
+  private readonly pedestal: ClanPedestal;
   private readonly system: ClanSystem;
   private readonly onLeave: () => void;
   private readonly onFight: () => void;
@@ -45,15 +47,15 @@ export class ClanScreen {
     this.root = document.createElement('div');
     this.root.style.cssText = [
       'position:fixed', 'inset:0', 'display:none', 'flex-direction:column',
-      'background:rgba(5,5,8,0.97)', 'z-index:9991',
-      'font-family:ui-monospace,monospace', 'color:#9fe9f2', 'pointer-events:auto',
+      'background:radial-gradient(circle at 50% 12%, rgba(0,32,44,0.75), rgba(5,5,8,0.98) 68%)',
+      'z-index:9991', 'font-family:ui-monospace,monospace',
+      'color:#9fe9f2', 'pointer-events:auto',
     ].join(';');
 
     const head = document.createElement('div');
     head.style.cssText = [
       'display:flex', 'align-items:center', 'gap:12px',
-      'padding:calc(12px + env(safe-area-inset-top)) 16px 12px',
-      'border-bottom:1px solid rgba(0,243,255,0.18)',
+      'padding:calc(10px + env(safe-area-inset-top)) 16px 8px',
     ].join(';');
 
     const back = document.createElement('button');
@@ -75,16 +77,24 @@ export class ClanScreen {
     const mode = document.createElement('div');
     mode.textContent = 'ЛОКАЛЬНЫЙ';
     mode.style.cssText =
-      'margin-left:auto;color:rgba(191,239,245,0.35);font:9px/1 ui-monospace,monospace;letter-spacing:0.12em';
+      'margin-left:auto;color:rgba(191,239,245,0.3);font:8px/1 ui-monospace,monospace;letter-spacing:0.12em';
 
     head.appendChild(back);
     head.appendChild(caption);
     head.appendChild(mode);
 
+    // Пьедестал — виден на всех вкладках.
+    this.pedestalHost = document.createElement('div');
+    this.pedestalHost.style.cssText = [
+      'position:relative', 'padding:2px 12px 0', 'flex-shrink:0',
+      'overflow:hidden',
+    ].join(';');
+    this.pedestal = new ClanPedestal(this.pedestalHost);
+
     const tabs = document.createElement('div');
     tabs.style.cssText = [
-      'display:flex', 'gap:4px', 'padding:7px 12px', 'flex-wrap:wrap',
-      'border-bottom:1px solid rgba(0,243,255,0.1)',
+      'display:flex', 'gap:4px', 'padding:6px 12px 7px', 'flex-wrap:wrap',
+      'border-bottom:1px solid rgba(0,243,255,0.1)', 'flex-shrink:0',
     ].join(';');
 
     for (const tab of TABS) {
@@ -108,15 +118,16 @@ export class ClanScreen {
     this.body = document.createElement('div');
     this.body.style.cssText = [
       'flex:1', 'overflow-y:auto',
-      'padding:12px 14px calc(20px + env(safe-area-inset-bottom))',
+      'padding:10px 14px calc(18px + env(safe-area-inset-bottom))',
       '-webkit-overflow-scrolling:touch',
     ].join(';');
 
     this.status = document.createElement('div');
     this.status.style.cssText =
-      'padding:0 14px 10px;color:rgba(191,239,245,0.45);font:9px/1.4 ui-monospace,monospace';
+      'padding:0 14px 8px;color:rgba(191,239,245,0.45);font:9px/1.4 ui-monospace,monospace;flex-shrink:0';
 
     this.root.appendChild(head);
+    this.root.appendChild(this.pedestalHost);
     this.root.appendChild(tabs);
     this.root.appendChild(this.body);
     this.root.appendChild(this.status);
@@ -138,13 +149,18 @@ export class ClanScreen {
   private render(): void {
     this.body.textContent = '';
     const d = this.system.data;
+
     if (d === null) {
+      this.pedestalHost.style.display = 'none';
       const el = document.createElement('div');
       el.textContent = 'клана нет';
       el.style.cssText = 'color:rgba(191,239,245,0.5);font:11px/1.5 ui-monospace,monospace';
       this.body.appendChild(el);
       return;
     }
+
+    this.pedestalHost.style.display = 'block';
+    this.pedestal.render(d);
 
     const buttons = this.root.querySelectorAll<HTMLButtonElement>('button[data-tab]');
     buttons.forEach((b) => {
@@ -153,91 +169,12 @@ export class ClanScreen {
       b.style.color = active ? '#00F3FF' : 'rgba(191,239,245,0.6)';
     });
 
-    this.body.appendChild(this.header());
-
     if (this.tab === 'overview') this.renderOverview();
     else if (this.tab === 'quests') this.renderQuests();
     else if (this.tab === 'boss') this.renderBoss();
     else if (this.tab === 'shop') this.renderShop();
     else if (this.tab === 'perks') this.renderPerks();
     else this.renderLog();
-  }
-
-  private header(): HTMLDivElement {
-    const d = this.system.data;
-    const box = document.createElement('div');
-
-    if (d === null) return box;
-
-    const frameHue = equippedHue(d.equipped, 'frame');
-    const bannerHue = equippedHue(d.equipped, 'banner');
-    const tagHue = equippedHue(d.equipped, 'tag');
-
-    const border = frameHue >= 0 ? hsl(frameHue, 62, 0.65) : 'rgba(0,243,255,0.25)';
-    const glow = frameHue >= 0 ? `0 0 22px ${hsl(frameHue, 60, 0.28)}` : 'none';
-
-    box.style.cssText = [
-      'position:relative', 'display:flex', 'gap:12px', 'align-items:center',
-      'padding:12px', 'border-radius:11px',
-      `border:1px solid ${border}`,
-      'background:rgba(0,0,0,0.45)', 'margin-bottom:12px',
-      `box-shadow:${glow}`,
-    ].join(';');
-
-    const canvas = document.createElement('canvas');
-    const emblem = frameHue >= 0 ? { ...d.emblem, hue: frameHue } : d.emblem;
-    drawEmblem(canvas, emblem, 64);
-
-    const info = document.createElement('div');
-    info.style.cssText = 'flex:1;min-width:0';
-
-    const name = document.createElement('div');
-    name.textContent = `${d.name}  [${d.tag}]`;
-    name.style.cssText =
-      'color:#00F3FF;font:700 13px/1.25 ui-monospace,monospace;letter-spacing:0.08em';
-
-    const tagEl = document.createElement('div');
-    tagEl.textContent = d.tag;
-    tagEl.style.cssText = [
-      'position:absolute', 'right:12px', 'top:10px',
-      `color:${tagHue >= 0 ? hsl(tagHue, 65) : 'rgba(191,239,245,0.2)'}`,
-      `text-shadow:${tagHue >= 0 ? `0 0 12px ${hsl(tagHue, 60, 0.7)}` : 'none'}`,
-      'font:700 10px/1 ui-monospace,monospace', 'letter-spacing:0.16em',
-    ].join(';');
-
-    const lvl = document.createElement('div');
-    lvl.textContent =
-      `УРОВЕНЬ ${d.level}   ·   CP ${d.cp}   ·   ${d.members.length} УЧАСТНИКОВ   ·   ВОЗМОЖНОСТИ ${d.perks.length}/${PERKS.length}`;
-    lvl.style.cssText =
-      'margin-top:4px;color:rgba(191,239,245,0.5);font:9px/1.4 ui-monospace,monospace;letter-spacing:0.05em';
-
-    const bar = document.createElement('div');
-    bar.style.cssText =
-      'margin-top:7px;height:3px;background:rgba(191,239,245,0.14);border-radius:2px;overflow:hidden';
-
-    const fill = document.createElement('div');
-    const frac = Math.min(1, (d.cxp % 500) / 500);
-    fill.style.cssText = `height:100%;width:${(frac * 100).toFixed(1)}%;background:#00F3FF`;
-    bar.appendChild(fill);
-
-    info.appendChild(name);
-    info.appendChild(lvl);
-    info.appendChild(bar);
-
-    box.appendChild(canvas);
-    box.appendChild(info);
-    box.appendChild(tagEl);
-
-    if (bannerHue >= 0) {
-      const banner = document.createElement('div');
-      banner.style.cssText = [
-        'position:absolute', 'left:0', 'right:0', 'bottom:0', 'height:3px',
-        `background:linear-gradient(90deg, transparent, ${hsl(bannerHue, 62, 0.85)}, transparent)`,
-      ].join(';');
-      box.appendChild(banner);
-    }
-
-    return box;
   }
 
   private renderOverview(): void {
@@ -253,13 +190,13 @@ export class ClanScreen {
       row.style.cssText = [
         'display:flex', 'align-items:center', 'gap:9px', 'padding:8px 10px',
         'margin-bottom:5px', 'border-radius:7px',
-        'border:1px solid rgba(191,239,245,0.1)', 'background:rgba(0,0,0,0.3)',
+        'border:1px solid rgba(191,239,245,0.1)', 'background:rgba(0,0,0,0.34)',
         'font:10px/1.3 ui-monospace,monospace',
       ].join(';');
 
       const role = document.createElement('div');
       role.textContent = ROLE_LABELS[m.role];
-      role.style.cssText = 'min-width:68px;color:rgba(0,243,255,0.75)';
+      role.style.cssText = 'min-width:66px;color:rgba(0,243,255,0.75);font-size:9px';
 
       const name = document.createElement('div');
       name.textContent = m.bot ? `${m.name} · БОТ` : m.name;
@@ -286,13 +223,13 @@ export class ClanScreen {
     note.textContent =
       'Участники-боты нужны для проверки коллективных задач и вклада. С сервером их заменят живые игроки.';
     note.style.cssText =
-      'margin-top:10px;color:rgba(191,239,245,0.35);font:9px/1.5 ui-monospace,monospace';
+      'margin-top:10px;color:rgba(191,239,245,0.32);font:9px/1.5 ui-monospace,monospace';
     this.body.appendChild(note);
 
     const leave = document.createElement('button');
     leave.textContent = 'ПОКИНУТЬ КЛАН';
     leave.style.cssText = [
-      'width:100%', 'margin-top:16px', 'padding:11px', 'border-radius:8px',
+      'width:100%', 'margin-top:14px', 'padding:11px', 'border-radius:8px',
       'background:transparent', 'border:1px solid rgba(255,0,85,0.5)',
       'color:#FF0055', 'font:700 10px/1 ui-monospace,monospace',
       'letter-spacing:0.14em', 'cursor:pointer',
@@ -393,7 +330,7 @@ export class ClanScreen {
     const box = document.createElement('div');
     box.style.cssText = [
       'padding:12px', 'margin-bottom:10px', 'border-radius:9px',
-      'border:1px solid rgba(255,0,85,0.35)', 'background:rgba(24,0,10,0.4)',
+      'border:1px solid rgba(255,0,85,0.35)', 'background:rgba(24,0,10,0.42)',
     ].join(';');
 
     const name = document.createElement('div');
@@ -424,7 +361,7 @@ export class ClanScreen {
     hint.textContent =
       'Бой идёт 45 секунд в арене. Урон записывается в счётчик только после боя.';
     hint.style.cssText =
-      'margin-top:7px;color:rgba(191,239,245,0.32);font:9px/1.4 ui-monospace,monospace';
+      'margin-top:7px;color:rgba(191,239,245,0.3);font:9px/1.4 ui-monospace,monospace';
 
     const canFight = boss.hp > 0 && boss.attemptsLeft > 0;
 
@@ -495,7 +432,7 @@ export class ClanScreen {
     const note = document.createElement('div');
     note.textContent = 'Только оформление: боевые числа не меняются.';
     note.style.cssText =
-      'margin-bottom:10px;color:rgba(191,239,245,0.35);font:9px/1.5 ui-monospace,monospace';
+      'margin-bottom:10px;color:rgba(191,239,245,0.32);font:9px/1.5 ui-monospace,monospace';
     this.body.appendChild(note);
 
     for (const item of d.shop) {
@@ -544,7 +481,6 @@ export class ClanScreen {
     }
   }
 
-  /** 100 возможностей: 10 категорий по 10 ступеней. */
   private renderPerks(): void {
     const d = this.system.data;
     if (d === null) return;
@@ -558,6 +494,7 @@ export class ClanScreen {
 
     for (const cat of PERK_CATEGORIES) {
       const catHue = equippedHue(d.equipped, cat.id);
+
       const header = document.createElement('div');
       header.textContent = `${cat.name}  ·  ${cat.hint}`;
       header.style.cssText = [
@@ -698,7 +635,7 @@ export class ClanScreen {
     const el = document.createElement('div');
     el.textContent = title;
     el.style.cssText = [
-      'margin:14px 0 7px', 'color:rgba(0,243,255,0.75)',
+      'margin:12px 0 6px', 'color:rgba(0,243,255,0.75)',
       'font:700 10px/1 ui-monospace,monospace', 'letter-spacing:0.22em',
     ].join(';');
     return el;
