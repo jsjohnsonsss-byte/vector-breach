@@ -1,13 +1,17 @@
-import { PALETTES, TITLES } from '../meta/cosmetics';
 import type { SaveStore } from '../save/SaveStore';
-import { t } from '../ui/i18n';
+import { PALETTES, TITLES, paletteById } from '../meta/cosmetics';
+import { SIGIL_NAMES, getLooks, resetLooks, setLooks } from '../meta/looks';
+import { btn, cardEl, sectionTitle, sliderRow, screenShell } from '../ui/kit';
 
 export interface CosmeticsActions {
   onBack: () => void;
   onPaletteChanged: (hex: number) => void;
 }
 
-/** Косметика: титулы и палитры фигуры. */
+/**
+ * Косметика: титул, палитра фигуры и сигил героя. Палитра влияет только
+ * на цвет игрока, сигил — только на контур вокруг него.
+ */
 export class CosmeticsScreen {
   private readonly root: HTMLDivElement;
   private readonly body: HTMLDivElement;
@@ -18,48 +22,9 @@ export class CosmeticsScreen {
     this.save = save;
     this.actions = actions;
 
-    this.root = document.createElement('div');
-    this.root.style.cssText = [
-      'position:fixed', 'inset:0', 'display:none', 'flex-direction:column',
-      'background:rgba(5,5,8,0.97)', 'z-index:9991',
-      'font-family:ui-monospace,monospace', 'color:#9fe9f2', 'pointer-events:auto',
-    ].join(';');
-
-    const head = document.createElement('div');
-    head.style.cssText = [
-      'display:flex', 'align-items:center', 'gap:12px',
-      'padding:calc(12px + env(safe-area-inset-top)) 16px 12px',
-      'border-bottom:1px solid rgba(0,243,255,0.18)',
-    ].join(';');
-
-    const back = document.createElement('button');
-    back.textContent = t('back');
-    back.style.cssText = [
-      'padding:8px 14px', 'border-radius:7px', 'background:transparent',
-      'border:1px solid rgba(0,243,255,0.45)', 'color:#00F3FF',
-      'font:700 12px/1 ui-monospace,monospace', 'letter-spacing:0.14em', 'cursor:pointer',
-    ].join(';');
-    back.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
-      actions.onBack();
-    });
-
-    const caption = document.createElement('div');
-    caption.textContent = t('cosmetics');
-    caption.style.cssText = 'font:700 13px/1 ui-monospace,monospace;letter-spacing:0.18em';
-
-    head.appendChild(back);
-    head.appendChild(caption);
-
-    this.body = document.createElement('div');
-    this.body.style.cssText = [
-      'flex:1', 'overflow-y:auto',
-      'padding:14px 16px calc(24px + env(safe-area-inset-bottom))',
-      '-webkit-overflow-scrolling:touch',
-    ].join(';');
-
-    this.root.appendChild(head);
-    this.root.appendChild(this.body);
+    const shell = screenShell('КОСМЕТИКА', actions.onBack);
+    this.root = shell.root;
+    this.body = shell.body;
     host.appendChild(this.root);
   }
 
@@ -69,114 +34,166 @@ export class CosmeticsScreen {
   }
 
   private render(): void {
-    const d = this.save.data;
     this.body.textContent = '';
+    const d = this.save.data;
 
-    this.section(t('titles'));
-    for (const title of TITLES) {
-      const open = title.unlocked(d);
-      const active = d.meta.title === title.id;
-      this.item(
-        title.name,
-        open ? (active ? 'ВЫБРАН' : 'ВЫБРАТЬ') : title.hint,
-        open,
-        active,
-        0xffb300,
-        () => {
-          this.save.data.meta.title = title.id;
-          this.save.commit();
-          this.render();
-        },
-      );
+    // — Титул —
+    this.body.appendChild(sectionTitle('ТИТУЛ'));
+    const titleCard = cardEl();
+
+    for (const t of TITLES) {
+      const unlocked = t.unlocked(this.save.data);
+      const active = d.meta.title === t.id;
+
+      const row = document.createElement('div');
+      row.style.cssText =
+        'display:flex;align-items:center;gap:9px;padding:8px 0;border-bottom:1px solid rgba(0,243,255,0.07)';
+
+      const info = document.createElement('div');
+      info.style.cssText = 'flex:1;min-width:0';
+
+      const nm = document.createElement('div');
+      nm.textContent = t.name;
+      nm.style.cssText =
+        `color:${active ? '#FFB300' : unlocked ? '#BFEFF5' : 'rgba(191,239,245,0.32)'};` +
+        'font:700 10px/1.3 ui-monospace,monospace;letter-spacing:0.08em';
+
+      const hint = document.createElement('div');
+      hint.textContent = t.hint;
+      hint.style.cssText =
+        'margin-top:3px;color:rgba(191,239,245,0.35);font:8px/1.3 ui-monospace,monospace';
+
+      info.appendChild(nm);
+      info.appendChild(hint);
+
+      const pick = btn(active ? 'ВЫБРАН' : unlocked ? 'ВЫБРАТЬ' : 'ЗАКРЫТ', () => {
+        if (!unlocked) return;
+        this.save.data.meta.title = t.id;
+        this.save.commit();
+        this.render();
+      }, { accent: 'rgba(255,179,0,0.8)' });
+      pick.disabled = !unlocked || active;
+      pick.style.padding = '7px 10px';
+      pick.style.fontSize = '9px';
+
+      row.appendChild(info);
+      row.appendChild(pick);
+      titleCard.appendChild(row);
     }
 
-    this.section(t('palettes'));
-    for (const pal of PALETTES) {
-      const open = pal.unlocked(d);
-      const active = d.meta.palette === pal.id;
-      this.item(
-        pal.name,
-        open ? (active ? 'ВЫБРАН' : 'ВЫБРАТЬ') : pal.hint,
-        open,
-        active,
-        pal.hex,
-        () => {
-          this.save.data.meta.palette = pal.id;
-          this.save.commit();
-          this.actions.onPaletteChanged(pal.hex);
-          this.render();
-        },
-      );
-    }
-  }
+    this.body.appendChild(titleCard);
 
-  private section(title: string): void {
-    const el = document.createElement('div');
-    el.textContent = title;
-    el.style.cssText = [
-      'margin:14px 0 8px', 'color:rgba(0,243,255,0.75)',
-      'font:700 10px/1 ui-monospace,monospace', 'letter-spacing:0.2em',
-    ].join(';');
-    this.body.appendChild(el);
-  }
+    // — Палитра —
+    this.body.appendChild(sectionTitle('ПАЛИТРА ФИГУРЫ'));
+    const palCard = cardEl();
 
-  private item(
-    label: string,
-    hint: string,
-    open: boolean,
-    active: boolean,
-    color: number,
-    onPick: () => void,
-  ): void {
-    const hex = `#${color.toString(16).padStart(6, '0')}`;
+    for (const p of PALETTES) {
+      const unlocked = p.unlocked(this.save.data);
+      const active = d.meta.palette === p.id;
 
-    const row = document.createElement('div');
-    row.style.cssText = [
-      'display:flex', 'align-items:center', 'gap:10px',
-      'padding:10px', 'margin-bottom:6px', 'border-radius:7px',
-      `border:1px solid ${active ? hex : 'rgba(191,239,245,0.12)'}`,
-      'background:rgba(0,0,0,0.35)',
-    ].join(';');
+      const row = document.createElement('div');
+      row.style.cssText =
+        'display:flex;align-items:center;gap:9px;padding:8px 0;border-bottom:1px solid rgba(0,243,255,0.07)';
 
-    const dot = document.createElement('div');
-    dot.style.cssText = [
-      'width:16px', 'height:16px', 'border-radius:50%',
-      `background:${hex}`,
-      `box-shadow:0 0 10px ${hex}`,
-      open ? '' : 'opacity:0.25',
-    ].join(';');
+      const swatch = document.createElement('div');
+      swatch.style.cssText = [
+        'width:14px', 'height:14px', 'border-radius:3px',
+        `background:#${p.hex.toString(16).padStart(6, '0')}`,
+        `box-shadow:0 0 8px #${p.hex.toString(16).padStart(6, '0')}`,
+      ].join(';');
 
-    const text = document.createElement('div');
-    text.style.cssText = 'flex:1';
+      const info = document.createElement('div');
+      info.style.cssText = 'flex:1;min-width:0';
 
-    const name = document.createElement('div');
-    name.textContent = label;
-    name.style.cssText = `color:${open ? hex : 'rgba(191,239,245,0.4)'};font:700 11px/1.2 ui-monospace,monospace;letter-spacing:0.1em`;
+      const nm = document.createElement('div');
+      nm.textContent = p.name;
+      nm.style.cssText =
+        `color:${active ? '#00F3FF' : unlocked ? '#BFEFF5' : 'rgba(191,239,245,0.32)'};` +
+        'font:700 10px/1.3 ui-monospace,monospace;letter-spacing:0.08em';
 
-    const sub = document.createElement('div');
-    sub.textContent = hint;
-    sub.style.cssText =
-      'margin-top:3px;color:rgba(191,239,245,0.4);font:9px/1 ui-monospace,monospace';
+      const hint = document.createElement('div');
+      hint.textContent = p.hint;
+      hint.style.cssText =
+        'margin-top:3px;color:rgba(191,239,245,0.35);font:8px/1.3 ui-monospace,monospace';
 
-    text.appendChild(name);
-    text.appendChild(sub);
+      info.appendChild(nm);
+      info.appendChild(hint);
 
-    const action = document.createElement('div');
-    action.textContent = open ? (active ? '✓' : '›') : '🔒';
-    action.style.cssText = `color:${open ? hex : 'rgba(191,239,245,0.3)'};font:700 12px/1 ui-monospace,monospace`;
-
-    row.appendChild(dot);
-    row.appendChild(text);
-    row.appendChild(action);
-
-    if (open && !active) {
-      row.style.cursor = 'pointer';
-      row.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
-        onPick();
+      const pick = btn(active ? 'ВЫБРАН' : unlocked ? 'ВЫБРАТЬ' : 'ЗАКРЫТ', () => {
+        if (!unlocked) return;
+        this.save.data.meta.palette = p.id;
+        this.save.commit();
+        this.actions.onPaletteChanged(p.hex);
+        this.render();
       });
+      pick.disabled = !unlocked || active;
+      pick.style.padding = '7px 10px';
+      pick.style.fontSize = '9px';
+
+      row.appendChild(swatch);
+      row.appendChild(info);
+      row.appendChild(pick);
+      palCard.appendChild(row);
     }
 
-    this.body.appendChild(row);
+    this.body.appendChild(palCard);
+
+    // — Сигил —
+    this.body.appendChild(sectionTitle('СИГИЛ ГЕРОЯ'));
+    const looks = getLooks();
+    const sigCard = cardEl();
+
+    for (let s = 0; s < SIGIL_NAMES.length; s++) {
+      const active = looks.sigil === s;
+      const row = document.createElement('div');
+      row.style.cssText =
+        'display:flex;align-items:center;justify-content:space-between;gap:9px;padding:8px 0;border-bottom:1px solid rgba(0,243,255,0.07)';
+
+      const nm = document.createElement('div');
+      nm.textContent = SIGIL_NAMES[s];
+      nm.style.cssText =
+        `color:${active ? '#00F3FF' : 'rgba(191,239,245,0.6)'};` +
+        'font:700 10px/1.3 ui-monospace,monospace;letter-spacing:0.08em';
+
+      const pick = btn(active ? 'ВЫБРАН' : 'ВЫБРАТЬ', () => {
+        setLooks({ ...getLooks(), sigil: s });
+        this.render();
+      });
+      pick.disabled = active;
+      pick.style.padding = '7px 10px';
+      pick.style.fontSize = '9px';
+
+      row.appendChild(nm);
+      row.appendChild(pick);
+      sigCard.appendChild(row);
+    }
+
+    sigCard.appendChild(
+      sliderRow('Оттенок сигила', 0, 360, 5, looks.hue, (v) => `${v}°`, (v) => {
+        setLooks({ ...getLooks(), hue: v });
+        this.render();
+      }),
+    );
+
+    sigCard.appendChild(
+      sliderRow('Яркость сигила', 0, 100, 5, looks.alpha, (v) => `${v}%`, (v) => {
+        setLooks({ ...getLooks(), alpha: v });
+      }),
+    );
+
+    this.body.appendChild(sigCard);
+
+    const reset = btn('СБРОСИТЬ ВНЕШНИЙ ВИД', () => {
+      resetLooks();
+      this.render();
+    }, { danger: true, width: '100%' });
+    reset.style.marginTop = '12px';
+    this.body.appendChild(reset);
+
+    const note = document.createElement('div');
+    note.textContent = `активная палитра: ${paletteById(this.save.data.meta.palette).name}`;
+    note.style.cssText =
+      'margin-top:12px;color:rgba(191,239,245,0.3);font:8px/1.5 ui-monospace,monospace';
+    this.body.appendChild(note);
   }
 }
