@@ -89,6 +89,14 @@ function killPlayer(w: World): void {
   const player = w.playerIndex;
   if (player < 0) return;
 
+  // Песочница: смерти нет, только вспышка.
+  if (d.sandbox) {
+    st.hp[player] = fromInt(5);
+    st.sides[player] = sidesForHp(5);
+    d.invulnTicks = INVULN_TICKS;
+    return;
+  }
+
   if (d.mods.rewind && !d.rewindUsed) {
     d.rewindUsed = true;
     const hp = Math.max(1, d.mods.rewindHp);
@@ -130,6 +138,12 @@ export function damagePlayer(w: World): void {
   const d = w.run;
   const player = w.playerIndex;
   if (player < 0 || !st.isAlive(player)) return;
+
+  // Песочница: урона нет вообще.
+  if (d.sandbox) {
+    st.flash[player] = 4;
+    return;
+  }
 
   st.hp[player] -= fromInt(1);
   st.flash[player] = 8;
@@ -215,7 +229,7 @@ export function killEnemy(w: World, i: number, ricochet: boolean): void {
 
 export function checkSectorGoal(w: World): void {
   const d = w.run;
-  if (d.sectorCleared || d.runOver) return;
+  if (d.sectorCleared || d.runOver || d.sandbox) return;
   if (d.mode === 4) return;
   if (d.sectorKills < d.sectorTargetKills) return;
 
@@ -409,5 +423,6 @@ function segmentDistance(
 
 export function canRestart(w: World): boolean {
   const d = w.run;
+  if (d.sandbox) return false;
   return (d.dead || d.victory) && d.deathTicks >= contentRegistry.deathLockTicks();
 }
