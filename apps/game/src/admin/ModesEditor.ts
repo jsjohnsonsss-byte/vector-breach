@@ -3,7 +3,19 @@ import { card, numberField, panel, title } from './ui';
 
 const KEY = 'vb.modes.override.v1';
 
-type Override = Partial<ModeParams>;
+/** Только числовые поля: строковые (key) не редактируются ползунком. */
+type NumKey =
+  | 'spawnIntervalTicks'
+  | 'waveSize'
+  | 'maxAlive'
+  | 'aggressionQ'
+  | 'sectorSeconds'
+  | 'targetBase'
+  | 'targetStep'
+  | 'cashMulQ'
+  | 'charges';
+
+type Override = { [K in NumKey]?: number };
 
 function loadOverrides(): Record<string, Override> {
   try {
@@ -32,13 +44,20 @@ export class ModesEditor {
     this.render();
   }
 
-  /** Наложение правок на реестр. */
   private applyToRegistry(): void {
     const list: ModeParams[] = [];
 
     for (const base of contentRegistry.modeParamsList()) {
-      const ov = this.overrides[String(base.id)] ?? {};
-      list.push({ ...base, ...ov });
+      const ov: Override = this.overrides[String(base.id)] ?? {};
+      const merged: ModeParams = { ...base };
+      const keys = Object.keys(ov) as NumKey[];
+
+      for (const k of keys) {
+        const v = ov[k];
+        if (typeof v === 'number' && Number.isFinite(v)) merged[k] = v;
+      }
+
+      list.push(merged);
     }
 
     contentRegistry.applyModes(list);
@@ -53,8 +72,8 @@ export class ModesEditor {
     this.applyToRegistry();
   }
 
-  private set(id: number, key: keyof ModeParams, value: number): void {
-    const cur = this.overrides[String(id)] ?? {};
+  private set(id: number, key: NumKey, value: number): void {
+    const cur: Override = { ...(this.overrides[String(id)] ?? {}) };
     cur[key] = value;
     this.overrides[String(id)] = cur;
     this.persist();
@@ -65,7 +84,7 @@ export class ModesEditor {
 
     const hint = document.createElement('div');
     hint.textContent =
-      'Параметры применяются к следующему запуску режима. Отдельно от общего баланса — здесь логика волн и целей.';
+      'Параметры применяются к следующему запуску режима. Здесь логика волн и целей, отдельно от общего баланса.';
     hint.style.cssText =
       'margin-bottom:10px;color:rgba(191,239,245,0.4);font:9px/1.5 ui-monospace,monospace';
     this.root.appendChild(hint);
@@ -132,8 +151,7 @@ export class ModesEditor {
       'color:#FF0055', 'font:700 10px/1 ui-monospace,monospace',
       'letter-spacing:0.12em', 'cursor:pointer',
     ].join(';');
-    reset.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
+    reset.addEventListener('click', () => {
       this.overrides = {};
       this.persist();
       this.render();
