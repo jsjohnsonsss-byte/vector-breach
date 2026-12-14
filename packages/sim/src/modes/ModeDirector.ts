@@ -12,11 +12,10 @@ import {
 import { FACTION_ENEMY, KIND_PROJECTILE, KIND_SHARD } from '../core/EntityStore';
 import type { World } from '../core/World';
 
-export const PUZZLE_DASHES = 6;
 export const PUZZLE_ENEMIES = 5;
 export const CHECKPOINT_STEP = 10;
 
-/** Подготовка режима: уровень старта, цели, препятствия. */
+/** Подготовка режима: старт, цели, заряды, препятствия. */
 export function applyModeStart(w: World): void {
   const d = w.run;
   const def = modeById(d.mode);
@@ -29,25 +28,25 @@ export function applyModeStart(w: World): void {
   d.deathless = true;
   d.victory = false;
   d.checkpointSector = 0;
-  d.puzzleDashes = def.id === MODE_PUZZLE ? PUZZLE_DASHES : 0;
+  d.puzzleDashes = 0;
 
-  if (d.sectorIndex > 1) {
-    d.sectorTargetKills =
-      contentRegistry.baseKills() + (d.sectorIndex - 1) * contentRegistry.killStep();
-  }
-
-  // «Орда» не имеет цели по сектору: иначе сработает зачистка и поток встанет.
-  if (d.mode === MODE_HORDE) d.sectorTargetKills = 1000000;
+  const base = contentRegistry.targetBaseFor(d.mode);
+  const step = contentRegistry.targetStepFor(d.mode);
+  d.sectorTargetKills = base + (d.sectorIndex - 1) * step;
 
   if (def.sectorSeconds > 0) d.sectorTicks = def.sectorSeconds * 120;
+  else d.sectorTicks = contentRegistry.sectorTicksFor(d.mode);
 
   if (def.id === MODE_PUZZLE) {
     d.sectorTargetKills = PUZZLE_ENEMIES;
-    d.maxCharges = PUZZLE_DASHES;
-    d.charges = PUZZLE_DASHES;
+    d.maxCharges = contentRegistry.chargesFor(d.mode);
+    d.charges = d.maxCharges;
     d.rechargeTicks = 0;
+    d.puzzleDashes = d.maxCharges;
     spawnPuzzleEnemies(w);
   }
+
+  if (d.mode === MODE_HORDE) d.sectorTargetKills = 999999;
 
   generateObstacles(w);
 }
@@ -62,11 +61,7 @@ function spawnPuzzleEnemies(w: World): void {
   const cy = w.arenaH >> 1;
 
   const points: Array<[number, number]> = [
-    [ax, ay],
-    [bx, ay],
-    [ax, by],
-    [bx, by],
-    [cx, cy],
+    [ax, ay], [bx, ay], [ax, by], [bx, by], [cx, cy],
   ];
 
   for (const p of points) {
@@ -89,7 +84,6 @@ function countEnemies(w: World): number {
   return n;
 }
 
-/** Покадровая логика режима. */
 export function updateMode(w: World): void {
   const d = w.run;
   if (d.runOver || d.victory) return;
