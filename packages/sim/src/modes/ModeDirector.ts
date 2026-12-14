@@ -1,3 +1,4 @@
+import { fromInt } from '../math/Fx';
 import { contentRegistry } from '../content/ContentRegistry';
 import { generateObstacles } from '../levels/LevelGen';
 import {
@@ -8,9 +9,8 @@ import {
   MODE_PUZZLE,
   MODE_SPRINT,
 } from './ModeTypes';
-import type { World } from '../core/World';
-import { fromInt } from '../math/Fx';
 import { FACTION_ENEMY, KIND_PROJECTILE, KIND_SHARD } from '../core/EntityStore';
+import type { World } from '../core/World';
 
 export const PUZZLE_DASHES = 6;
 export const PUZZLE_ENEMIES = 5;
@@ -23,7 +23,6 @@ export function applyModeStart(w: World): void {
 
   d.sectorIndex = def.bossRush ? 5 : 1;
 
-  // Этапы: старт с выбранного уровня.
   if (d.mode === MODE_ENDLESS && d.startLevel > 1) d.sectorIndex = d.startLevel;
 
   d.endlessDepth = d.sectorIndex;
@@ -36,6 +35,9 @@ export function applyModeStart(w: World): void {
     d.sectorTargetKills =
       contentRegistry.baseKills() + (d.sectorIndex - 1) * contentRegistry.killStep();
   }
+
+  // «Орда» не имеет цели по сектору: иначе сработает зачистка и поток встанет.
+  if (d.mode === MODE_HORDE) d.sectorTargetKills = 1000000;
 
   if (def.sectorSeconds > 0) d.sectorTicks = def.sectorSeconds * 120;
 
