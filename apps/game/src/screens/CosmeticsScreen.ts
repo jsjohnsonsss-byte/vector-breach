@@ -1,6 +1,15 @@
 import type { SaveStore } from '../save/SaveStore';
 import { PALETTES, TITLES, paletteById } from '../meta/cosmetics';
-import { SIGIL_NAMES, getLooks, resetLooks, setLooks } from '../meta/looks';
+import {
+  AURAS,
+  CORES,
+  LOOKS_TOTAL,
+  SIGILS,
+  canUse,
+  getLooks,
+  resetLooks,
+  setLooks,
+} from '../meta/looks';
 import { btn, cardEl, sectionTitle, sliderRow, screenShell } from '../ui/kit';
 
 export interface CosmeticsActions {
@@ -9,8 +18,9 @@ export interface CosmeticsActions {
 }
 
 /**
- * Косметика: титул, палитра фигуры и сигил героя. Палитра влияет только
- * на цвет игрока, сигил — только на контур вокруг него.
+ * Косметика: титул, палитра, а также 30 элементов облика героя.
+ * Каждый элемент открывается по уровню аккаунта — кастомизация
+ * работает как демонстрация прогресса, а не как бесплатный выбор.
  */
 export class CosmeticsScreen {
   private readonly root: HTMLDivElement;
@@ -35,11 +45,121 @@ export class CosmeticsScreen {
 
   private render(): void {
     this.body.textContent = '';
-    const d = this.save.data;
+    const level = this.save.data.progress.level;
 
-    // — Титул —
+    const counter = document.createElement('div');
+    counter.textContent = `ЭЛЕМЕНТОВ ОБЛИКА: ${LOOKS_TOTAL} · ОТКРЫТО ПО УРОВНЮ ${level}`;
+    counter.style.cssText =
+      'margin-bottom:12px;color:rgba(0,243,255,0.55);font:9px/1.4 ui-monospace,monospace;letter-spacing:0.1em';
+    this.body.appendChild(counter);
+
     this.body.appendChild(sectionTitle('ТИТУЛ'));
-    const titleCard = cardEl();
+    this.body.appendChild(this.titlesBlock());
+
+    this.body.appendChild(sectionTitle('ПАЛИТРА ФИГУРЫ'));
+    this.body.appendChild(this.palettesBlock());
+
+    const looks = getLooks();
+
+    this.body.appendChild(sectionTitle('СИГИЛ · 10'));
+    const sigCard = cardEl();
+    for (const s of SIGILS) {
+      sigCard.appendChild(
+        this.optionRow(s.name, s.level, looks.sigil === s.id, () => {
+          setLooks({ ...getLooks(), sigil: s.id });
+          this.render();
+        }),
+      );
+    }
+    this.body.appendChild(sigCard);
+
+    this.body.appendChild(sectionTitle('ОРЕОЛ · 10'));
+    const auraCard = cardEl();
+    for (const a of AURAS) {
+      auraCard.appendChild(
+        this.optionRow(a.name, a.level, looks.aura === a.id, () => {
+          setLooks({ ...getLooks(), aura: a.id });
+          this.render();
+        }),
+      );
+    }
+    this.body.appendChild(auraCard);
+
+    this.body.appendChild(sectionTitle('ЯДРО · 10'));
+    const coreCard = cardEl();
+    for (const c of CORES) {
+      coreCard.appendChild(
+        this.optionRow(c.name, c.level, looks.core === c.id, () => {
+          setLooks({ ...getLooks(), core: c.id });
+          this.render();
+        }),
+      );
+    }
+    this.body.appendChild(coreCard);
+
+    const tune = cardEl('НАСТРОЙКА');
+    tune.appendChild(
+      sliderRow('Оттенок', 0, 360, 5, looks.hue, (v) => `${v}°`, (v) => {
+        setLooks({ ...getLooks(), hue: v });
+      }),
+    );
+    tune.appendChild(
+      sliderRow('Яркость', 0, 100, 5, looks.alpha, (v) => `${v}%`, (v) => {
+        setLooks({ ...getLooks(), alpha: v });
+      }),
+    );
+    this.body.appendChild(tune);
+
+    const reset = btn('СБРОСИТЬ ОБЛИК', () => {
+      resetLooks();
+      this.render();
+    }, { danger: true, width: '100%' });
+    reset.style.marginTop = '10px';
+    this.body.appendChild(reset);
+
+    void canUse;
+  }
+
+  private optionRow(
+    name: string,
+    levelReq: number,
+    active: boolean,
+    onPick: () => void,
+  ): HTMLDivElement {
+    const level = this.save.data.progress.level;
+    const unlocked = level >= levelReq;
+
+    const row = document.createElement('div');
+    row.style.cssText =
+      'display:flex;align-items:center;gap:9px;padding:8px 0;border-bottom:1px solid rgba(0,243,255,0.07)';
+
+    const nm = document.createElement('div');
+    nm.textContent = name;
+    nm.style.cssText =
+      `flex:1;color:${active ? '#00F3FF' : unlocked ? '#BFEFF5' : 'rgba(191,239,245,0.3)'};` +
+      'font:700 10px/1.3 ui-monospace,monospace;letter-spacing:0.06em';
+
+    const tag = document.createElement('div');
+    tag.textContent = active ? 'ВЫБРАН' : unlocked ? `УР. ${levelReq}` : `НУЖЕН УР. ${levelReq}`;
+    tag.style.cssText =
+      `color:${active ? '#00FF9C' : unlocked ? 'rgba(191,239,245,0.4)' : 'rgba(255,0,85,0.55)'};` +
+      'font:8px/1 ui-monospace,monospace;letter-spacing:0.06em';
+
+    const pick = btn('ВЫБРАТЬ', onPick);
+    pick.disabled = !unlocked || active;
+    pick.style.padding = '6px 9px';
+    pick.style.fontSize = '8px';
+    pick.style.minWidth = '64px';
+
+    row.appendChild(nm);
+    row.appendChild(tag);
+    row.appendChild(pick);
+    return row;
+  }
+
+  private titlesBlock(): HTMLDivElement {
+    const d = this.save.data;
+    const box = cardEl();
 
     for (const t of TITLES) {
       const unlocked = t.unlocked(this.save.data);
@@ -78,14 +198,15 @@ export class CosmeticsScreen {
 
       row.appendChild(info);
       row.appendChild(pick);
-      titleCard.appendChild(row);
+      box.appendChild(row);
     }
 
-    this.body.appendChild(titleCard);
+    return box;
+  }
 
-    // — Палитра —
-    this.body.appendChild(sectionTitle('ПАЛИТРА ФИГУРЫ'));
-    const palCard = cardEl();
+  private palettesBlock(): HTMLDivElement {
+    const d = this.save.data;
+    const box = cardEl();
 
     for (const p of PALETTES) {
       const unlocked = p.unlocked(this.save.data);
@@ -133,67 +254,15 @@ export class CosmeticsScreen {
       row.appendChild(swatch);
       row.appendChild(info);
       row.appendChild(pick);
-      palCard.appendChild(row);
+      box.appendChild(row);
     }
-
-    this.body.appendChild(palCard);
-
-    // — Сигил —
-    this.body.appendChild(sectionTitle('СИГИЛ ГЕРОЯ'));
-    const looks = getLooks();
-    const sigCard = cardEl();
-
-    for (let s = 0; s < SIGIL_NAMES.length; s++) {
-      const active = looks.sigil === s;
-      const row = document.createElement('div');
-      row.style.cssText =
-        'display:flex;align-items:center;justify-content:space-between;gap:9px;padding:8px 0;border-bottom:1px solid rgba(0,243,255,0.07)';
-
-      const nm = document.createElement('div');
-      nm.textContent = SIGIL_NAMES[s];
-      nm.style.cssText =
-        `color:${active ? '#00F3FF' : 'rgba(191,239,245,0.6)'};` +
-        'font:700 10px/1.3 ui-monospace,monospace;letter-spacing:0.08em';
-
-      const pick = btn(active ? 'ВЫБРАН' : 'ВЫБРАТЬ', () => {
-        setLooks({ ...getLooks(), sigil: s });
-        this.render();
-      });
-      pick.disabled = active;
-      pick.style.padding = '7px 10px';
-      pick.style.fontSize = '9px';
-
-      row.appendChild(nm);
-      row.appendChild(pick);
-      sigCard.appendChild(row);
-    }
-
-    sigCard.appendChild(
-      sliderRow('Оттенок сигила', 0, 360, 5, looks.hue, (v) => `${v}°`, (v) => {
-        setLooks({ ...getLooks(), hue: v });
-        this.render();
-      }),
-    );
-
-    sigCard.appendChild(
-      sliderRow('Яркость сигила', 0, 100, 5, looks.alpha, (v) => `${v}%`, (v) => {
-        setLooks({ ...getLooks(), alpha: v });
-      }),
-    );
-
-    this.body.appendChild(sigCard);
-
-    const reset = btn('СБРОСИТЬ ВНЕШНИЙ ВИД', () => {
-      resetLooks();
-      this.render();
-    }, { danger: true, width: '100%' });
-    reset.style.marginTop = '12px';
-    this.body.appendChild(reset);
 
     const note = document.createElement('div');
-    note.textContent = `активная палитра: ${paletteById(this.save.data.meta.palette).name}`;
+    note.textContent = `активная палитра: ${paletteById(d.meta.palette).name}`;
     note.style.cssText =
-      'margin-top:12px;color:rgba(191,239,245,0.3);font:8px/1.5 ui-monospace,monospace';
-    this.body.appendChild(note);
+      'margin-top:8px;color:rgba(191,239,245,0.3);font:8px/1.5 ui-monospace,monospace';
+    box.appendChild(note);
+
+    return box;
   }
 }
