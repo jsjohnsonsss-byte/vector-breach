@@ -1,6 +1,7 @@
 import {
   World, ReplayRecorder, runSelfCheck, startBossFight, GhostWorld,
-  difficultyById, stageFirstLevel,
+  MODE_DAILY, MODE_MUTATOR, MODE_SANDBOX,
+  dailySeed, mutatorOfDay, stageFirstLevel,
 } from '@vb/sim';
 import type { RunReplay } from '@vb/sim';
 import { AudioEngine } from '@vb/audio';
@@ -68,6 +69,7 @@ import { LeaderboardService } from './leaderboard/LeaderboardService';
 import { ClanSystem } from './clan/ClanSystem';
 import { TreeStore } from './progression/TreeStore';
 import { ModeStore } from './modes/ModeStore';
+import { DailyStore } from './modes/DailyStore';
 import { ProgressEngine } from './meta/ProgressEngine';
 import { paletteHex } from './meta/cosmetics';
 import { ChatStub } from './chat/ChatStub';
@@ -127,6 +129,7 @@ function boot(): void {
   const progress = new ProgressEngine();
   const tree = new TreeStore(save);
   const modeStore = new ModeStore();
+  const dailyStore = new DailyStore();
 
   const adminAccess = new AdminAccess(save);
   const adminStore = new AdminStore(save);
@@ -165,6 +168,7 @@ function boot(): void {
 
   let currentMode = 0;
   let currentDiff = 1;
+  let currentSeed = RUN_SEED;
   let world = new World({ runSeed: RUN_SEED, mode: 0, difficulty: 1 });
   let ghost: GhostWorld | null = null;
 
@@ -318,7 +322,7 @@ function boot(): void {
   const ratingScreen = new LeaderboardScreen(
     host,
     {
-      load: () => leaderboard.fetch(RUN_SEED),
+      load: () => leaderboard.fetch(currentSeed),
       ownId: () => (account.profile === null ? '' : account.profile.id),
     },
     () => showHub(),
@@ -328,7 +332,7 @@ function boot(): void {
     hub.refresh(save.data);
   });
 
-  const modesScreen = new ModeSelectScreen(host, modeStore, {
+  const modesScreen = new ModeSelectScreen(host, modeStore, dailyStore, {
     onBack: () => showHub(),
     onStart: (mode, diff) => {
       currentDiff = diff;
@@ -396,7 +400,18 @@ function boot(): void {
     currentMode = mode;
     currentDiff = diff;
 
-    world = new World({ runSeed: RUN_SEED, mode, difficulty: diff, startLevel });
+    const isDaily = mode === MODE_DAILY || mode === MODE_MUTATOR;
+    currentSeed = isDaily ? dailySeed() : RUN_SEED;
+
+    const mutatorId = mode === MODE_MUTATOR ? mutatorOfDay(12) : undefined;
+
+    world = new World({
+      runSeed: currentSeed,
+      mode,
+      difficulty: diff,
+      startLevel,
+      mutatorId,
+    });
 
     ghost = null;
     if (mode === 6) {
@@ -409,7 +424,7 @@ function boot(): void {
     clock.reset();
     deathCommitted = false;
     overlayShown = false;
-    recorder.begin(RUN_SEED);
+    recorder.begin(currentSeed);
 
     hideAll();
     screen = 'run';
@@ -422,6 +437,8 @@ function boot(): void {
 
     if (mode === 0 && (forceTutorial || !save.data.flags.tutorialSeen)) tutorial.begin(world);
     else tutorial.stop();
+
+    if (mode === MODE_SANDBOX) console.info('[sandbox] бессмертие включено');
   }
 
   function startBossFightRun(): void {
@@ -432,6 +449,7 @@ function boot(): void {
     bossMode = true;
     ghost = null;
 
+    currentSeed = RUN_SEED;
     world = new World({ runSeed: RUN_SEED, mode: 0, difficulty: currentDiff });
     startBossFight(world);
     settings.applyToWorld(world);
@@ -487,11 +505,16 @@ function boot(): void {
 
     modeStore.record(currentMode, currentDiff, r.score, r.sectorIndex, r.endlessDepth, win);
 
+    // Суточные режимы: попытка списывается в момент записи результата.
+    if (currentMode === MODE_DAILY || currentMode === MODE_MUTATOR) {
+      dailyStore.record(r.score);
+    }
+
     const replay: RunReplay | null = recorder.finish(world);
     if (replay !== null) saveBestReplay(replay, r.score);
 
     const base = {
-      seed: RUN_SEED,
+      seed: currentSeed,
       score: r.score,
       sector: r.sectorIndex,
       kills: r.kills,
@@ -500,7 +523,7 @@ function boot(): void {
     };
 
     window.setTimeout(() => {
-      void leaderboard.submit(replay, RUN_SEED, base).then((out) => {
+      void leaderboard.submit(replay, currentSeed, base).then((out) => {
         console.info(
           `[submit] rank=${out.result.rank} ${out.result.reason} · verify ${out.verifyReason} ${out.verifyMs.toFixed(0)}ms`,
         );
@@ -699,7 +722,6 @@ function boot(): void {
       fpsAccum = 0;
       fpsFrames = 0;
 
-      // При устойчивой просадке bloom отключается, чтобы не жечь батарею.
       if (fps < 40) lowFpsStreak++;
       else lowFpsStreak = 0;
       bloom.setEnabled(lowFpsStreak < 3);
@@ -709,7 +731,6 @@ function boot(): void {
     const w = surf.cssWidth;
     const h = surf.cssHeight;
 
-    // В меню сцена не рисуется: фон полностью перекрывает экран.
     if (screen !== 'run') {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, surf.pixelWidth, surf.pixelHeight);
@@ -861,8 +882,6 @@ function boot(): void {
       overdrive.update(world, rawMs);
       death.update(world);
     }
-
-    void difficultyById;
 
     requestAnimationFrame(frame);
   };
