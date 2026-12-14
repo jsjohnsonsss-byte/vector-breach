@@ -7,6 +7,8 @@ const STEPS_PER_BAR = 16;
 const LOOP_STEPS = STEPS_PER_BAR * 8;
 const LOOKAHEAD = 0.22;
 const BASS_BASE = 55;
+/** Если планировщик отстал сильнее — сбрасываем вместо догоняющей лавины. */
+const STALE_LIMIT = 0.5;
 
 const PROGRESSIONS: number[][] = [
   [0, 0, 5, 3],
@@ -17,7 +19,6 @@ const PROGRESSIONS: number[][] = [
 
 const ARP_DEGREES: number[] = [0, 3, 7, 10, 12, 10, 7, 3];
 
-/** Секвенсор, полностью управляемый описанием трека. */
 export class Sequencer {
   private nextTime = 0;
   private step = 0;
@@ -53,16 +54,28 @@ export class Sequencer {
   tick(intensity: number): void {
     if (!this.running) return;
 
-    const stepSec = 60 / Math.max(30, this.track.bpm) / 4;
-    const horizon = this.ctx.currentTime + LOOKAHEAD;
+    const now = this.ctx.currentTime;
 
-    while (this.nextTime < horizon) {
+    // Защита от «гула»: если планировщик отстал, догонять бессмысленно.
+    if (this.nextTime < now - STALE_LIMIT) {
+      this.nextTime = now + 0.05;
+      this.step = 0;
+    }
+
+    const stepSec = 60 / Math.max(30, this.track.bpm) / 4;
+    const horizon = now + LOOKAHEAD;
+    let guard = 0;
+
+    while (this.nextTime < horizon && guard < 32) {
+      guard++;
       const isOff = this.step % 2 === 1;
       const swing = isOff ? stepSec * (this.track.swing / 100) * 0.5 : 0;
       this.schedule(this.step, this.nextTime + swing, intensity, stepSec);
       this.nextTime += stepSec;
       this.step = (this.step + 1) % LOOP_STEPS;
     }
+
+    if (this.nextTime < now - STALE_LIMIT) this.nextTime = now + 0.05;
   }
 
   private schedule(step: number, time: number, intensity: number, stepSec: number): void {
@@ -74,16 +87,7 @@ export class Sequencer {
     const dur = stepSec * 3 * Math.max(0.3, tr.decay);
 
     if (inBar % 4 === 0) {
-      this.tone(
-        tr.bassWave,
-        semitoneFreq(BASS_BASE, root),
-        time,
-        dur,
-        tr.bassGain,
-        220,
-        tr.bassCutoff,
-        tr.detune * 0.25,
-      );
+      this.tone(tr.bassWave, semitoneFreq(BASS_BASE, root), time, dur, tr.bassGain, 220, tr.bassCutoff, tr.detune * 0.25);
     }
 
     if (stepOn(tr.kickMask, inBar)) this.kick(time, tr.drumsGain);
@@ -107,39 +111,12 @@ export class Sequencer {
     }
 
     if (intensity >= 2 && inBar === 0) {
-      this.tone(
-        tr.padWave,
-        semitoneFreq(BASS_BASE * 2, root + 3),
-        time,
-        dur * 2,
-        tr.padGain,
-        700,
-        tr.cutoff * 0.6,
-        0,
-      );
-      this.tone(
-        tr.padWave,
-        semitoneFreq(BASS_BASE * 2, root + 7),
-        time,
-        dur * 2,
-        tr.padGain * 0.8,
-        700,
-        tr.cutoff * 0.6,
-        0,
-      );
+      this.tone(tr.padWave, semitoneFreq(BASS_BASE * 2, root + 3), time, dur * 2, tr.padGain, 700, tr.cutoff * 0.6, 0);
+      this.tone(tr.padWave, semitoneFreq(BASS_BASE * 2, root + 7), time, dur * 2, tr.padGain * 0.8, 700, tr.cutoff * 0.6, 0);
     }
 
     if (intensity >= 4 && inBar === 0) {
-      this.tone(
-        tr.leadWave,
-        semitoneFreq(BASS_BASE * 4, root + 12),
-        time,
-        dur * 2.4,
-        tr.leadGain,
-        900,
-        tr.leadCutoff,
-        tr.detune,
-      );
+      this.tone(tr.leadWave, semitoneFreq(BASS_BASE * 4, root + 12), time, dur * 2.4, tr.leadGain, 900, tr.leadCutoff, tr.detune);
     }
   }
 
@@ -153,6 +130,8 @@ export class Sequencer {
     cutoff?: number,
     detune = 0,
   ): void {
+    if (peak <= 0.0001) return;
+
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
 
@@ -179,6 +158,8 @@ export class Sequencer {
   }
 
   private kick(time: number, gain: number): void {
+    if (gain <= 0.0001) return;
+
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
 
@@ -194,6 +175,8 @@ export class Sequencer {
   }
 
   private hat(time: number, gain: number): void {
+    if (gain <= 0.0001) return;
+
     const src = this.ctx.createBufferSource();
     src.buffer = getNoiseBuffer(this.ctx);
 
