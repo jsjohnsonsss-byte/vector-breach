@@ -17,13 +17,8 @@ import { MODE_HORDE, MODE_PUZZLE } from '../modes/ModeTypes';
 
 const MIN_DIST_FROM_PLAYER_Q = fromInt(300);
 const WALL_MARGIN_Q = fromInt(70);
-export const RESPAWN_TICKS = 90;
-export const COMPRESS_RESPAWN_TICKS = 40;
-export const HORDE_RESPAWN_TICKS = 45;
 
-/** Шанс появления блочного НПС вместо классического врага. */
 const NPC_CHANCE = 36;
-/** С какого сектора появляются НПС. */
 const NPC_MIN_SECTOR = 2;
 
 const point = new Float64Array(2);
@@ -93,7 +88,6 @@ function spawnFromPack(w: World, def: EnemyStats): number {
   return idx;
 }
 
-/** Спавн блочного НПС: defIndex связывает его с описанием в реестре. */
 export function spawnNpc(w: World, def: EnemyStats): number {
   const st = w.store;
 
@@ -121,7 +115,6 @@ export function spawnNpc(w: World, def: EnemyStats): number {
   return idx;
 }
 
-/** Выбор случайного НПС, подходящего по сектору. */
 function pickNpc(w: World): EnemyStats | null {
   npcPool.length = 0;
 
@@ -132,8 +125,7 @@ function pickNpc(w: World): EnemyStats | null {
 
   if (npcPool.length === 0) return null;
 
-  const rng = w.rng[4];
-  return npcPool[rng.nextInt(npcPool.length)];
+  return npcPool[w.rng[4].nextInt(npcPool.length)];
 }
 
 function defOrNull(kind: number): EnemyStats | null {
@@ -238,6 +230,24 @@ const SPAWNERS: Record<number, (w: World) => void> = {
   [KIND_WEAVER]: (w) => spawnWeaverPair(w),
 };
 
+function spawnOne(w: World): void {
+  const d = w.run;
+
+  if (d.sectorIndex >= NPC_MIN_SECTOR && w.rng[4].nextInt(100) < NPC_CHANCE) {
+    const npc = pickNpc(w);
+    if (npc !== null && spawnNpc(w, npc) >= 0) return;
+  }
+
+  const kind = pickKind(w);
+  const spawner = SPAWNERS[kind];
+  if (spawner !== undefined) spawner(w);
+  else spawnShard(w);
+}
+
+/**
+ * Волны по параметрам режима: интервал, размер волны и лимит берутся
+ * из contentRegistry, поэтому правка в админке меняет поведение сразу.
+ */
 export function updateSpawns(w: World): void {
   const st = w.store;
   const d = w.run;
@@ -260,8 +270,8 @@ export function updateSpawns(w: World): void {
     if (st.alive[i] === 1 && st.faction[i] === FACTION_ENEMY) enemies++;
   }
 
-  const cap = d.mode === MODE_HORDE ? 3 : 1;
-  if (enemies >= cap) return;
+  const maxAlive = contentRegistry.maxAliveFor(d.mode);
+  if (enemies >= maxAlive) return;
 
   if (d.spawnCooldownTicks > 0) {
     d.spawnCooldownTicks--;
@@ -270,20 +280,9 @@ export function updateSpawns(w: World): void {
 
   d.waveIndex++;
 
-  // Сначала пробуем блочного НПС, затем классический архетип.
-  let spawned = false;
-  if (d.sectorIndex >= NPC_MIN_SECTOR && w.rng[4].nextInt(100) < NPC_CHANCE) {
-    const npc = pickNpc(w);
-    if (npc !== null && spawnNpc(w, npc) >= 0) spawned = true;
-  }
+  const wave = contentRegistry.waveSizeFor(d.mode);
+  for (let k = 0; k < wave && enemies + k < maxAlive; k++) spawnOne(w);
 
-  if (!spawned) {
-    const kind = pickKind(w);
-    const spawner = SPAWNERS[kind];
-    if (spawner !== undefined) spawner(w);
-    else spawnShard(w);
-  }
-
-  if (d.mode === MODE_HORDE) d.spawnCooldownTicks = HORDE_RESPAWN_TICKS;
-  else d.spawnCooldownTicks = d.compressing ? COMPRESS_RESPAWN_TICKS : RESPAWN_TICKS;
+  const base = contentRegistry.spawnIntervalFor(d.mode);
+  d.spawnCooldownTicks = d.compressing ? Math.max(20, Math.round(base / 2)) : base;
 }
