@@ -7,17 +7,14 @@ export interface PauseActions {
 }
 
 /**
- * Меню паузы. Симуляция замирает, пока экран открыт. «В МЕНЮ» завершает
- * забег корректно: результат фиксируется, затем открывается хаб.
+ * Меню паузы. Симуляция замирает, пока экран открыт. «В МЕНЮ»
+ * завершает забег корректно: результат фиксируется, затем хаб.
  */
 export class PauseScreen {
   private readonly root: HTMLDivElement;
   private readonly stats: HTMLDivElement;
-  private readonly actions: PauseActions;
 
   constructor(host: HTMLElement, actions: PauseActions) {
-    this.actions = actions;
-
     this.root = document.createElement('div');
     this.root.style.cssText = [
       'position:fixed', 'inset:0', 'display:none', 'flex-direction:column',
@@ -32,8 +29,7 @@ export class PauseScreen {
     title.textContent = 'ПАУЗА';
     title.style.cssText = [
       'color:#00F3FF', 'font:700 20px/1.1 ui-monospace,monospace',
-      'letter-spacing:0.24em',
-      'text-shadow:0 0 18px rgba(0,243,255,0.5)',
+      'letter-spacing:0.24em', 'text-shadow:0 0 18px rgba(0,243,255,0.5)',
     ].join(';');
 
     const sub = document.createElement('div');
@@ -53,14 +49,31 @@ export class PauseScreen {
     this.root.appendChild(sub);
     this.root.appendChild(this.stats);
 
-    this.root.appendChild(this.button('ПРОДОЛЖИТЬ', true, actions.onResume));
-    this.root.appendChild(this.button('ЗАНОВО', false, actions.onRestart));
-    this.root.appendChild(this.button('В МЕНЮ', false, actions.onHub));
+    const resume = this.button('ПРОДОЛЖИТЬ', true);
+    resume.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      actions.onResume();
+    });
 
+    const restart = this.button('ЗАНОВО', false);
+    restart.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      actions.onRestart();
+    });
+
+    const hub = this.button('В МЕНЮ', false);
+    hub.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      actions.onHub();
+    });
+
+    this.root.appendChild(resume);
+    this.root.appendChild(restart);
+    this.root.appendChild(hub);
     host.appendChild(this.root);
   }
 
-  private button(label: string, primary: boolean, onTap: () => void): HTMLButtonElement {
+  private button(label: string, primary: boolean): HTMLButtonElement {
     const b = document.createElement('button');
     b.textContent = label;
     b.style.cssText = [
@@ -71,10 +84,6 @@ export class PauseScreen {
       `font:700 ${primary ? 12 : 10}px/1 ui-monospace,monospace`,
       'letter-spacing:0.14em',
     ].join(';');
-    b.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
-      onTap();
-    });
     return b;
   }
 
