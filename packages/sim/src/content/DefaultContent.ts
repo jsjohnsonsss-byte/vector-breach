@@ -10,6 +10,24 @@ import {
 } from '../ai/blocks/BlockTypes';
 import type { BalanceNumbers, EnemyStats, NpcBlock } from './ContentTypes';
 
+const C_SHARD = 0xff0055;
+const C_PRISM = 0xb44bff;
+const C_BASTION = 0xff7700;
+const C_SING = 0x8a2bff;
+const C_WEAVER = 0xff0055;
+const C_BOSS = 0xff7700;
+
+const NPC_COLORS = [
+  0xff0055,
+  0xb44bff,
+  0xff7700,
+  0x00f3ff,
+  0x8a2bff,
+  0xff2e6a,
+  0x9fe8ff,
+  0xc85cff,
+];
+
 function block(type: number): NpcBlock {
   if (type === BLK_CHASE) return { type, dur: 240, power: 300, count: 1 };
   if (type === BLK_CHARGE) return { type, dur: 180, power: 380, count: 1 };
@@ -101,6 +119,7 @@ function buildNpcs(): EnemyStats[] {
       cost: r.cost,
       sides: 3 + (i % 4),
       spin: 120 + (i % 5) * 60,
+      color: NPC_COLORS[i % NPC_COLORS.length],
       minSector: r.from,
       maxSector: r.to,
       every: 0,
@@ -119,32 +138,32 @@ function buildNpcs(): EnemyStats[] {
 export const DEFAULT_ARCHETYPES: EnemyStats[] = [
   {
     id: 'boss5', kind: 7, name: 'СЕРВЕР-СТРАЖ', radius: 60, hp: 2500, cash: 250, cost: 0,
-    sides: 6, spin: 110, minSector: 5, maxSector: 30, every: 0, priority: 0,
+    sides: 6, spin: 110, color: C_BOSS, minSector: 5, maxSector: 30, every: 0, priority: 0,
     enabled: true, blocks: [], boss: true, lore: 'Сервер-Страж закрывает собой разлом.',
   },
   {
     id: 'singularity', kind: 5, name: 'СИНГУЛЯРНОСТЬ', radius: 30, hp: 300, cash: 40, cost: 60,
-    sides: 6, spin: 90, minSector: 4, maxSector: 30, every: 9, priority: 10,
+    sides: 6, spin: 90, color: C_SING, minSector: 4, maxSector: 30, every: 9, priority: 10,
     enabled: true, blocks: [], boss: false, lore: 'Дыра, в которую решётка не смогла зарастить.',
   },
   {
     id: 'weaver', kind: 6, name: 'ТКАЧ', radius: 20, hp: 120, cash: 35, cost: 55,
-    sides: 3, spin: 500, minSector: 4, maxSector: 30, every: 7, priority: 20,
+    sides: 3, spin: 500, color: C_WEAVER, minSector: 4, maxSector: 30, every: 7, priority: 20,
     enabled: true, blocks: [], boss: false, lore: 'Два узла, соединённые нитью данных.',
   },
   {
     id: 'bastion', kind: 4, name: 'БАСТИОН', radius: 26, hp: 220, cash: 25, cost: 45,
-    sides: 4, spin: 0, minSector: 3, maxSector: 30, every: 4, priority: 30,
+    sides: 4, spin: 0, color: C_BASTION, minSector: 3, maxSector: 30, every: 4, priority: 30,
     enabled: true, blocks: [], boss: false, lore: 'Вырезал из себя щит и потерял спину.',
   },
   {
     id: 'prism', kind: 3, name: 'СНАЙПЕР-ПРИЗМА', radius: 20, hp: 150, cash: 20, cost: 35,
-    sides: 4, spin: 0, minSector: 1, maxSector: 30, every: 3, priority: 40,
+    sides: 4, spin: 0, color: C_PRISM, minSector: 1, maxSector: 30, every: 3, priority: 40,
     enabled: true, blocks: [], boss: false, lore: 'Помнит форму света до Взлома.',
   },
   {
     id: 'shard', kind: 2, name: 'ОСКОЛОК', radius: 18, hp: 100, cash: 10, cost: 20,
-    sides: 3, spin: 420, minSector: 1, maxSector: 30, every: 0, priority: 90,
+    sides: 3, spin: 420, color: C_SHARD, minSector: 1, maxSector: 30, every: 0, priority: 90,
     enabled: true, blocks: [], boss: false, lore: 'Откол от решётки, потерявший имя.',
   },
 ];
