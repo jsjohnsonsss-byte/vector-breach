@@ -13,52 +13,70 @@ import {
 } from '@vb/sim';
 import { actionButton, card, title } from './ui';
 
-interface NpcItem {
-  id: string;
-  name: string;
+type FieldKind = 'num' | 'bool';
+
+interface FieldDef {
+  key: keyof ModeOverridePatch;
+  label: string;
+  kind: FieldKind;
+  min: number;
+  max: number;
+  step: number;
+  def: (mode: number) => number;
 }
 
-function npcItems(): NpcItem[] {
-  const out: NpcItem[] = [];
+const FIELDS: FieldDef[] = [
+  { key: 'arenaW', label: 'Ширина арены', kind: 'num', min: 480, max: 1440, step: 10, def: () => 1080 },
+  { key: 'arenaH', label: 'Высота арены', kind: 'num', min: 960, max: 2560, step: 10, def: () => 1920 },
+  { key: 'plates', label: 'Барьеры-плиты', kind: 'bool', min: 0, max: 1, step: 1, def: () => 1 },
+  { key: 'hazards', label: 'Ловушки', kind: 'bool', min: 0, max: 1, step: 1, def: () => 1 },
+  { key: 'campaignSectors', label: 'Секторов до победы', kind: 'num', min: 0, max: 100, step: 1, def: defaultCampaignSectors },
+  { key: 'bossEvery', label: 'Босс каждый N-й', kind: 'num', min: 0, max: 20, step: 1, def: defaultBossEvery },
+  { key: 'sectorSeconds', label: 'Секунд на сектор', kind: 'num', min: 0, max: 600, step: 5, def: defaultSectorSeconds },
+  { key: 'bossSectorSeconds', label: 'Секунд на босса', kind: 'num', min: 0, max: 600, step: 5, def: () => 90 },
+  { key: 'compression', label: 'Стены сжимаются', kind: 'bool', min: 0, max: 1, step: 1, def: (m) => (m === 2 || m === 3 || m === 4 || m === 9 ? 0 : 1) },
+  { key: 'compressionSpeed', label: 'Скорость сжатия', kind: 'num', min: 0.05, max: 3, step: 0.05, def: () => 0.3 },
+  { key: 'targetBase', label: 'База цели', kind: 'num', min: 0, max: 9999, step: 1, def: () => contentRegistry.targetBaseFor(0) },
+  { key: 'targetStep', label: 'Прирост за сектор', kind: 'num', min: 0, max: 100, step: 1, def: () => contentRegistry.targetStepFor(0) },
+  { key: 'charges', label: 'Зарядов рывка', kind: 'num', min: 1, max: 12, step: 1, def: () => 3 },
+  { key: 'recharge', label: 'Восстановление зарядов', kind: 'bool', min: 0, max: 1, step: 1, def: (m) => (m === 4 ? 0 : 1) },
+  { key: 'invincible', label: 'Бессмертие', kind: 'bool', min: 0, max: 1, step: 1, def: (m) => (m === 9 ? 1 : 0) },
+  { key: 'cardPick', label: 'Карты между секторами', kind: 'bool', min: 0, max: 1, step: 1, def: (m) => (m === 0 || m === 1 || m === 6 || m === 7 || m === 8 ? 1 : 0) },
+  { key: 'terminalEvery', label: 'Терминал каждый N-й', kind: 'num', min: 0, max: 50, step: 1, def: () => 0 },
+  { key: 'waveSize', label: 'Врагов в волне', kind: 'num', min: 1, max: 12, step: 1, def: () => 3 },
+  { key: 'maxAlive', label: 'Лимит живых', kind: 'num', min: 1, max: 24, step: 1, def: () => 5 },
+  { key: 'spawnInterval', label: 'Интервал волн', kind: 'num', min: 10, max: 600, step: 5, def: () => 90 },
+  { key: 'hpMul', label: 'Здоровье врагов, %', kind: 'num', min: 10, max: 1000, step: 10, def: () => 100 },
+  { key: 'speedMul', label: 'Скорость врагов, %', kind: 'num', min: 10, max: 400, step: 10, def: () => 100 },
+  { key: 'cashMul', label: 'Кэш, %', kind: 'num', min: 0, max: 1000, step: 10, def: () => 100 },
+  { key: 'npcChance', label: 'Шанс НПС, %', kind: 'num', min: 0, max: 100, step: 1, def: () => 24 },
+];
 
-  for (const def of contentRegistry.npcList()) {
-    out.push({ id: def.id, name: def.name });
-  }
+function npcNames(): string[] {
+  const out: string[] = [];
 
-  if (out.length === 0) {
-    for (const e of buildCodex()) {
-      if (e.kind === 9) out.push({ id: e.id, name: e.name });
-    }
-  }
+  for (const def of contentRegistry.npcList()) out.push(def.name);
+  if (out.length > 0) return out;
 
+  for (const e of buildCodex()) if (e.kind === 9) out.push(e.name);
   return out;
 }
 
-function defaultCompression(mode: number): boolean {
-  return mode !== 2 && mode !== 3 && mode !== 4 && mode !== 9;
-}
-
-function defaultCardPick(mode: number): boolean {
-  return mode === 0 || mode === 1 || mode === 6 || mode === 7 || mode === 8;
-}
-
-function defaultRecharge(mode: number): boolean {
-  return mode !== 4;
-}
-
 /**
- * Редактор режимов: 25 параметров карты, этапов, цели, спавна и правил.
- * Отдельное окно отвечает за список НПС, которым разрешено появляться.
+ * Режимы: черновик правок и явная кнопка «ПРИМЕНИТЬ». Пока кнопка не
+ * нажата, игра работает по старым значениям. Список НПС — отдельным
+ * окном, чтобы не захламлять форму.
  */
 export class ModesEditor {
   private readonly root: HTMLDivElement;
   private mode = 0;
-  private patch: ModeOverridePatch = {};
+  private saved: ModeOverridePatch = {};
+  private draft: ModeOverridePatch = {};
   private status = '';
   private statusOk = true;
   private dialogOpen = false;
   private limit = false;
-  private draft: string[] = [];
+  private picked: string[] = [];
 
   constructor() {
     this.root = document.createElement('div');
@@ -66,8 +84,19 @@ export class ModesEditor {
 
   mount(parent: HTMLElement): void {
     if (this.root.parentElement !== parent) parent.appendChild(this.root);
-    this.patch = modeOverride(this.mode);
+    this.load();
     this.render();
+  }
+
+  private load(): void {
+    this.saved = modeOverride(this.mode);
+    this.draft = { ...this.saved };
+    this.limit = this.saved.npcAllowed !== undefined;
+    this.picked = this.saved.npcAllowed !== undefined ? this.saved.npcAllowed.slice() : [];
+  }
+
+  private dirty(): boolean {
+    return JSON.stringify(this.saved) !== JSON.stringify(this.draft);
   }
 
   private say(text: string, ok: boolean): void {
@@ -75,138 +104,19 @@ export class ModesEditor {
     this.statusOk = ok;
   }
 
-  private setField(key: keyof ModeOverridePatch, value: number): void {
-    const next: ModeOverridePatch = { ...this.patch };
-    (next as Record<string, unknown>)[String(key)] = value;
-    this.patch = saveModeOverride(this.mode, next);
-    this.say(`${String(key)} = ${value}`, true);
+  private setNum(key: keyof ModeOverridePatch, v: number): void {
+    (this.draft as Record<string, unknown>)[String(key)] = v;
     this.render();
   }
 
-  private setBool(key: keyof ModeOverridePatch, value: boolean): void {
-    const next: ModeOverridePatch = { ...this.patch };
-    (next as Record<string, unknown>)[String(key)] = value;
-    this.patch = saveModeOverride(this.mode, next);
-    this.say(`${String(key)} = ${value ? 'да' : 'нет'}`, true);
+  private setBool(key: keyof ModeOverridePatch, v: boolean): void {
+    (this.draft as Record<string, unknown>)[String(key)] = v;
     this.render();
   }
 
   private clearField(key: keyof ModeOverridePatch): void {
-    const next: ModeOverridePatch = { ...this.patch };
-    delete (next as Record<string, unknown>)[String(key)];
-    this.patch = saveModeOverride(this.mode, next);
-    this.say(`${String(key)} сброшен`, true);
+    delete (this.draft as Record<string, unknown>)[String(key)];
     this.render();
-  }
-
-  private numRow(
-    label: string,
-    key: keyof ModeOverridePatch,
-    def: number,
-    min: number,
-    max: number,
-    step: number,
-  ): HTMLDivElement {
-    const row = document.createElement('div');
-    row.style.cssText =
-      'display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid rgba(0,243,255,0.07)';
-
-    const name = document.createElement('div');
-    name.style.cssText = 'flex:1;min-width:0;color:rgba(191,239,245,0.75);font:9px/1.35 ui-monospace,monospace';
-    name.textContent = label;
-
-    const cur = this.patch[key];
-    const input = document.createElement('input');
-    input.type = 'number';
-    input.min = String(min);
-    input.max = String(max);
-    input.step = String(step);
-    input.inputMode = 'decimal';
-    input.value = typeof cur === 'number' ? String(cur) : '';
-    input.placeholder = String(def);
-    input.style.cssText = [
-      'width:86px', 'box-sizing:border-box', 'padding:6px 8px', 'border-radius:6px',
-      'background:rgba(0,10,14,0.92)', 'border:1px solid rgba(0,243,255,0.25)',
-      'color:#00F3FF', 'font:700 10px/1 ui-monospace,monospace',
-      'outline:none', 'text-align:right',
-    ].join(';');
-    input.addEventListener('pointerdown', (e) => e.stopPropagation());
-    input.addEventListener('change', () => {
-      if (input.value.trim().length === 0) {
-        this.clearField(key);
-        return;
-      }
-
-      const v = Number(input.value);
-      if (!Number.isFinite(v)) {
-        this.render();
-        return;
-      }
-      this.setField(key, v);
-    });
-
-    const reset = document.createElement('button');
-    reset.textContent = '×';
-    reset.title = 'сбросить к правилу';
-    reset.style.cssText = [
-      'width:24px', 'height:24px', 'border-radius:6px', 'background:transparent',
-      'border:1px solid rgba(191,239,245,0.18)', 'color:rgba(191,239,245,0.5)',
-      'font:700 11px/1 ui-monospace,monospace', 'cursor:pointer',
-    ].join(';');
-    reset.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.clearField(key);
-    });
-
-    row.appendChild(name);
-    row.appendChild(input);
-    row.appendChild(reset);
-    return row;
-  }
-
-  private toggleRow(
-    label: string,
-    key: keyof ModeOverridePatch,
-    def: boolean,
-  ): HTMLDivElement {
-    const row = document.createElement('div');
-    row.style.cssText =
-      'display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid rgba(0,243,255,0.07)';
-
-    const name = document.createElement('div');
-    name.style.cssText = 'flex:1;min-width:0;color:rgba(191,239,245,0.75);font:9px/1.35 ui-monospace,monospace';
-    name.textContent = label;
-
-    const cur = this.patch[key];
-    const value = cur === undefined ? def : cur === true;
-
-    const b = document.createElement('button');
-    b.textContent = value ? 'ВКЛ' : 'ВЫКЛ';
-    b.style.cssText = [
-      'min-width:56px', 'padding:6px 9px', 'border-radius:6px', 'cursor:pointer',
-      'background:transparent',
-      `border:1px solid ${value ? 'rgba(0,243,255,0.75)' : 'rgba(191,239,245,0.2)'}`,
-      `color:${value ? '#00F3FF' : 'rgba(191,239,245,0.5)'}`,
-      'font:700 8px/1 ui-monospace,monospace', 'letter-spacing:0.06em',
-    ].join(';');
-    b.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.setBool(key, !value);
-    });
-
-    row.appendChild(name);
-    row.appendChild(b);
-    return row;
-  }
-
-  private section(text: string): HTMLDivElement {
-    const el = document.createElement('div');
-    el.textContent = text;
-    el.style.cssText = [
-      'margin:12px 0 6px', 'color:rgba(0,243,255,0.7)',
-      'font:700 9px/1.2 ui-monospace,monospace', 'letter-spacing:0.18em',
-    ].join(';');
-    return el;
   }
 
   private render(): void {
@@ -230,13 +140,34 @@ export class ModesEditor {
       b.addEventListener('click', (e) => {
         e.stopPropagation();
         this.mode = m.id;
-        this.patch = modeOverride(this.mode);
-        this.say('', true);
+        this.status = '';
+        this.load();
         this.render();
       });
       chips.appendChild(b);
     }
     this.root.appendChild(chips);
+
+    // — Статус и признак несохранённых правок —
+    const bar = document.createElement('div');
+    bar.style.cssText = [
+      'display:flex', 'align-items:center', 'gap:8px', 'margin-bottom:8px',
+      'padding:8px 10px', 'border-radius:8px',
+      `border:1px solid ${this.dirty() ? 'rgba(255,179,0,0.5)' : 'rgba(0,243,255,0.14)'}`,
+      `background:${this.dirty() ? 'rgba(30,20,0,0.5)' : 'rgba(0,0,0,0.3)'}`,
+      'font:9px/1.3 ui-monospace,monospace',
+    ].join(';');
+
+    const state = document.createElement('div');
+    state.textContent = this.dirty() ? 'ЕСТЬ НЕСОХРАНЁННЫЕ ПРАВКИ' : 'ПРАВКИ ПРИМЕНЕНЫ';
+    state.style.cssText = [
+      'flex:1',
+      `color:${this.dirty() ? '#FFB300' : 'rgba(0,191,120,0.8)'}`,
+      'font-weight:700', 'letter-spacing:0.06em',
+    ].join(';');
+
+    bar.appendChild(state);
+    this.root.appendChild(bar);
 
     const status = document.createElement('div');
     status.textContent = this.status;
@@ -247,119 +178,209 @@ export class ModesEditor {
     ].join(';');
     this.root.appendChild(status);
 
-    // — КАРТА —
-    this.root.appendChild(this.section('КАРТА'));
-    const mapCard = card();
-    mapCard.appendChild(this.numRow('Ширина арены', 'arenaW', 1080, 480, 1440, 10));
-    mapCard.appendChild(this.numRow('Высота арены', 'arenaH', 1920, 960, 2560, 10));
-    mapCard.appendChild(this.toggleRow('Барьеры-плиты', 'plates', true));
-    mapCard.appendChild(this.toggleRow('Ловушки', 'hazards', true));
-    this.root.appendChild(mapCard);
+    // — Поля —
+    const form = card();
 
-    // — ЭТАПЫ И ПОБЕДА —
-    this.root.appendChild(this.section('ЭТАПЫ И ПОБЕДА'));
-    const stageCard = card();
-    stageCard.appendChild(this.numRow('Секторов до победы', 'campaignSectors', defaultCampaignSectors(this.mode), 0, 100, 1));
-    stageCard.appendChild(this.numRow('Босс каждый N-й сектор', 'bossEvery', defaultBossEvery(this.mode), 0, 20, 1));
-    stageCard.appendChild(this.numRow('Секунд на сектор', 'sectorSeconds', defaultSectorSeconds(this.mode), 0, 600, 5));
-    stageCard.appendChild(this.numRow('Секунд на босса', 'bossSectorSeconds', 90, 0, 600, 5));
-    const note = document.createElement('div');
-    note.textContent = '0 в «босс каждый» — боссов нет; 0 в «секторов до победы» — бесконечно.';
-    note.style.cssText =
-      'padding-top:6px;color:rgba(191,239,245,0.32);font:8px/1.4 ui-monospace,monospace';
-    stageCard.appendChild(note);
-    this.root.appendChild(stageCard);
+    for (const f of FIELDS) {
+      const cur = this.draft[f.key];
+      const def = f.def(this.mode);
 
-    // — СЖАТИЕ АРЕНЫ —
-    this.root.appendChild(this.section('СЖАТИЕ АРЕНЫ'));
-    const compCard = card();
-    compCard.appendChild(this.toggleRow('Стены сжимаются', 'compression', defaultCompression(this.mode)));
-    compCard.appendChild(this.numRow('Скорость сжатия, ед/тик', 'compressionSpeed', 0.3, 0.05, 3, 0.05));
-    this.root.appendChild(compCard);
+      if (f.kind === 'bool') {
+        const value = cur === undefined ? def === 1 : cur === true;
+        form.appendChild(this.boolRow(f.label, value, () => this.setBool(f.key, !value), () => this.clearField(f.key)));
+        continue;
+      }
 
-    // — ЦЕЛЬ СЕКТОРА —
-    this.root.appendChild(this.section('ЦЕЛЬ СЕКТОРА'));
-    const targetCard = card();
-    targetCard.appendChild(this.numRow('База цели', 'targetBase', contentRegistry.targetBaseFor(this.mode), 0, 9999, 1));
-    targetCard.appendChild(this.numRow('Прирост за сектор', 'targetStep', contentRegistry.targetStepFor(this.mode), 0, 100, 1));
-    this.root.appendChild(targetCard);
+      const value = typeof cur === 'number' ? cur : null;
+      form.appendChild(
+        this.numRow(
+          f.label,
+          value,
+          def,
+          f.min,
+          f.max,
+          f.step,
+          (v) => this.setNum(f.key, v),
+          () => this.clearField(f.key),
+        ),
+      );
+    }
 
-    // — ИГРОК И ПРАВИЛА —
-    this.root.appendChild(this.section('ИГРОК И ПРАВИЛА'));
-    const playerCard = card();
-    playerCard.appendChild(this.numRow('Зарядов рывка', 'charges', contentRegistry.chargesFor(this.mode), 1, 12, 1));
-    playerCard.appendChild(this.toggleRow('Восстановление зарядов', 'recharge', defaultRecharge(this.mode)));
-    playerCard.appendChild(this.toggleRow('Бессмертие', 'invincible', this.mode === 9));
-    playerCard.appendChild(this.toggleRow('Карты между секторами', 'cardPick', defaultCardPick(this.mode)));
-    playerCard.appendChild(this.numRow('Терминал каждый N-й сектор', 'terminalEvery', 0, 0, 50, 1));
-    this.root.appendChild(playerCard);
-
-    // — СПАВН —
-    this.root.appendChild(this.section('СПАВН'));
-    const spawnCard = card();
-    spawnCard.appendChild(this.numRow('Врагов в волне', 'waveSize', contentRegistry.waveSizeFor(this.mode), 1, 12, 1));
-    spawnCard.appendChild(this.numRow('Лимит живых', 'maxAlive', contentRegistry.maxAliveFor(this.mode), 1, 24, 1));
-    spawnCard.appendChild(this.numRow('Интервал между волнами', 'spawnInterval', contentRegistry.spawnIntervalFor(this.mode), 10, 600, 5));
-    spawnCard.appendChild(this.numRow('Здоровье врагов, %', 'hpMul', 100, 10, 1000, 10));
-    spawnCard.appendChild(this.numRow('Скорость врагов, %', 'speedMul', 100, 10, 400, 10));
-    spawnCard.appendChild(this.numRow('Кэш, %', 'cashMul', 100, 0, 1000, 10));
-    spawnCard.appendChild(this.numRow('Шанс НПС, %', 'npcChance', 24, 0, 100, 1));
-    this.root.appendChild(spawnCard);
+    this.root.appendChild(form);
 
     // — НПС —
-    this.root.appendChild(this.section('НПС'));
     const npcCard = card();
     npcCard.appendChild(title(this.npcSummary(), '#B44BFF'));
     npcCard.appendChild(
-      actionButton('НАСТРОИТЬ СПИСОК НПС', () => this.openDialog(), true),
+      actionButton('НАСТРОИТЬ СПИСОК НПС', () => {
+        this.dialogOpen = true;
+        this.render();
+      }, true),
     );
     this.root.appendChild(npcCard);
 
-    // — Сброс —
-    const resetRow = document.createElement('div');
-    resetRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-top:12px';
-    resetRow.appendChild(
-      actionButton('СБРОСИТЬ ПРАВКИ РЕЖИМА', () => {
+    // — Кнопки —
+    const actions = document.createElement('div');
+    actions.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-top:12px';
+
+    actions.appendChild(
+      actionButton('ПРИМЕНИТЬ ИЗМЕНЕНИЯ', () => {
+        const next: ModeOverridePatch = { ...this.draft };
+
+        if (this.limit) (next as Record<string, unknown>)['npcAllowed'] = this.picked.slice();
+        else delete (next as Record<string, unknown>)['npcAllowed'];
+
+        this.saved = saveModeOverride(this.mode, next);
+        this.draft = { ...this.saved };
+        this.say('изменения применены к игре', true);
+        this.render();
+      }, true),
+    );
+
+    actions.appendChild(
+      actionButton('ОТМЕНИТЬ ПРАВКИ', () => {
+        this.load();
+        this.say('черновик сброшен', true);
+        this.render();
+      }),
+    );
+
+    actions.appendChild(
+      actionButton('СБРОСИТЬ РЕЖИМ', () => {
         resetModeOverride(this.mode);
-        this.patch = modeOverride(this.mode);
+        this.load();
         this.say('режим возвращён к правилу', true);
         this.render();
       }),
     );
-    resetRow.appendChild(
-      actionButton('СБРОСИТЬ ВСЕ РЕЖИМЫ', () => {
+
+    actions.appendChild(
+      actionButton('СБРОСИТЬ ВСЕ', () => {
         resetAllModeOverrides();
-        this.patch = modeOverride(this.mode);
+        this.load();
         this.say('все режимы возвращены к правилам', true);
         this.render();
-      }, true),
+      }),
     );
-    this.root.appendChild(resetRow);
+
+    this.root.appendChild(actions);
 
     if (this.dialogOpen) this.root.appendChild(this.buildDialog());
   }
 
   private npcSummary(): string {
-    const list = this.patch.npcAllowed;
-    if (list === undefined) return 'НПС: разрешены все, подходящие по сектору';
-    if (list.length === 0) return 'НПС: никто не появляется';
-    return `НПС: выбрано ${list.length} из ${npcItems().length}`;
+    if (!this.limit) return `НПС: разрешены все (${npcNames().length})`;
+    if (this.picked.length === 0) return 'НПС: никто не появляется';
+    return `НПС: выбрано ${this.picked.length} из ${npcNames().length}`;
   }
 
-  private openDialog(): void {
-    this.limit = this.patch.npcAllowed !== undefined;
-    this.draft = this.patch.npcAllowed !== undefined ? this.patch.npcAllowed.slice() : [];
-    this.dialogOpen = true;
-    this.render();
+  private numRow(
+    label: string,
+    value: number | null,
+    def: number,
+    min: number,
+    max: number,
+    step: number,
+    onChange: (v: number) => void,
+    onReset: () => void,
+  ): HTMLDivElement {
+    const row = document.createElement('div');
+    row.style.cssText =
+      'display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid rgba(0,243,255,0.07)';
+
+    const name = document.createElement('div');
+    name.textContent = label;
+    name.style.cssText = 'flex:1;min-width:0;color:rgba(191,239,245,0.75);font:9px/1.35 ui-monospace,monospace';
+
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.min = String(min);
+    input.max = String(max);
+    input.step = String(step);
+    input.inputMode = 'decimal';
+    input.value = value === null ? '' : String(value);
+    input.placeholder = String(def);
+    input.style.cssText = [
+      'width:86px', 'box-sizing:border-box', 'padding:6px 8px', 'border-radius:6px',
+      'background:rgba(0,10,14,0.92)', 'border:1px solid rgba(0,243,255,0.25)',
+      'color:#00F3FF', 'font:700 10px/1 ui-monospace,monospace',
+      'outline:none', 'text-align:right',
+    ].join(';');
+    input.addEventListener('pointerdown', (e) => e.stopPropagation());
+    input.addEventListener('change', () => {
+      if (input.value.trim().length === 0) {
+        onReset();
+        return;
+      }
+
+      const v = Number(input.value);
+      if (Number.isFinite(v)) onChange(Math.min(max, Math.max(min, v)));
+    });
+
+    const reset = document.createElement('button');
+    reset.textContent = '×';
+    reset.title = 'вернуть значение правила';
+    reset.style.cssText = [
+      'width:24px', 'height:24px', 'border-radius:6px', 'background:transparent',
+      'border:1px solid rgba(191,239,245,0.18)', 'color:rgba(191,239,245,0.5)',
+      'font:700 11px/1 ui-monospace,monospace', 'cursor:pointer',
+    ].join(';');
+    reset.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onReset();
+    });
+
+    row.appendChild(name);
+    row.appendChild(input);
+    row.appendChild(reset);
+    return row;
   }
 
-  private applyDialog(): void {
-    const next: ModeOverridePatch = { ...this.patch };
+  private boolRow(
+    label: string,
+    value: boolean,
+    onFlip: () => void,
+    onReset: () => void,
+  ): HTMLDivElement {
+    const row = document.createElement('div');
+    row.style.cssText =
+      'display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid rgba(0,243,255,0.07)';
 
-    if (this.limit) (next as Record<string, unknown>)['npcAllowed'] = this.draft.slice();
-    else delete (next as Record<string, unknown>)['npcAllowed'];
+    const name = document.createElement('div');
+    name.textContent = label;
+    name.style.cssText = 'flex:1;min-width:0;color:rgba(191,239,245,0.75);font:9px/1.35 ui-monospace,monospace';
 
-    this.patch = saveModeOverride(this.mode, next);
+    const b = document.createElement('button');
+    b.textContent = value ? 'ВКЛ' : 'ВЫКЛ';
+    b.style.cssText = [
+      'min-width:56px', 'padding:6px 9px', 'border-radius:6px', 'cursor:pointer',
+      'background:transparent',
+      `border:1px solid ${value ? 'rgba(0,243,255,0.75)' : 'rgba(191,239,245,0.2)'}`,
+      `color:${value ? '#00F3FF' : 'rgba(191,239,245,0.5)'}`,
+      'font:700 8px/1 ui-monospace,monospace', 'letter-spacing:0.06em',
+    ].join(';');
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onFlip();
+    });
+
+    const reset = document.createElement('button');
+    reset.textContent = '×';
+    reset.title = 'вернуть значение правила';
+    reset.style.cssText = [
+      'width:24px', 'height:24px', 'border-radius:6px', 'background:transparent',
+      'border:1px solid rgba(191,239,245,0.18)', 'color:rgba(191,239,245,0.5)',
+      'font:700 11px/1 ui-monospace,monospace', 'cursor:pointer',
+    ].join(';');
+    reset.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onReset();
+    });
+
+    row.appendChild(name);
+    row.appendChild(b);
+    row.appendChild(reset);
+    return row;
   }
 
   private buildDialog(): HTMLDivElement {
@@ -387,9 +408,8 @@ export class ModesEditor {
     ].join(';');
     done.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.applyDialog();
       this.dialogOpen = false;
-      this.say('список НПС сохранён', true);
+      this.say('список НПС обновлён в черновике — нажми «ПРИМЕНИТЬ»', true);
       this.render();
     });
 
@@ -397,24 +417,26 @@ export class ModesEditor {
     head.appendChild(done);
     over.appendChild(head);
 
-    const switchBtn = document.createElement('button');
-    switchBtn.textContent = this.limit ? 'ОГРАНИЧИТЬ СПИСОК: ВКЛ' : 'ОГРАНИЧИТЬ СПИСОК: ВЫКЛ';
-    switchBtn.style.cssText = [
+    const toggle = document.createElement('button');
+    toggle.textContent = this.limit ? 'ОГРАНИЧИТЬ СПИСОК: ВКЛ' : 'ОГРАНИЧИТЬ СПИСОК: ВЫКЛ';
+    toggle.style.cssText = [
       'width:100%', 'padding:10px', 'border-radius:8px', 'cursor:pointer',
       'background:transparent',
       `border:1px solid ${this.limit ? 'rgba(180,75,255,0.75)' : 'rgba(191,239,245,0.2)'}`,
       `color:${this.limit ? '#B44BFF' : 'rgba(191,239,245,0.55)'}`,
       'font:700 9px/1 ui-monospace,monospace', 'letter-spacing:0.1em',
     ].join(';');
-    switchBtn.addEventListener('click', (e) => {
+    toggle.addEventListener('click', (e) => {
       e.stopPropagation();
       this.limit = !this.limit;
-      if (this.limit && this.draft.length === 0) {
-        for (const it of npcItems()) this.draft.push(it.id);
+
+      if (this.limit && this.picked.length === 0) {
+        for (const def of contentRegistry.npcList()) this.picked.push(def.id);
       }
+
       this.render();
     });
-    over.appendChild(switchBtn);
+    over.appendChild(toggle);
 
     const hint = document.createElement('div');
     hint.textContent = this.limit
@@ -427,17 +449,17 @@ export class ModesEditor {
     const list = document.createElement('div');
     list.style.cssText = 'flex:1;overflow-y:auto;margin-top:10px;';
 
-    const items = npcItems();
+    const npcs = contentRegistry.npcList();
 
-    if (items.length === 0) {
+    if (npcs.length === 0) {
       const empty = document.createElement('div');
       empty.textContent = 'список НПС пуст';
       empty.style.cssText = 'color:rgba(191,239,245,0.3);font:10px/1.5 ui-monospace,monospace';
       list.appendChild(empty);
     }
 
-    for (const it of items) {
-      const on = this.draft.indexOf(it.id) >= 0;
+    for (const def of npcs) {
+      const on = this.picked.indexOf(def.id) >= 0;
 
       const row = document.createElement('button');
       row.style.cssText = [
@@ -460,19 +482,19 @@ export class ModesEditor {
       info.style.cssText = 'flex:1;min-width:0';
 
       const nm = document.createElement('div');
-      nm.textContent = it.name;
+      nm.textContent = def.name;
       nm.style.cssText = [
         `color:${on ? '#B44BFF' : 'rgba(191,239,245,0.65)'}`,
         'font:700 9px/1.3 ui-monospace,monospace;letter-spacing:0.05em',
       ].join(';');
 
-      const id = document.createElement('div');
-      id.textContent = it.id;
-      id.style.cssText =
+      const meta = document.createElement('div');
+      meta.textContent = `${def.id} · сектора ${def.minSector}–${def.maxSector}`;
+      meta.style.cssText =
         'margin-top:2px;color:rgba(191,239,245,0.3);font:7px/1.2 ui-monospace,monospace';
 
       info.appendChild(nm);
-      info.appendChild(id);
+      info.appendChild(meta);
 
       row.appendChild(mark);
       row.appendChild(info);
@@ -480,9 +502,9 @@ export class ModesEditor {
         e.stopPropagation();
         if (!this.limit) return;
 
-        const idx = this.draft.indexOf(it.id);
-        if (idx >= 0) this.draft.splice(idx, 1);
-        else this.draft.push(it.id);
+        const idx = this.picked.indexOf(def.id);
+        if (idx >= 0) this.picked.splice(idx, 1);
+        else this.picked.push(def.id);
         this.render();
       });
 
@@ -501,7 +523,7 @@ export class ModesEditor {
     all.addEventListener('click', (e) => {
       e.stopPropagation();
       this.limit = true;
-      this.draft = npcItems().map((x) => x.id);
+      this.picked = contentRegistry.npcList().map((x) => x.id);
       this.render();
     });
 
@@ -512,7 +534,7 @@ export class ModesEditor {
     none.addEventListener('click', (e) => {
       e.stopPropagation();
       this.limit = true;
-      this.draft = [];
+      this.picked = [];
       this.render();
     });
 
