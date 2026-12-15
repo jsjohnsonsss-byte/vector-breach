@@ -1,5 +1,5 @@
 import { contentRegistry, type EnemyStats, type NpcBlock } from '@vb/sim';
-import { actionButton, card, panel, title } from './ui';
+import { actionButton, card, panel } from './ui';
 
 const BLOCK_LIST: Array<{ type: number; name: string }> = [
   { type: 0, name: 'ПОГОНЯ' },
@@ -10,6 +10,11 @@ const BLOCK_LIST: Array<{ type: number; name: string }> = [
   { type: 5, name: 'ТЕЛЕПОРТ' },
   { type: 6, name: 'ПРИЗЫВ' },
   { type: 7, name: 'ГРАВИТАЦИЯ' },
+];
+
+const COLOR_PRESETS = [
+  0xff0055, 0xb44bff, 0xff7700, 0x00f3ff,
+  0x8a2bff, 0xff2e6a, 0x9fe8ff, 0x00ff9c,
 ];
 
 const PRESETS: Array<{ name: string; blocks: number[]; hp: number; cost: number }> = [
@@ -31,6 +36,7 @@ interface Draft {
   radius: number;
   cost: number;
   cash: number;
+  color: number;
   from: number;
   to: number;
   blocks: number[];
@@ -46,6 +52,7 @@ function emptyDraft(): Draft {
     radius: 22,
     cost: 40,
     cash: 20,
+    color: 0xc85cff,
     from: 1,
     to: 12,
     blocks: [0],
@@ -71,6 +78,7 @@ function toStats(d: Draft): EnemyStats {
     cost: d.cost,
     sides: d.boss ? 6 : 3 + (d.blocks.length % 4),
     spin: d.boss ? 110 : 180,
+    color: d.color,
     minSector: d.from,
     maxSector: Math.max(d.from, d.to),
     every: 0,
@@ -91,6 +99,7 @@ function fromStats(e: EnemyStats): Draft {
     radius: e.radius,
     cost: e.cost,
     cash: e.cash,
+    color: e.color,
     from: e.minSector,
     to: e.maxSector,
     blocks: e.blocks.map((b) => b.type),
@@ -98,10 +107,14 @@ function fromStats(e: EnemyStats): Draft {
   };
 }
 
+function hexLabel(c: number): string {
+  return `#${c.toString(16).padStart(6, '0').toUpperCase()}`;
+}
+
 /**
- * Мастерская НПС и боссов: пресеты, блоки поведения, диапазон секторов,
- * описание для кодекса. Кнопка «ПРИМЕНИТЬ» пишет в реестр и в локальные
- * правки — контент появляется в игре сразу.
+ * Мастерская НПС и боссов: пресеты, блоки поведения, цвет контура,
+ * диапазон секторов, описание для кодекса. «ПРИМЕНИТЬ» пишет в реестр
+ * и в локальные правки — противник появляется в игре сразу.
  */
 export class NpcForgeEditor {
   private readonly root: HTMLDivElement;
@@ -147,6 +160,40 @@ export class NpcForgeEditor {
     form.appendChild(this.numRow('Сектор с', this.draft.from, 1, 30, 1, (v) => { this.draft.from = v; }));
     form.appendChild(this.numRow('Сектор по', this.draft.to, 1, 30, 1, (v) => { this.draft.to = v; }));
 
+    // — Цвет —
+    const colorRow = document.createElement('div');
+    colorRow.style.cssText = 'padding:7px 0;border-bottom:1px solid rgba(0,243,255,0.07)';
+
+    const colorCap = document.createElement('div');
+    colorCap.textContent = `Цвет контура · ${hexLabel(this.draft.color)}`;
+    colorCap.style.cssText = 'color:rgba(191,239,245,0.75);font:9px/1.35 ui-monospace,monospace';
+
+    const swatches = document.createElement('div');
+    swatches.style.cssText = 'display:flex;gap:5px;flex-wrap:wrap;margin-top:6px';
+
+    for (const c of COLOR_PRESETS) {
+      const css = `#${c.toString(16).padStart(6, '0')}`;
+      const active = c === this.draft.color;
+
+      const b = document.createElement('button');
+      b.style.cssText = [
+        'width:26px', 'height:26px', 'border-radius:6px', 'cursor:pointer',
+        `background:${css}`, `box-shadow:0 0 8px ${css}`,
+        `border:1px solid ${active ? '#fff' : 'rgba(0,0,0,0.4)'}`,
+      ].join(';');
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.draft.color = c;
+        this.render();
+      });
+      swatches.appendChild(b);
+    }
+
+    colorRow.appendChild(colorCap);
+    colorRow.appendChild(swatches);
+    form.appendChild(colorRow);
+
+    // — Босс —
     const bossRow = document.createElement('div');
     bossRow.style.cssText = 'display:flex;align-items:center;gap:8px;padding:7px 0';
 
@@ -287,6 +334,12 @@ export class NpcForgeEditor {
         'border-bottom:1px solid rgba(0,243,255,0.05)',
       ].join(';');
 
+      const dot = document.createElement('div');
+      dot.style.cssText = [
+        'width:8px', 'height:8px', 'border-radius:2px', 'flex-shrink:0',
+        `background:#${e.color.toString(16).padStart(6, '0')}`,
+      ].join(';');
+
       const nm = document.createElement('div');
       nm.textContent = `${e.boss ? '★ ' : ''}${e.name}`;
       nm.style.cssText = [
@@ -315,6 +368,7 @@ export class NpcForgeEditor {
         this.render();
       });
 
+      row.appendChild(dot);
       row.appendChild(nm);
       row.appendChild(info);
       row.appendChild(edit);
@@ -389,5 +443,3 @@ export class NpcForgeEditor {
     return row;
   }
 }
-
-void title;
