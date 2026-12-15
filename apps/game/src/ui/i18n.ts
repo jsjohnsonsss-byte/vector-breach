@@ -58,6 +58,29 @@ const RU = {
   unlockOpen: 'ОТКРЫТЬ',
   unlockOk: 'Доступ открыт · в хабе появилась АДМИНКА',
   unlockBad: 'Код не подошёл',
+  account: 'АККАУНТ',
+  accountId: 'ID',
+  role: 'РОЛЬ',
+  roleDev: 'РАЗРАБОТЧИК',
+  rolePlayer: 'ИГРОК',
+  created: 'СОЗДАН',
+  runs: 'ЗАБЕГОВ',
+  nickname: 'НИК',
+  nicknameHint: 'от 2 до 16 символов',
+  save: 'СОХРАНИТЬ',
+  achievements: 'ДОСТИЖЕНИЯ',
+  boardEmpty: 'таблица пока пуста',
+  boardNote: 'Локальная таблица: с сервером здесь будет общий рейтинг.',
+  palette: 'ПАЛИТРА',
+  stats: 'СТАТИСТИКА',
+  deaths: 'СМЕРТЕЙ',
+  peak: 'ПИК ПЕРЕГРЕВА',
+  meta: 'МЕТА',
+  tree: 'ДЕРЕВО',
+  cosmetics: 'КОСМЕТИКА',
+  stages: 'ЭТАПЫ',
+  locked: 'ЗАКРЫТО',
+  stagesHint: 'Каждый этап — десять уровней. Чем глубже, тем злее арена.',
 } as const;
 
 export type I18nKey = keyof typeof RU;
@@ -118,14 +141,36 @@ const EN: Record<I18nKey, string> = {
   unlockOpen: 'UNLOCK',
   unlockOk: 'Access granted · ADMIN button appeared',
   unlockBad: 'Wrong code',
+  account: 'ACCOUNT',
+  accountId: 'ID',
+  role: 'ROLE',
+  roleDev: 'DEVELOPER',
+  rolePlayer: 'PLAYER',
+  created: 'CREATED',
+  runs: 'RUNS',
+  nickname: 'NICKNAME',
+  nicknameHint: '2 to 16 characters',
+  save: 'SAVE',
+  achievements: 'ACHIEVEMENTS',
+  boardEmpty: 'table is empty for now',
+  boardNote: 'Local table: with a server this becomes a global ranking.',
+  palette: 'PALETTE',
+  stats: 'STATISTICS',
+  deaths: 'DEATHS',
+  peak: 'OVERDRIVE PEAK',
+  meta: 'META',
+  tree: 'TREE',
+  cosmetics: 'COSMETICS',
+  stages: 'STAGES',
+  locked: 'LOCKED',
+  stagesHint: 'Each stage holds ten levels. The deeper you go, the meaner the arena.',
 };
 
 const DICTS: Record<Lang, Record<I18nKey, string>> = { ru: RU, en: EN };
 
 function loadLang(): Lang {
   try {
-    const raw = localStorage.getItem(KEY);
-    return raw === 'en' ? 'en' : 'ru';
+    return localStorage.getItem(KEY) === 'en' ? 'en' : 'ru';
   } catch {
     return 'ru';
   }
