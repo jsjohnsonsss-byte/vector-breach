@@ -5,6 +5,7 @@ import { BOSS_FIGHT_TICKS } from '../core/RunState';
 import { recompute } from '../cards/CardSystem';
 import { recomputeBonuses } from '../boosts/Boosts';
 import { spawnProjectile } from '../systems/ProjectileSystem';
+import { spawnShard } from '../systems/SpawnSystem';
 import { generateObstacles } from '../levels/LevelGen';
 import type { World } from '../core/World';
 
@@ -12,19 +13,16 @@ export const CLAN_BOSS_RADIUS = 70;
 export const CLAN_BOSS_HP = 30000;
 export const CLAN_BOSS_SPIN = 90;
 
-const RING_PERIOD = 360;
 const SPREAD_PERIOD = 240;
+const RADIAL_PERIOD = 360;
 const SUMMON_PERIOD = 720;
 const MAX_SUMMONS = 4;
 const WARMUP_TICKS = 150;
+const RADIAL = 8;
 
 const dir = new Float64Array(2);
 const spread = new Float64Array(2);
 
-/**
- * Остаток здоровья кланового босса из локального сохранения клана.
- * Возвращает -1, если клана нет или босс уже добит.
- */
 function clanBossRemaining(): number {
   try {
     const raw = localStorage.getItem('vb.clan.v1');
@@ -38,6 +36,17 @@ function clanBossRemaining(): number {
   } catch {
     return -1;
   }
+}
+
+function countShards(w: World): number {
+  const st = w.store;
+  let n = 0;
+
+  for (let i = 0; i < st.capacity; i++) {
+    if (st.alive[i] === 1 && st.kind[i] === KIND_SHARD) n++;
+  }
+
+  return n;
 }
 
 export function startBossFight(w: World): void {
@@ -102,7 +111,6 @@ export function startBossFight(w: World): void {
 
   w.spawnPlayer();
 
-  // Остаток здоровья клана, а не полный запас каждый раз.
   const remaining = clanBossRemaining();
   const hp = remaining > 0 ? remaining : CLAN_BOSS_HP;
 
@@ -136,6 +144,7 @@ export function updateBossFight(w: World): void {
       break;
     }
   }
+
   if (boss < 0) return;
 
   const p = w.playerIndex;
@@ -158,13 +167,7 @@ export function updateBossFight(w: World): void {
 
   const warm = w.tick > WARMUP_TICKS;
 
-  if (warm && w.tick % RING_PERIOD === 30) {
-    d.bossFightAbility = 1;
-    d.bossFightAbilityTimer = 60;
-    d.bossRingQ = fromInt(40);
-  }
-
-  // Веер строго из центра босса, а не из середины арены.
+  // Веер из пяти сгустков строго из центра босса.
   if (warm && w.tick % SPREAD_PERIOD === 30 && p >= 0 && st.isAlive(p)) {
     normInto(dir, 0, st.x[p] - bx, st.y[p] - by);
 
@@ -173,13 +176,10 @@ export function updateBossFight(w: World): void {
       spread[1] = dir[1] + mul(dir[0], k * 190);
       normInto(spread, 0, spread[0], spread[1]);
 
-      const ox = bx + mul(spread[0], br + fromInt(6));
-      const oy = by + mul(spread[1], br + fromInt(6));
-
       spawnProjectile(
         w,
-        ox,
-        oy,
+        bx + mul(spread[0], br + fromInt(6)),
+        by + mul(spread[1], br + fromInt(6)),
         spread[0],
         spread[1],
         fromFloat(620 / 120),
@@ -193,22 +193,45 @@ export function updateBossFight(w: World): void {
     d.bossFightAbilityTimer = 40;
   }
 
-  if (warm && w.tick % SUMMON_PERIOD === 120) {
-    let count = 0;
-    for (let i = 0; i < st.capacity; i++) {
-      if (st.alive[i] === 1 && st.kind[i] === KIND_SHARD) count++;
+  // Круговой залп из босса.
+  if (warm && w.tick % RADIAL_PERIOD === 30) {
+    for (let k = 0; k < RADIAL; k++) {
+      const a = (k / RADIAL) * Math.PI * 2;
+      const ax = Math.round(Math.cos(a) * 1024);
+      const ay = Math.round(Math.sin(a) * 1024);
+
+      spawnProjectile(
+        w,
+        bx,
+        by,
+        ax,
+        ay,
+        fromFloat(500 / 120),
+        fromInt(1),
+        FACTION_ENEMY,
+        300,
+      );
     }
 
-    if (count < MAX_SUMMONS) {
-      const sx = bx + Math.round(Math.cos(w.tick * 0.01) * 180);
-      const sy = by + Math.round(Math.sin(w.tick * 0.01) * 180);
-      const idx = st.spawn(KIND_SHARD, FACTION_ENEMY, sx, sy, fromInt(18), fromInt(100));
+    d.bossFightAbility = 1;
+    d.bossFightAbilityTimer = 40;
+  }
 
-      if (idx >= 0) {
-        st.sides[idx] = 3;
-        st.spin[idx] = 420;
-        st.dmg[idx] = 1;
-      }
+  // Подкрепление вокруг босса.
+  if (warm && w.tick % SUMMON_PERIOD === 120 && countShards(w) < MAX_SUMMONS) {
+    for (let k = 0; k < 3; k++) {
+      if (countShards(w) >= MAX_SUMMONS) break;
+
+      const a = (k / 3) * Math.PI * 2 + w.tick * 0.01;
+      const sx = bx + Math.round(Math.cos(a) * fromInt(170));
+      const sy = by + Math.round(Math.sin(a) * fromInt(170));
+
+      const idx = spawnShard(w);
+      if (idx < 0) continue;
+
+      st.x[idx] = sx;
+      st.y[idx] = sy;
+      st.dmg[idx] = 1;
     }
   }
 
