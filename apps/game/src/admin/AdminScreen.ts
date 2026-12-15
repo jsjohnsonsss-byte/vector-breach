@@ -51,9 +51,11 @@ export class AdminScreen {
     this.balanceTab = new BalanceEditor(store);
     this.cardsTab = new CardsEditor(store);
     this.statsTab = new StatsEditor(store, tree);
-    this.musicTab = new MusicStudio(audio);
+    this.musicTab = new MusicStudio();
     this.matrixTab = new MatrixEditor();
     this.modesTab = new ModesEditor();
+
+    void audio;
 
     this.root = document.createElement('div');
     this.root.style.cssText = [
@@ -76,7 +78,7 @@ export class AdminScreen {
       'border:1px solid rgba(0,243,255,0.45)', 'color:#00F3FF',
       'font:700 11px/1 ui-monospace,monospace', 'letter-spacing:0.14em', 'cursor:pointer',
     ].join(';');
-    back.addEventListener('pointerdown', (e) => {
+    back.addEventListener('click', (e) => {
       e.stopPropagation();
       onBack();
     });
@@ -110,7 +112,7 @@ export class AdminScreen {
         'color:rgba(191,239,245,0.6)',
         'font:700 8px/1 ui-monospace,monospace', 'letter-spacing:0.06em',
       ].join(';');
-      b.addEventListener('pointerdown', (e) => {
+      b.addEventListener('click', (e) => {
         e.stopPropagation();
         this.tab = t.id;
         this.render();
