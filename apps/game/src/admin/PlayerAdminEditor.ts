@@ -1,6 +1,5 @@
 import { ATTRIBUTES, BOOSTS, buildCodex } from '@vb/sim';
 import { ACH_FAMILIES } from '../meta/AchievementData';
-import { TITLES, PALETTES } from '../meta/cosmetics';
 import { PERKS } from '../clan/ClanPerks';
 import { actionButton, card, panel, title } from './ui';
 
@@ -33,9 +32,9 @@ function reload(): void {
 }
 
 /**
- * Админская выдача: находит игрока по ID (в офлайне это единственный
- * локальный аккаунт) и выдаёт любые параметры. После изменения данные
- * пишутся в localStorage и приложение перезапускается.
+ * Админская выдача: находит игрока по ID (в офлайне это локальный
+ * аккаунт) и выдаёт любые параметры. После записи приложение
+ * перезапускается, чтобы все системы перечитали сохранение.
  */
 export class PlayerAdminEditor {
   private readonly root: HTMLDivElement;
@@ -46,8 +45,6 @@ export class PlayerAdminEditor {
 
   constructor() {
     this.root = document.createElement('div');
-    this.root.appendChild(panel('ПОИСК ИГРОКА'));
-    this.render();
   }
 
   mount(parent: HTMLElement): void {
@@ -64,8 +61,7 @@ export class PlayerAdminEditor {
   private render(): void {
     this.root.textContent = '';
 
-    const head = panel('ПОИСК ИГРОКА');
-    this.root.appendChild(head);
+    this.root.appendChild(panel('ПОИСК ИГРОКА'));
 
     const box = card();
     box.appendChild(title('ID аккаунта или пусто — текущий', '#00F3FF'));
@@ -82,15 +78,14 @@ export class PlayerAdminEditor {
     ].join(';');
     input.addEventListener('pointerdown', (e) => e.stopPropagation());
     input.addEventListener('input', () => { this.query = input.value; });
-
     box.appendChild(input);
 
-    const btnRow = document.createElement('div');
-    btnRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-top:4px';
-    btnRow.appendChild(actionButton('НАЙТИ', () => this.find()));
-    btnRow.appendChild(actionButton('ВЫДАТЬ ВСЁ', () => this.giveAll(), true));
-    btnRow.appendChild(actionButton('СБРОС ПРОГРЕССА', () => this.resetAll(), true));
-    box.appendChild(btnRow);
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-top:4px';
+    row.appendChild(actionButton('НАЙТИ', () => this.find()));
+    row.appendChild(actionButton('ВЫДАТЬ ВСЁ', () => this.giveAll(), true));
+    row.appendChild(actionButton('СБРОС ПРОГРЕССА', () => this.resetAll(), true));
+    box.appendChild(row);
 
     const status = document.createElement('div');
     status.textContent = this.status;
@@ -107,12 +102,15 @@ export class PlayerAdminEditor {
       this.root.appendChild(panel('ИГРОК НАЙДЕН'));
       const info = card();
       info.appendChild(title(this.foundId, '#00FF9C'));
-      const stats = readJson<Record<string, unknown>>(SAVE_KEY, {});
-      const totals = (stats['totals'] as Record<string, unknown> | undefined) ?? {};
+
+      const save = readJson<Record<string, unknown>>(SAVE_KEY, {});
+      const totals = (save['totals'] as Record<string, unknown> | undefined) ?? {};
+      const progress = (save['progress'] as Record<string, unknown> | undefined) ?? {};
+
       info.appendChild(this.line(`БИТЫ: ${String(totals['bits'] ?? 0)}`));
       info.appendChild(this.line(`ЗАБЕГОВ: ${String(totals['runs'] ?? 0)}`));
-      const progress = (stats['progress'] as Record<string, unknown> | undefined) ?? {};
       info.appendChild(this.line(`УРОВЕНЬ: ${String(progress['level'] ?? 1)}`));
+
       this.root.appendChild(info);
     }
   }
@@ -147,7 +145,6 @@ export class PlayerAdminEditor {
       return;
     }
 
-    // — Сохранение игрока —
     const save = readJson<Record<string, unknown>>(SAVE_KEY, {});
     save['totals'] = { runs: 999, kills: 99999, parries: 99999, deaths: 0, bits: 999999 };
     save['best'] = { score: 999999, sector: 30, kills: 99999, parries: 99999 };
@@ -168,14 +165,12 @@ export class PlayerAdminEditor {
     save['version'] = 99;
     writeJson(SAVE_KEY, save);
 
-    // — Дерево —
     const tree = readJson<Record<string, unknown>>(TREE_KEY, {});
     tree['version'] = 2;
     tree['boosts'] = new Array(BOOSTS.length).fill(5);
     tree['attrs'] = new Array(ATTRIBUTES.length).fill(20);
     writeJson(TREE_KEY, tree);
 
-    // — Кодекс —
     const codex = readJson<Record<string, unknown>>(CODEX_KEY, {});
     const ids = buildCodex().map((e) => e.id);
     codex['version'] = 1;
@@ -183,7 +178,6 @@ export class PlayerAdminEditor {
     codex['claimed'] = ids;
     writeJson(CODEX_KEY, codex);
 
-    // — Клан —
     const clan = readJson<Record<string, unknown> | null>(CLAN_KEY, null);
     if (clan !== null) {
       clan['level'] = 30;
