@@ -1,56 +1,61 @@
-import { ATTRIBUTES, BOOSTS, COMBAT, recomputeBonuses } from '@vb/sim';
+import {
+  ATTRIBUTES,
+  BOOSTS,
+  attrCost,
+  boostCost,
+  recomputeBonuses,
+} from '@vb/sim';
 import type { World } from '@vb/sim';
 import type { SaveStore } from '../save/SaveStore';
 
-const KEY = 'vb.tree.v1';
+const KEY = 'vb.tree.v2';
 
-export interface TreeState {
+interface Data {
+  version: number;
+  boosts: number[];
   attrs: number[];
-  boosts: Record<string, number>;
-  attrMax: number;
-  boostMax: number;
 }
 
-function fresh(): TreeState {
+function fresh(): Data {
   return {
-    attrs: [0, 0, 0],
-    boosts: {},
-    attrMax: COMBAT.attrMaxLevel,
-    boostMax: COMBAT.boostMaxLevel,
+    version: 2,
+    boosts: new Array(BOOSTS.length).fill(0),
+    attrs: new Array(ATTRIBUTES.length).fill(0),
   };
 }
 
-/** Дерево развития: характеристики ЯДРА и узлы КОНТУРА. */
+/**
+ * Постоянная прокачка: сто карт дерева и три атрибута. Покупка идёт за
+ * Биты, узлы открываются последовательно внутри ветви.
+ */
 export class TreeStore {
-  state: TreeState;
+  private data: Data;
 
   constructor(private readonly save: SaveStore) {
-    this.state = this.load();
+    this.data = this.load();
   }
 
-  get bits(): number {
-    return this.save.data.totals.bits;
-  }
-
-  private load(): TreeState {
+  private load(): Data {
     try {
       const raw = localStorage.getItem(KEY);
       if (raw === null) return fresh();
 
-      const p = JSON.parse(raw) as Partial<TreeState>;
+      const parsed = JSON.parse(raw) as Partial<Data>;
       const base = fresh();
-      const rawAttrs = Array.isArray(p.attrs) ? p.attrs : base.attrs;
 
-      return {
-        attrs: [
-          typeof rawAttrs[0] === 'number' ? rawAttrs[0] : 0,
-          typeof rawAttrs[1] === 'number' ? rawAttrs[1] : 0,
-          typeof rawAttrs[2] === 'number' ? rawAttrs[2] : 0,
-        ],
-        boosts: typeof p.boosts === 'object' && p.boosts !== null ? p.boosts : {},
-        attrMax: typeof p.attrMax === 'number' ? p.attrMax : base.attrMax,
-        boostMax: typeof p.boostMax === 'number' ? p.boostMax : base.boostMax,
-      };
+      const boosts: number[] = [];
+      for (let i = 0; i < BOOSTS.length; i++) {
+        const v = Array.isArray(parsed.boosts) ? parsed.boosts[i] : 0;
+        boosts.push(typeof v === 'number' && v > 0 ? Math.min(5, Math.round(v)) : 0);
+      }
+
+      const attrs: number[] = [];
+      for (let i = 0; i < ATTRIBUTES.length; i++) {
+        const v = Array.isArray(parsed.attrs) ? parsed.attrs[i] : 0;
+        attrs.push(typeof v === 'number' && v > 0 ? Math.min(20, Math.round(v)) : 0);
+      }
+
+      return { version: base.version, boosts, attrs };
     } catch {
       return fresh();
     }
@@ -58,89 +63,112 @@ export class TreeStore {
 
   private persist(): void {
     try {
-      localStorage.setItem(KEY, JSON.stringify(this.state));
+      localStorage.setItem(KEY, JSON.stringify(this.data));
     } catch {
       // приватный режим
     }
   }
 
+  levelOf(id: string): number {
+    for (let i = 0; i < BOOSTS.length; i++) {
+      if (BOOSTS[i].id === id) return this.data.boosts[i];
+    }
+    return 0;
+  }
+
   attrLevel(index: number): number {
-    return this.state.attrs[index] ?? 0;
+    return index >= 0 && index < this.data.attrs.length ? this.data.attrs[index] : 0;
   }
 
-  boostLevel(id: string): number {
-    return this.state.boosts[id] ?? 0;
+  /** Узел доступен, если куплен предыдущий в ветви. */
+  unlocked(id: string): boolean {
+    for (const card of BOOSTS) {
+      if (card.id !== id) continue;
+      if (card.requires === null) return true;
+      return this.levelOf(card.requires) > 0;
+    }
+    return false;
   }
 
-  attrCost(index: number): number {
-    return COMBAT.attrBaseCost + this.attrLevel(index) * COMBAT.attrCostStep;
+  boostPrice(id: string): number {
+    for (const card of BOOSTS) {
+      if (card.id === id) return boostCost(card, this.levelOf(id));
+    }
+    return 0;
   }
 
-  boostCost(boostId: string): number {
-    const def = BOOSTS.find((b) => b.id === boostId);
-    if (def === undefined) return 0;
-    return def.cost * (1 + this.boostLevel(boostId));
+  attrPrice(index: number): number {
+    const attr = ATTRIBUTES[index];
+    if (attr === undefined) return 0;
+    return attrCost(attr, this.attrLevel(index));
   }
 
-  canBuyAttr(index: number): boolean {
-    if (this.attrLevel(index) >= this.state.attrMax) return false;
-    return this.bits >= this.attrCost(index);
-  }
+  buyBoost(id: string): string {
+    const card = BOOSTS.find((c) => c.id === id);
+    if (card === undefined) return 'узел не найден';
 
-  buyAttr(index: number): boolean {
-    if (!this.canBuyAttr(index)) return false;
-    this.save.data.totals.bits -= this.attrCost(index);
-    this.state.attrs[index] = this.attrLevel(index) + 1;
+    if (!this.unlocked(id)) return 'сначала купи предыдущий узел';
+
+    const level = this.levelOf(id);
+    if (level >= card.maxLevel) return 'узел на максимуме';
+
+    const price = boostCost(card, level);
+    if (this.save.data.totals.bits < price) return 'недостаточно Бит';
+
+    this.save.data.totals.bits -= price;
     this.save.commit();
+
+    const index = BOOSTS.findIndex((c) => c.id === id);
+    this.data.boosts[index] = level + 1;
     this.persist();
-    return true;
+
+    return `открыто: ${card.name} · уровень ${level + 1}`;
   }
 
-  canBuyBoost(boostId: string): boolean {
-    const def = BOOSTS.find((b) => b.id === boostId);
-    if (def === undefined) return false;
-    if (this.boostLevel(boostId) >= this.state.boostMax) return false;
-    if (this.save.data.progress.level < def.levelReq) return false;
-    return this.bits >= this.boostCost(boostId);
-  }
+  buyAttr(index: number): string {
+    const attr = ATTRIBUTES[index];
+    if (attr === undefined) return 'атрибут не найден';
 
-  buyBoost(boostId: string): boolean {
-    if (!this.canBuyBoost(boostId)) return false;
-    this.save.data.totals.bits -= this.boostCost(boostId);
-    this.state.boosts[boostId] = this.boostLevel(boostId) + 1;
+    const level = this.attrLevel(index);
+    if (level >= attr.maxLevel) return 'атрибут на максимуме';
+
+    const price = attrCost(attr, level);
+    if (this.save.data.totals.bits < price) return 'недостаточно Бит';
+
+    this.save.data.totals.bits -= price;
     this.save.commit();
+
+    this.data.attrs[index] = level + 1;
     this.persist();
-    return true;
+
+    return `вложено: ${attr.name} · уровень ${level + 1}`;
   }
 
-  /** Тестовая кнопка админа: поднять всё до потолка. */
-  maxAll(): void {
-    for (let i = 0; i < ATTRIBUTES.length; i++) this.state.attrs[i] = this.state.attrMax;
-    for (const b of BOOSTS) this.state.boosts[b.id] = this.state.boostMax;
-    this.save.commit();
-    this.persist();
+  totalBoostLevels(): number {
+    let n = 0;
+    for (const v of this.data.boosts) n += v;
+    return n;
+  }
+
+  /** Перенос уровней в мир перед забегом. */
+  applyToWorld(world: World): void {
+    const d = world.run;
+
+    for (let i = 0; i < this.data.boosts.length && i < d.boostLevels.length; i++) {
+      d.boostLevels[i] = this.data.boosts[i];
+    }
+
+    for (let i = 0; i < this.data.attrs.length && i < d.attrs.length; i++) {
+      d.attrs[i] = this.data.attrs[i];
+    }
+
+    recomputeBonuses(world);
   }
 
   reset(): void {
-    this.state.attrs = [0, 0, 0];
-    this.state.boosts = {};
+    const bits = this.save.data.totals.bits;
+    this.data = fresh();
     this.persist();
-  }
-
-  setCaps(attrMax: number, boostMax: number): void {
-    this.state.attrMax = Math.max(1, Math.round(attrMax));
-    this.state.boostMax = Math.max(1, Math.round(boostMax));
-    this.persist();
-  }
-
-  /** Перенос уровней в мир перед стартом забега или боя с боссом. */
-  applyToWorld(world: World): void {
-    for (let i = 0; i < ATTRIBUTES.length; i++) {
-      world.run.attrs[i] = this.attrLevel(i);
-    }
-    for (let i = 0; i < BOOSTS.length; i++) {
-      world.run.boostLevels[i] = this.boostLevel(BOOSTS[i].id);
-    }
-    recomputeBonuses(world);
+    void bits;
   }
 }
