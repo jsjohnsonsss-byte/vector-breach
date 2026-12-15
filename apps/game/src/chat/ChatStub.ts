@@ -16,15 +16,19 @@ const BOT_LINES = [
   'нашёл связку кинетики и резонанса — работает',
   'не забывайте про отмену рывка, спасает',
   'сингулярность лучше отражённым снимать',
-  'на девятом секторе барьеры появляются внезапно',
-  'кто пробовал пять зарядов? темп совсем другой',
-  'взлом дня сегодня злой, сид странный',
-  'перегрев до восьми держать тяжело, но кэш двойной',
-  'мне кажется, кэш-инжекция недооценена',
-  'лабиринт проходится в три рывка, если знать углы',
-  'парирование в прыжке не работает, проверял',
-  'босс клана любит кольца, держите дистанцию',
-  'этапы после десятого — совсем другая игра',
+  'решётка сегодня дышит неровно, сид странный',
+  'дерево качать в кинетику — урон растёт сразу',
+  'в кодексе у пустоты подсказка про центр, попробуй',
+  'страж дня не любит, когда меняют угол',
+];
+
+const DM_LINES = [
+  'видел тебя на арене. держишь линию хорошо.',
+  'если застрял на пятом — бей в паузы между кольцами.',
+  'у тебя мало кэша на девятом. экономику качай.',
+  'не стой у стены, тебя там прижмут.',
+  'кодекс открой: у каждого контура есть слабость.',
+  'заходи в клан, у нас страж дня недобитый.',
 ];
 
 interface ClanInfo {
@@ -45,17 +49,15 @@ function readClan(): ClanInfo | null {
   }
 }
 
-/**
- * Локальный транспорт чата. Пока сервера нет, часть сообщений пишут
- * боты: это показывает работу каналов, истории и уведомлений.
- */
 export class ChatStub {
   private readonly store = new ChatStore();
   private channel: ChannelId = 'global';
-  private readonly unread: Record<ChannelId, number> = { global: 0, daily: 0, clan: 0 };
+  private readonly unread: Record<ChannelId, number> = { global: 0, daily: 0, clan: 0, dm: 0 };
   private lastSentAt = 0;
   private botTimer = 0;
   private botDelay = 9000;
+  private dmTimer = 0;
+  private dmDelay = 24000;
   private dailyKey = dayKey();
   private ver = 0;
   private visible = false;
@@ -72,27 +74,10 @@ export class ChatStub {
     const clan = readClan();
 
     return [
-      {
-        id: 'global',
-        name: 'ОБЩИЙ',
-        hint: 'все операторы',
-        locked: false,
-        unread: this.unread.global,
-      },
-      {
-        id: 'daily',
-        name: 'ВЗЛОМ ДНЯ',
-        hint: `сид ${dayKey()}`,
-        locked: false,
-        unread: this.unread.daily,
-      },
-      {
-        id: 'clan',
-        name: 'КЛАН',
-        hint: clan === null ? 'нужен клан' : `${clan.name} [${clan.tag}]`,
-        locked: clan === null,
-        unread: this.unread.clan,
-      },
+      { id: 'global', name: 'ОБЩИЙ', hint: 'все операторы', locked: false, unread: this.unread.global },
+      { id: 'daily', name: 'ВЗЛОМ ДНЯ', hint: `сид ${dayKey()}`, locked: false, unread: this.unread.daily },
+      { id: 'clan', name: 'КЛАН', hint: clan === null ? 'нужен клан' : `${clan.name} [${clan.tag}]`, locked: clan === null, unread: this.unread.clan },
+      { id: 'dm', name: 'ЛИЧНЫЙ', hint: 'напрямую', locked: false, unread: this.unread.dm },
     ];
   }
 
@@ -100,7 +85,6 @@ export class ChatStub {
     return this.store.list(this.channel);
   }
 
-  /** Переключение канала; заблокированный канал молча игнорируется. */
   open(id: ChannelId): void {
     for (const ch of this.channels()) {
       if (ch.id === id && !ch.locked) {
@@ -121,7 +105,6 @@ export class ChatStub {
     this.unread[this.channel] = 0;
   }
 
-  /** Отправка сообщения. Возвращает текст ошибки или пустую строку. */
   send(text: string): string {
     const raw = text.trim();
     if (raw.length === 0) return 'пустое сообщение';
@@ -137,14 +120,19 @@ export class ChatStub {
     if (!allowed) return 'канал недоступен';
 
     this.lastSentAt = now;
+    const channel = this.channel;
+
     this.push({
-      channel: this.channel,
+      channel,
       authorId: 'you',
       authorName: 'ВЫ',
       text: filterText(raw),
       self: true,
       system: false,
     });
+
+    // В личном канале собеседник отвечает достаточно быстро.
+    if (channel === 'dm') this.dmTimer = 1400;
 
     return '';
   }
@@ -155,6 +143,7 @@ export class ChatStub {
       this.dailyKey = today;
       this.store.clear('daily');
       this.unread.daily = 0;
+
       this.push({
         channel: 'daily',
         authorId: 'system',
@@ -165,18 +154,42 @@ export class ChatStub {
       });
     }
 
-    this.botTimer += dtMs;
-    if (this.botTimer < this.botDelay) return;
+    if (this.dmTimer > 0) {
+      this.dmTimer -= dtMs;
+      if (this.dmTimer <= 0) this.postDmReply();
+    }
 
-    this.botTimer = 0;
-    this.botDelay = 8000 + Math.floor(Math.random() * 12000);
-    this.postBot();
+    this.botTimer += dtMs;
+    if (this.botTimer >= this.botDelay) {
+      this.botTimer = 0;
+      this.botDelay = 8000 + Math.floor(Math.random() * 12000);
+      this.postBot();
+    }
+
+    this.dmTimer += dtMs * 0;
+    void this.dmDelay;
+  }
+
+  private postDmReply(): void {
+    const name = BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)];
+    const line = DM_LINES[Math.floor(Math.random() * DM_LINES.length)];
+
+    this.push({
+      channel: 'dm',
+      authorId: `bot-${name.toLowerCase()}`,
+      authorName: name,
+      text: filterText(line),
+      self: false,
+      system: false,
+    });
+
+    if (!this.visible || this.channel !== 'dm') this.unread.dm++;
   }
 
   private postBot(): void {
     const opened: ChannelId[] = [];
     for (const ch of this.channels()) {
-      if (!ch.locked) opened.push(ch.id);
+      if (!ch.locked && ch.id !== 'dm') opened.push(ch.id);
     }
     if (opened.length === 0) return;
 
