@@ -6,13 +6,18 @@ import { RunState } from './RunState';
 import { stepWorld } from './Tick';
 import { spawnShard } from '../systems/SpawnSystem';
 import { canRestart } from '../systems/DamageSystem';
-import { MAX_CHARGES } from '../systems/DashSystem';
 import { OVERDRIVE_MIN_Q } from '../systems/OverdriveSystem';
 import { sidesForHp } from '../rules/hpFigures';
 import { addCard, recompute, rollOffers } from '../cards/CardSystem';
 import { advanceSector } from '../systems/RunDirector';
 import { contentRegistry } from '../content/ContentRegistry';
-import { difficultyById, MODE_CAMPAIGN, MODE_MUTATOR, MODE_SANDBOX, modeById } from '../modes/ModeTypes';
+import {
+  difficultyById,
+  MODE_CAMPAIGN,
+  MODE_MUTATOR,
+  MODE_SANDBOX,
+  modeById,
+} from '../modes/ModeTypes';
 import { applyModeStart, ruleFor } from '../modes/ModeDirector';
 import { mutatorById } from '../modes/Mutators';
 import { ObstacleField, generateObstacles } from '../levels/LevelGen';
@@ -44,9 +49,7 @@ export class World {
   readonly run: RunState;
   readonly obstacles = new ObstacleField();
 
-  /** Возраст вспышки на каждом ребре арены. */
   readonly wallFlash = new Int32Array(4);
-  /** Точка касания ребра в Q10: там рисуется локальная волна. */
   readonly wallHitX = new Int32Array(4);
   readonly wallHitY = new Int32Array(4);
 
@@ -74,14 +77,12 @@ export class World {
     const modeId = modeById(init?.mode ?? MODE_CAMPAIGN).id;
     const diff = difficultyById(init?.difficulty ?? 1);
     const mp = contentRegistry.modeParams(modeId);
+    const rule = ruleFor(modeId);
 
     let aggressionQ = mp.aggressionQ;
     let cashMulQ = mp.cashMulQ;
     let hpQ = 1024;
-    let charges = contentRegistry.chargesFor(modeId);
-
-    const rule = ruleFor(modeId);
-    if (rule.charges >= 0) charges = rule.charges;
+    let charges = rule.charges >= 0 ? rule.charges : contentRegistry.chargesFor(modeId);
 
     const mutId = modeId === MODE_MUTATOR ? (init?.mutatorId ?? 0) : -1;
     const mut = mutId >= 0 ? mutatorById(mutId) : null;
@@ -123,8 +124,7 @@ export class World {
     this.spawnPlayer();
     applyModeStart(this);
 
-    const ruleAfter = ruleFor(modeId);
-    if (ruleAfter.allowSpawn || modeId !== 4) spawnShard(this);
+    if (ruleFor(modeId).allowSpawn) spawnShard(this);
   }
 
   spawnPlayer(): number {
@@ -225,10 +225,9 @@ export class World {
     const d = this.run;
     const rule = ruleFor(d.mode);
     const charges = rule.charges >= 0 ? rule.charges : contentRegistry.chargesFor(d.mode);
+    const mut = d.mutatorId >= 0 ? mutatorById(d.mutatorId) : null;
 
-    d.maxCharges = d.mutatorId >= 0
-      ? Math.max(1, charges + (mutatorById(d.mutatorId)?.chargesDelta ?? 0))
-      : charges;
+    d.maxCharges = mut === null ? charges : Math.max(1, charges + mut.chargesDelta);
     d.charges = d.maxCharges;
     d.rechargeTicks = 0;
     d.dashTicks = 0;
