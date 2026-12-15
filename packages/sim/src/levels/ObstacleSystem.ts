@@ -1,13 +1,13 @@
 import { damagePlayer } from '../systems/DamageSystem';
+import { OBSTACLE_FLASH_TICKS } from './ObstacleSystemConst';
 import type { World } from '../core/World';
 
 export const HIT_X = 1;
 export const HIT_Y = 2;
-export const OBSTACLE_FLASH_TICKS = 16;
 
 /**
- * Выталкивание из плит. Вспышку ставит только игрок: иначе от касаний
- * врагов на арене начинается световая чехарда.
+ * Выталкивание из плит. Вспышку и точку удара фиксируем только для
+ * игрока: иначе от касаний врагов начинается световая чехарда.
  */
 export function resolveObstacles(w: World, i: number, canFlash: boolean): number {
   const st = w.store;
@@ -41,7 +41,11 @@ export function resolveObstacles(w: World, i: number, canFlash: boolean): number
       mask |= HIT_Y;
     }
 
-    if (canFlash) f.rectFlash[k] = OBSTACLE_FLASH_TICKS;
+    if (canFlash) {
+      f.rectFlash[k] = OBSTACLE_FLASH_TICKS;
+      f.rectHitX[k] = st.x[i];
+      f.rectHitY[k] = st.y[i];
+    }
   }
 
   return mask;
