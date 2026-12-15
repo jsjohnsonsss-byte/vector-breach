@@ -2,6 +2,7 @@ import { bossOfDay } from '@vb/sim';
 import type { SaveStore } from '../save/SaveStore';
 import { PERKS, perkById } from './ClanPerks';
 import { shopForWeek } from './ClanShopCatalog';
+import { normalizeEmblem } from './ClanEmblemPreview';
 import type {
   ClanBoss,
   ClanData,
@@ -144,7 +145,7 @@ function makeShop(week: number): ClanShopItem[] {
 }
 
 function applyBotDay(d: ClanData, day: number): void {
-  const rnd = lcg(day * 104729 + d.emblem.seed);
+  const rnd = lcg(day * 104729 + normalizeEmblem(d.emblem).seed);
 
   for (const m of d.members) {
     if (!m.bot) continue;
@@ -197,9 +198,10 @@ export class ClanSystem {
     const week = weekNow();
     const month = monthNow();
     const members = makeMembers(day);
+    const norm = normalizeEmblem(emblem);
 
     this.data = {
-      version: 2, name: trimmed, tag: tagUp, emblem,
+      version: 2, name: trimmed, tag: tagUp, emblem: norm,
       level: 1, cxp: 0, cp: 0, createdDay: day, members,
       quests: [...makeDaily(day), makeWeekly(week), makeMonthly(month)],
       boss: makeBoss(week, members.length, 1),
@@ -210,6 +212,17 @@ export class ClanSystem {
     this.log(`клан «${trimmed}» [${tagUp}] создан`);
     this.persist();
     return '';
+  }
+
+  /** Сохранение эмблемы после студии. */
+  saveEmblem(emblem: ClanEmblem): string {
+    const d = this.data;
+    if (d === null) return 'сначала вступи в клан';
+
+    d.emblem = normalizeEmblem(emblem);
+    this.log('эмблема обновлена');
+    this.persist();
+    return 'эмблема сохранена';
   }
 
   leave(): void {
@@ -389,16 +402,12 @@ export class ClanSystem {
     return null;
   }
 
-  /** Вклад участника в клановый опыт — для подписи и при исключении. */
   memberContribution(id: string): number {
     const m = this.memberOf(id);
     return m === null ? 0 : m.cxp;
   }
 
-  /**
-   * Исключение участника. Клан теряет ровно столько опыта, сколько
-   * принёс исключённый, а его личный клановый опыт обнуляется.
-   */
+  /** Исключение: клан теряет ровно вклад участника, его опыт обнуляется. */
   kickMember(id: string): KickResult {
     const d = this.data;
     if (d === null) return { ok: false, message: 'клана нет', lostXp: 0 };
@@ -420,7 +429,6 @@ export class ClanSystem {
     return { ok: true, message: `${member.name} исключён · −${lost} опыта`, lostXp: lost };
   }
 
-  /** Смена роли: лидер или офицер может назначать. */
   setRole(id: string, role: ClanMember['role']): string {
     const d = this.data;
     if (d === null) return 'клана нет';
@@ -504,7 +512,8 @@ export class ClanSystem {
       const equipped = typeof parsed.equipped === 'object' && parsed.equipped !== null ? (parsed.equipped as Record<string, string>) : {};
 
       return {
-        version: 2, name: parsed.name, tag: parsed.tag, emblem: parsed.emblem,
+        version: 2, name: parsed.name, tag: parsed.tag,
+        emblem: normalizeEmblem(parsed.emblem),
         level: typeof parsed.level === 'number' ? parsed.level : 1,
         cxp: typeof parsed.cxp === 'number' ? parsed.cxp : 0,
         cp: typeof parsed.cp === 'number' ? parsed.cp : 0,
