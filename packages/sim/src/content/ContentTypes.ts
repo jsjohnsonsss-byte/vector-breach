@@ -1,6 +1,12 @@
-import type { BlockSpec } from '../ai/blocks/BlockTypes';
-import type { ModeParams } from '../modes/ModeParams';
+/** Блок поведения НПС: тип, длительность в тиках, сила, количество. */
+export interface NpcBlock {
+  type: number;
+  dur: number;
+  power: number;
+  count: number;
+}
 
+/** Описание любого противника: архетипа, НПС или босса. */
 export interface EnemyStats {
   id: string;
   kind: number;
@@ -11,12 +17,20 @@ export interface EnemyStats {
   cost: number;
   sides: number;
   spin: number;
+  /** С какого сектора появляется. */
   minSector: number;
+  /** По какой сектор включительно. */
+  maxSector: number;
+  /** Каждая N-я волна. 0 — вне обычных волн. */
   every: number;
   priority: number;
   enabled: boolean;
-  color: number;
-  blocks: BlockSpec[];
+  /** Блоки поведения. Пусто у классических архетипов. */
+  blocks: NpcBlock[];
+  /** Босс: не участвует в обычных волнах. */
+  boss: boolean;
+  /** Описание для кодекса. */
+  lore: string;
 }
 
 export interface BalanceNumbers {
@@ -35,10 +49,17 @@ export interface BalanceNumbers {
   rerollPrice: number;
 }
 
-export interface CardTextData {
+/** Множители режима: агрессия и доход. */
+export interface ModeParams {
+  aggressionQ: number;
+  cashMulQ: number;
+}
+
+/** Правка карты модулей из админки. */
+export interface CardOverride {
   id: number;
-  name: string;
-  short: string;
+  enabled?: boolean;
+  perLevel?: number;
 }
 
 export interface EnemyPack {
@@ -49,14 +70,4 @@ export interface EnemyPack {
 export interface BalancePack {
   version: number;
   balance: BalanceNumbers;
-}
-
-export interface CardsPack {
-  version: number;
-  cards: CardTextData[];
-}
-
-export interface ModesPack {
-  version: number;
-  modes: ModeParams[];
 }
