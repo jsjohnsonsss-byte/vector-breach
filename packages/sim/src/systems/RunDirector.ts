@@ -5,10 +5,13 @@ import { rollOffers } from '../cards/CardSystem';
 import {
   allowCardPick,
   allowCompression,
+  compressionSpeedQ,
   retargetSector,
   ruleFor,
   sectorCleared,
+  sectorSecondsFor,
   sectorTimeout,
+  terminalAfterMode,
   updateMode,
 } from '../modes/ModeDirector';
 import { generateObstacles } from '../levels/LevelGen';
@@ -21,6 +24,11 @@ export function extendSectorTimer(w: World, ticks: number): void {
   w.run.sectorTicks += ticks;
 }
 
+/**
+ * Таймер, зачистка и сжатие — раздельно. Раньше ранний выход по
+ * «сжатие запрещено» блокировал и таймер, и обработку зачистки:
+ * спринт не заканчивался, лабиринт не закрывался.
+ */
 export function updateSectorTimer(w: World): void {
   const d = w.run;
   if (d.runOver || d.victory) return;
@@ -29,28 +37,32 @@ export function updateSectorTimer(w: World): void {
   updateMode(w);
   if (d.runOver || d.victory) return;
 
-  if (!allowCompression(w)) return;
-
   if (d.sectorCleared) {
     if (d.sectorClearTicks > 0) d.sectorClearTicks--;
     if (d.sectorClearTicks === 0) finishSector(w);
     return;
   }
 
+  const sec = sectorSecondsFor(w);
+  if (sec <= 0) return;
+
   if (d.sectorTicks > 0) d.sectorTicks--;
-  if (d.sectorTicks === 0) {
-    const out = sectorTimeout(w);
-    if (out === 'victory') {
-      d.victory = true;
-      d.runOver = true;
-      return;
-    }
-    if (out === 'advance') {
-      finishSector(w);
-      return;
-    }
-    d.compressing = true;
+  if (d.sectorTicks > 0) return;
+
+  const out = sectorTimeout(w);
+
+  if (out === 'victory') {
+    d.victory = true;
+    d.runOver = true;
+    return;
   }
+
+  if (out === 'advance') {
+    finishSector(w);
+    return;
+  }
+
+  d.compressing = allowCompression(w);
 }
 
 /** Зачистка сектора: спрашиваем правило, что делать дальше. */
@@ -70,9 +82,8 @@ export function finishSector(w: World): void {
   }
 
   if (!allowCardPick(w)) {
-    // Карты не предлагаются, но терминал может быть положен.
     const finished = d.sectorIndex;
-    if (ruleFor(d.mode).terminalAfter(finished)) {
+    if (terminalAfterMode(w, finished)) {
       d.pendingTerminal = true;
       return;
     }
@@ -84,7 +95,7 @@ export function finishSector(w: World): void {
   d.pendingCardPick = true;
 
   const finished = d.sectorIndex;
-  d.afterPickTerminal = ruleFor(d.mode).terminalAfter(finished);
+  d.afterPickTerminal = terminalAfterMode(w, finished);
 }
 
 export function updateCompression(w: World): void {
@@ -92,7 +103,10 @@ export function updateCompression(w: World): void {
   if (!d.compressing || d.runOver || d.sandbox) return;
   if (!allowCompression(w)) return;
 
-  w.wallInsetQ += COMPRESS_SPEED_Q;
+  const speed = compressionSpeedQ(w);
+  if (speed <= 0) return;
+
+  w.wallInsetQ += speed;
   if (w.wallInsetQ > MAX_INSET_Q) w.wallInsetQ = MAX_INSET_Q;
 
   compressEnemies(w);
@@ -143,7 +157,7 @@ export function checkCrush(w: World): void {
   }
 }
 
-/** Переход к следующему сектору. Все решения — за правилом режима. */
+/** Переход к следующему сектору. Номер сектора задаёт правило. */
 export function advanceSector(w: World): void {
   const d = w.run;
   const st = w.store;
@@ -154,7 +168,8 @@ export function advanceSector(w: World): void {
     st.kill(i);
   }
 
-  d.sectorIndex++;
+  const rule = ruleFor(d.mode);
+  d.sectorIndex = rule.nextSector(w);
   if (d.sectorIndex > d.endlessDepth) d.endlessDepth = d.sectorIndex;
 
   d.sectorKills = 0;
