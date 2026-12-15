@@ -1,5 +1,12 @@
 import type { SaveStore } from '../save/SaveStore';
-import { ACH_FAMILIES, entries, familyTotal, type AchEntry } from '../meta/AchievementData';
+import {
+  ACH_FAMILIES,
+  entries,
+  familyTotal,
+  statValue,
+  type AchEntry,
+  type AchFamily,
+} from '../meta/AchievementData';
 import { screenShell, sectionTitle } from '../ui/kit';
 
 /**
@@ -62,11 +69,14 @@ export class AchievementsScreen {
     ].join(';');
     this.body.appendChild(status);
 
-    for (const fam of ACH_FAMILIES) {
+    const families: AchFamily[] = ACH_FAMILIES;
+
+    for (const fam of families) {
       const rows: AchEntry[] = [];
       for (const e of list) if (e.familyId === fam.id) rows.push(e);
 
-      const value = d.stats[fam.metric];
+      const value = statValue(d.stats, fam.metric);
+
       let done = 0;
       for (const r of rows) if (r.claimed) done++;
 
