@@ -1,24 +1,16 @@
 import { ATTRIBUTES, BOOSTS, attrCost, boostCost } from '@vb/sim';
 import type { TreeStore } from '../progression/TreeStore';
-import type { AdminStore } from './AdminStore';
-import { actionButton, card, numField, panel, title } from './ui';
-
-const BITS_KEY = 'vb.bits.give.v1';
+import { card, panel, title } from './ui';
 
 /**
- * Навыки: обзор дерева и атрибутов, выдача Бит для теста, сброс.
- * Потолки и проценты берутся из данных дерева, здесь только управление.
+ * Навыки: читаемый обзор дерева и атрибутов. Ничего не меняет —
+ * только показывает уровни, проценты и цены, чтобы сверять баланс.
  */
 export class StatsEditor {
   private readonly root: HTMLDivElement;
-  private given = 0;
 
-  constructor(
-    private readonly store: AdminStore,
-    private readonly tree: TreeStore,
-  ) {
+  constructor(private readonly tree: TreeStore) {
     this.root = document.createElement('div');
-    this.given = readGiven();
   }
 
   mount(parent: HTMLElement): void {
@@ -36,27 +28,22 @@ export class StatsEditor {
     for (let i = 0; i < ATTRIBUTES.length; i++) {
       const attr = ATTRIBUTES[i];
       const level = this.tree.attrLevel(i);
-
-      const line = document.createElement('div');
-      line.textContent =
-        `${attr.name}: ${level}/${attr.maxLevel}  ·  +${attr.perLevel}% за уровень  ·  цена ${attrCost(attr, level)}`;
-      line.style.cssText = [
-        'padding:5px 0', 'color:rgba(191,239,245,0.7)',
-        'font:9px/1.4 ui-monospace,monospace',
-        'border-bottom:1px solid rgba(0,243,255,0.06)',
-      ].join(';');
-      attrCard.appendChild(line);
+      attrCard.appendChild(
+        this.line(
+          `${attr.name}: ${level}/${attr.maxLevel}  ·  +${attr.perLevel}% за уровень  ·  цена ${attrCost(attr, level)}`,
+          'rgba(191,239,245,0.7)',
+          9,
+        ),
+      );
     }
 
     this.root.appendChild(attrCard);
 
     this.root.appendChild(panel('ВЕТВИ'));
-    const branchCard = card();
+    const branches = card();
 
     const names: string[] = [];
-    for (const b of BOOSTS) {
-      if (names.indexOf(b.branchName) < 0) names.push(b.branchName);
-    }
+    for (const b of BOOSTS) if (names.indexOf(b.branchName) < 0) names.push(b.branchName);
 
     for (const name of names) {
       let levels = 0;
@@ -68,65 +55,42 @@ export class StatsEditor {
         max += b.maxLevel;
       }
 
-      const line = document.createElement('div');
-      line.textContent = `${name}: ${levels} / ${max}`;
-      line.style.cssText = [
-        'padding:5px 0', 'color:rgba(191,239,245,0.65)',
-        'font:9px/1.4 ui-monospace,monospace',
-        'border-bottom:1px solid rgba(0,243,255,0.06)',
-      ].join(';');
-      branchCard.appendChild(line);
+      branches.appendChild(this.line(`${name}: ${levels} / ${max}`, 'rgba(191,239,245,0.65)', 9));
     }
 
-    this.root.appendChild(branchCard);
+    this.root.appendChild(branches);
 
-    this.root.appendChild(panel('ВЫДАЧА БИТ'));
-    const give = card();
-    give.appendChild(
-      numField('Сколько выдать', 1000, 0, 100000, 100, (v) => {
-        this.given = v;
-      }),
-    );
-
-    give.appendChild(
-      actionButton('ВЫДАТЬ СЕБЕ', () => {
-        this.store.grantBits(this.given);
-        this.render();
-      }),
-    );
-
-    give.appendChild(
-      actionButton('СБРОСИТЬ ДЕРЕВО', () => {
-        this.tree.reset();
-        this.render();
-      }, true),
-    );
-
-    this.root.appendChild(give);
-
-    this.root.appendChild(panel('КАРТА ЦЕН'));
+    this.root.appendChild(panel('ПЕРВЫЕ ДЕСЯТЬ УЗЛОВ'));
     const prices = card();
-    for (const b of BOOSTS.slice(0, 10)) {
-      const line = document.createElement('div');
-      line.textContent = `${b.branchName} · ${b.name}: ${boostCost(b, this.tree.levelOf(b.id))} БИТ`;
-      line.style.cssText = [
-        'padding:4px 0', 'color:rgba(191,239,245,0.55)',
-        'font:8px/1.4 ui-monospace,monospace',
-      ].join(';');
-      prices.appendChild(line);
+
+    for (let i = 0; i < 10 && i < BOOSTS.length; i++) {
+      const b = BOOSTS[i];
+      prices.appendChild(
+        this.line(
+          `${b.branchName} · ${b.name}: ур. ${this.tree.levelOf(b.id)} · ${boostCost(b, this.tree.levelOf(b.id))} БИТ`,
+          'rgba(191,239,245,0.55)',
+          8,
+        ),
+      );
     }
+
     this.root.appendChild(prices);
+
+    this.root.appendChild(panel('ВСЕГО'));
+    const total = card();
+    total.appendChild(
+      this.line(`уровней узлов: ${this.tree.totalBoostLevels()} / ${BOOSTS.length * 5}`, '#00FF9C', 10),
+    );
+    this.root.appendChild(total);
   }
-}
 
-function readGiven(): number {
-  try {
-    const raw = localStorage.getItem(BITS_KEY);
-    if (raw === null) return 1000;
-
-    const parsed = JSON.parse(raw) as { v?: unknown };
-    return typeof parsed.v === 'number' ? parsed.v : 1000;
-  } catch {
-    return 1000;
+  private line(text: string, color: string, size: number): HTMLDivElement {
+    const el = document.createElement('div');
+    el.textContent = text;
+    el.style.cssText = [
+      'padding:5px 0', `color:${color}`, `font:${size}px/1.4 ui-monospace,monospace`,
+      'border-bottom:1px solid rgba(0,243,255,0.06)',
+    ].join(';');
+    return el;
   }
 }
