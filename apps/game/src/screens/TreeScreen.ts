@@ -10,8 +10,8 @@ interface Column {
 }
 
 /**
- * Дерево развития: атрибуты сверху, ниже десять колонок по десять
- * узлов. Связи — вертикальные линии, купленные светятся.
+ * Дерево: атрибуты сверху, ниже десять колонок по десять узлов.
+ * Под именем каждого узла — короткое описание, за что он отвечает.
  */
 export class TreeScreen {
   private readonly root: HTMLDivElement;
@@ -66,11 +66,7 @@ export class TreeScreen {
     for (const card of BOOSTS) {
       if (seen.has(card.branchId)) continue;
       seen.add(card.branchId);
-
-      const cards = BOOSTS.filter((c) => c.branchId === card.branchId).sort(
-        (a, b) => a.tier - b.tier,
-      );
-
+      const cards = BOOSTS.filter((c) => c.branchId === card.branchId).sort((a, b) => a.tier - b.tier);
       out.push({ id: card.branchId, name: card.branchName, cards });
     }
 
@@ -125,13 +121,15 @@ export class TreeScreen {
 
       const nm = document.createElement('div');
       nm.textContent = attr.name;
-      nm.style.cssText =
-        'color:#00F3FF;font:700 9px/1.2 ui-monospace,monospace;letter-spacing:0.08em';
+      nm.style.cssText = 'color:#00F3FF;font:700 9px/1.2 ui-monospace,monospace;letter-spacing:0.08em';
+
+      const ds = document.createElement('div');
+      ds.textContent = attr.hint;
+      ds.style.cssText = 'margin-top:2px;color:rgba(191,239,245,0.4);font:6px/1.2 ui-monospace,monospace';
 
       const lv = document.createElement('div');
       lv.textContent = `${level} / ${attr.maxLevel}  ·  +${attr.perLevel}%`;
-      lv.style.cssText =
-        'margin-top:3px;color:rgba(191,239,245,0.5);font:8px/1.3 ui-monospace,monospace';
+      lv.style.cssText = 'margin-top:3px;color:rgba(191,239,245,0.5);font:8px/1.3 ui-monospace,monospace';
 
       const pr = document.createElement('div');
       pr.textContent = maxed ? 'МАКСИМУМ' : `${price} БИТ`;
@@ -142,6 +140,7 @@ export class TreeScreen {
       ].join(';');
 
       box.appendChild(nm);
+      box.appendChild(ds);
       box.appendChild(lv);
       box.appendChild(pr);
 
@@ -158,7 +157,6 @@ export class TreeScreen {
     }
 
     this.body.appendChild(attrRow);
-
     this.body.appendChild(this.sectionTitle('ВЕТВИ'));
 
     const scroller = document.createElement('div');
@@ -171,17 +169,15 @@ export class TreeScreen {
     this.body.appendChild(scroller);
 
     const note = document.createElement('div');
-    note.textContent =
-      'Узел открывается после предыдущего. Каждый уровень даёт процент к бонусу, потолки защищают баланс.';
-    note.style.cssText =
-      'margin-top:8px;color:rgba(191,239,245,0.3);font:8px/1.5 ui-monospace,monospace';
+    note.textContent = 'Узел открывается после предыдущего. Каждый уровень даёт процент к бонусу.';
+    note.style.cssText = 'margin-top:8px;color:rgba(191,239,245,0.3);font:8px/1.5 ui-monospace,monospace';
     this.body.appendChild(note);
   }
 
   private column(col: Column, bits: number): HTMLDivElement {
     const wrap = document.createElement('div');
     wrap.style.cssText = [
-      'flex:0 0 118px', 'scroll-snap-align:start',
+      'flex:0 0 126px', 'scroll-snap-align:start',
       'padding:8px 7px', 'border-radius:9px',
       'border:1px solid rgba(0,243,255,0.14)', 'background:rgba(0,0,0,0.35)',
     ].join(';');
@@ -191,18 +187,11 @@ export class TreeScreen {
 
     const name = document.createElement('div');
     name.textContent = col.name;
-    name.style.cssText = [
-      'text-align:center', 'margin-bottom:2px',
-      'color:#00F3FF', 'font:700 8px/1.2 ui-monospace,monospace',
-      'letter-spacing:0.06em',
-    ].join(';');
+    name.style.cssText = 'text-align:center;margin-bottom:2px;color:#00F3FF;font:700 8px/1.2 ui-monospace,monospace;letter-spacing:0.06em';
 
     const progress = document.createElement('div');
     progress.textContent = `${bought} / ${col.cards.length}`;
-    progress.style.cssText = [
-      'text-align:center', 'margin-bottom:8px',
-      'color:rgba(191,239,245,0.4)', 'font:7px/1 ui-monospace,monospace',
-    ].join(';');
+    progress.style.cssText = 'text-align:center;margin-bottom:8px;color:rgba(191,239,245,0.4);font:7px/1 ui-monospace,monospace';
 
     wrap.appendChild(name);
     wrap.appendChild(progress);
@@ -217,10 +206,7 @@ export class TreeScreen {
 
       if (i > 0) {
         const link = document.createElement('div');
-        link.style.cssText = [
-          'height:9px', 'width:1px', 'margin:0 auto',
-          `background:${level > 0 ? 'rgba(0,243,255,0.75)' : 'rgba(191,239,245,0.14)'}`,
-        ].join(';');
+        link.style.cssText = ['height:9px', 'width:1px', 'margin:0 auto', `background:${level > 0 ? 'rgba(0,243,255,0.75)' : 'rgba(191,239,245,0.14)'}`].join(';');
         wrap.appendChild(link);
       }
 
@@ -239,6 +225,10 @@ export class TreeScreen {
         'font:700 7px/1.25 ui-monospace,monospace', 'letter-spacing:0.04em',
       ].join(';');
 
+      const hint = document.createElement('div');
+      hint.textContent = card.hint;
+      hint.style.cssText = 'margin-top:2px;color:rgba(191,239,245,0.38);font:6px/1.25 ui-monospace,monospace;white-space:normal';
+
       const pl = document.createElement('div');
       pl.textContent = `+${card.perLevel}%  ·  ${level}/${card.maxLevel}`;
       pl.style.cssText = [
@@ -256,6 +246,7 @@ export class TreeScreen {
       ].join(';');
 
       node.appendChild(nm);
+      node.appendChild(hint);
       node.appendChild(pl);
       node.appendChild(pc);
 
@@ -277,10 +268,7 @@ export class TreeScreen {
   private sectionTitle(text: string): HTMLDivElement {
     const el = document.createElement('div');
     el.textContent = text;
-    el.style.cssText = [
-      'margin:4px 0 8px', 'color:rgba(0,243,255,0.7)',
-      'font:700 9px/1.2 ui-monospace,monospace', 'letter-spacing:0.16em',
-    ].join(';');
+    el.style.cssText = 'margin:4px 0 8px;color:rgba(0,243,255,0.7);font:700 9px/1.2 ui-monospace,monospace;letter-spacing:0.16em';
     return el;
   }
 }
