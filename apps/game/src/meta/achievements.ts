@@ -5,9 +5,7 @@ export interface AchFamily {
   name: string;
   hint: string;
   metric: keyof SaveStats;
-  /** Восемь ступеней: пороги по метрике. */
   steps: number[];
-  /** Награда Битами за ступень. */
   rewards: number[];
 }
 
@@ -22,7 +20,6 @@ export interface AchEntry {
   claimed: boolean;
 }
 
-/** Одиннадцать семейств по восемь ступеней — восемьдесят восемь записей. */
 export const ACH_FAMILIES: AchFamily[] = [
   {
     id: 'harvest', name: 'ЖАТВА', hint: 'уничтоженные враги', metric: 'kills',
@@ -81,11 +78,7 @@ export const ACH_FAMILIES: AchFamily[] = [
   },
 ];
 
-const BY_ID = new Map<string, AchEntry>();
-
-/** Плоский список со всеми идентификаторами и наградами. */
 export function entries(stats: SaveStats, claimed: string[]): AchEntry[] {
-  BY_ID.clear();
   const out: AchEntry[] = [];
 
   for (const fam of ACH_FAMILIES) {
@@ -93,7 +86,8 @@ export function entries(stats: SaveStats, claimed: string[]): AchEntry[] {
 
     for (let t = 0; t < fam.steps.length; t++) {
       const id = `${fam.id}_${t + 1}`;
-      const entry: AchEntry = {
+
+      out.push({
         id,
         familyId: fam.id,
         familyName: fam.name,
@@ -102,23 +96,20 @@ export function entries(stats: SaveStats, claimed: string[]): AchEntry[] {
         reward: fam.rewards[t],
         reached: value >= fam.steps[t],
         claimed: claimed.indexOf(id) >= 0,
-      };
-
-      BY_ID.set(id, entry);
-      out.push(entry);
+      });
     }
   }
 
   return out;
 }
 
-export function entryById(id: string): AchEntry | null {
-  const e = BY_ID.get(id);
-  return e === undefined ? null : e;
-}
-
 export function familyTotal(): number {
   let n = 0;
   for (const f of ACH_FAMILIES) n += f.steps.length;
   return n;
+}
+
+export function familyById(id: string): AchFamily | null {
+  for (const f of ACH_FAMILIES) if (f.id === id) return f;
+  return null;
 }
