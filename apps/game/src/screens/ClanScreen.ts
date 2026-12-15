@@ -1,175 +1,189 @@
 import type { ClanSystem } from '../clan/ClanSystem';
-import { ROLE_LABELS } from '../clan/ClanTypes';
-import type { ClanQuest } from '../clan/ClanTypes';
-import { PERKS, PERK_CATEGORIES, equippedHue, perksOf } from '../clan/ClanPerks';
-import { ClanPedestal } from '../ui/ClanPedestal';
-import { t } from '../ui/i18n';
+import { PERKS } from '../clan/ClanPerks';
+import { ClanEmblemPreview } from '../clan/ClanEmblemPreview';
+import { ClanEmblemStudio } from '../clan/ClanEmblemStudio';
 
-type Tab = 'overview' | 'quests' | 'boss' | 'shop' | 'perks' | 'log';
+type Tab = 'overview' | 'members' | 'quests' | 'boss' | 'shop' | 'perks' | 'log';
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'overview', label: 'ОБЗОР' },
+  { id: 'members', label: 'УЧАСТНИКИ' },
   { id: 'quests', label: 'ЗАДАЧИ' },
-  { id: 'boss', label: 'БОСС' },
+  { id: 'boss', label: 'СТРАЖ' },
   { id: 'shop', label: 'МАГАЗИН' },
   { id: 'perks', label: 'ВОЗМОЖНОСТИ' },
   { id: 'log', label: 'ЖУРНАЛ' },
 ];
 
-function hsl(hue: number, light: number, alpha = 1): string {
-  return `hsla(${hue}, 100%, ${light}%, ${alpha})`;
-}
-
-/** Клан: пьедестал с эмблемой, задачи, босс, магазин, 100 возможностей. */
+/**
+ * Экран клана: шапка с эмблемой, вкладки и студия эмблемы. Эмблема
+ * рисуется тем же движком, что и облик героя, — формы, узоры, свечение.
+ */
 export class ClanScreen {
   private readonly root: HTMLDivElement;
+  private readonly head: HTMLDivElement;
   private readonly body: HTMLDivElement;
   private readonly status: HTMLDivElement;
-  private readonly pedestalHost: HTMLDivElement;
-  private readonly pedestal: ClanPedestal;
-  private readonly system: ClanSystem;
+  private readonly emblemHost: HTMLDivElement;
+  private readonly emblemPreview: ClanEmblemPreview;
+  private readonly studio: ClanEmblemStudio;
+  private readonly clan: ClanSystem;
+  private readonly onBack: () => void;
+  private readonly onBossFight: () => void;
   private readonly onLeave: () => void;
-  private readonly onFight: () => void;
 
   private tab: Tab = 'overview';
+  private message = '';
 
   constructor(
     host: HTMLElement,
-    system: ClanSystem,
+    clan: ClanSystem,
     onBack: () => void,
     onLeave: () => void,
-    onFight: () => void,
+    onBossFight: () => void,
   ) {
-    this.system = system;
+    this.clan = clan;
+    this.onBack = onBack;
     this.onLeave = onLeave;
-    this.onFight = onFight;
+    this.onBossFight = onBossFight;
 
     this.root = document.createElement('div');
     this.root.style.cssText = [
       'position:fixed', 'inset:0', 'display:none', 'flex-direction:column',
-      'background:radial-gradient(circle at 50% 12%, rgba(0,32,44,0.75), rgba(5,5,8,0.98) 68%)',
-      'z-index:9991', 'font-family:ui-monospace,monospace',
-      'color:#9fe9f2', 'pointer-events:auto',
+      'background:rgba(4,6,10,0.98)', 'z-index:9991',
+      'font-family:ui-monospace,monospace', 'color:#9fe9f2', 'pointer-events:auto',
     ].join(';');
 
-    const head = document.createElement('div');
-    head.style.cssText = [
-      'display:flex', 'align-items:center', 'gap:12px',
-      'padding:calc(10px + env(safe-area-inset-top)) 16px 8px',
+    this.head = document.createElement('div');
+    this.head.style.cssText = [
+      'display:flex', 'align-items:center', 'gap:10px',
+      'padding:calc(12px + env(safe-area-inset-top)) 14px 10px',
+      'border-bottom:1px solid rgba(0,243,255,0.16)',
     ].join(';');
-
-    const back = document.createElement('button');
-    back.textContent = t('back');
-    back.style.cssText = [
-      'padding:8px 14px', 'border-radius:7px', 'background:transparent',
-      'border:1px solid rgba(0,243,255,0.45)', 'color:#00F3FF',
-      'font:700 12px/1 ui-monospace,monospace', 'letter-spacing:0.14em', 'cursor:pointer',
-    ].join(';');
-    back.addEventListener('click', (e) => {
-      e.stopPropagation();
-      onBack();
-    });
-
-    const caption = document.createElement('div');
-    caption.textContent = t('clan');
-    caption.style.cssText = 'font:700 13px/1 ui-monospace,monospace;letter-spacing:0.18em';
-
-    const mode = document.createElement('div');
-    mode.textContent = 'ЛОКАЛЬНЫЙ';
-    mode.style.cssText =
-      'margin-left:auto;color:rgba(191,239,245,0.3);font:8px/1 ui-monospace,monospace;letter-spacing:0.12em';
-
-    head.appendChild(back);
-    head.appendChild(caption);
-    head.appendChild(mode);
-
-    // Пьедестал — виден на всех вкладках.
-    this.pedestalHost = document.createElement('div');
-    this.pedestalHost.style.cssText = [
-      'position:relative', 'padding:2px 12px 0', 'flex-shrink:0',
-      'overflow:hidden',
-    ].join(';');
-    this.pedestal = new ClanPedestal(this.pedestalHost);
-
-    const tabs = document.createElement('div');
-    tabs.style.cssText = [
-      'display:flex', 'gap:4px', 'padding:6px 12px 7px', 'flex-wrap:wrap',
-      'border-bottom:1px solid rgba(0,243,255,0.1)', 'flex-shrink:0',
-    ].join(';');
-
-    for (const tab of TABS) {
-      const b = document.createElement('button');
-      b.textContent = tab.label;
-      b.dataset.tab = tab.id;
-      b.style.cssText = [
-        'flex:1 0 30%', 'padding:8px 4px', 'border-radius:6px', 'cursor:pointer',
-        'background:transparent', 'border:1px solid rgba(0,243,255,0.22)',
-        'color:rgba(191,239,245,0.6)',
-        'font:700 8px/1 ui-monospace,monospace', 'letter-spacing:0.06em',
-      ].join(';');
-      b.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.tab = tab.id;
-        this.render();
-      });
-      tabs.appendChild(b);
-    }
 
     this.body = document.createElement('div');
     this.body.style.cssText = [
       'flex:1', 'overflow-y:auto',
-      'padding:10px 14px calc(18px + env(safe-area-inset-bottom))',
+      'padding:12px 14px calc(20px + env(safe-area-inset-bottom))',
       '-webkit-overflow-scrolling:touch',
     ].join(';');
 
-    this.status = document.createElement('div');
-    this.status.style.cssText =
-      'padding:0 14px 8px;color:rgba(191,239,245,0.45);font:9px/1.4 ui-monospace,monospace;flex-shrink:0';
+    this.emblemHost = document.createElement('div');
+    this.emblemHost.style.cssText = 'flex-shrink:0;width:56px;height:56px;';
+    this.emblemPreview = new ClanEmblemPreview(this.emblemHost, 56);
 
-    this.root.appendChild(head);
-    this.root.appendChild(this.pedestalHost);
-    this.root.appendChild(tabs);
+    this.status = document.createElement('div');
+    this.status.style.cssText = [
+      'min-height:12px', 'padding:0 14px 10px',
+      'color:rgba(0,255,156,0.85)', 'font:9px/1.3 ui-monospace,monospace',
+    ].join(';');
+
+    this.root.appendChild(this.head);
     this.root.appendChild(this.body);
     this.root.appendChild(this.status);
     host.appendChild(this.root);
+
+    this.studio = new ClanEmblemStudio(host, clan, () => {
+      this.emblemPreview.setEmblem(clan.data === null ? null : clan.data.emblem);
+      this.render();
+    });
   }
 
   setVisible(visible: boolean): void {
     this.root.style.display = visible ? 'flex' : 'none';
-    if (visible) {
-      this.status.textContent = '';
+    this.emblemPreview.setVisible(visible);
+
+    if (visible && this.clan.data !== null) {
+      this.emblemPreview.setEmblem(this.clan.data.emblem);
       this.render();
     }
   }
 
   private say(text: string): void {
+    this.message = text;
     this.status.textContent = text;
   }
 
   private render(): void {
-    this.body.textContent = '';
-    const d = this.system.data;
+    const d = this.clan.data;
+    if (d === null) return;
 
-    if (d === null) {
-      this.pedestalHost.style.display = 'none';
-      const el = document.createElement('div');
-      el.textContent = 'клана нет';
-      el.style.cssText = 'color:rgba(191,239,245,0.5);font:11px/1.5 ui-monospace,monospace';
-      this.body.appendChild(el);
-      return;
-    }
+    // — Шапка —
+    this.head.textContent = '';
 
-    this.pedestalHost.style.display = 'block';
-    this.pedestal.render(d);
-
-    const buttons = this.root.querySelectorAll<HTMLButtonElement>('button[data-tab]');
-    buttons.forEach((b) => {
-      const active = b.dataset.tab === this.tab;
-      b.style.borderColor = active ? 'rgba(0,243,255,0.85)' : 'rgba(0,243,255,0.22)';
-      b.style.color = active ? '#00F3FF' : 'rgba(191,239,245,0.6)';
+    const back = document.createElement('button');
+    back.textContent = 'НАЗАД';
+    back.style.cssText = [
+      'padding:8px 11px', 'border-radius:7px', 'background:transparent',
+      'border:1px solid rgba(0,243,255,0.45)', 'color:#00F3FF',
+      'font:700 10px/1 ui-monospace,monospace', 'letter-spacing:0.12em', 'cursor:pointer',
+    ].join(';');
+    back.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onBack();
     });
 
+    const title = document.createElement('div');
+    title.style.cssText = 'flex:1;min-width:0';
+
+    const nm = document.createElement('div');
+    nm.textContent = `${d.name} [${d.tag}]`;
+    nm.style.cssText =
+      'color:#00F3FF;font:700 12px/1.2 ui-monospace,monospace;letter-spacing:0.08em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+
+    const sub = document.createElement('div');
+    sub.textContent = `УР. ${d.level}  ·  CP ${d.cp}  ·  CXP ${d.cxp}`;
+    sub.style.cssText =
+      'margin-top:3px;color:rgba(191,239,245,0.5);font:8px/1.2 ui-monospace,monospace';
+
+    title.appendChild(nm);
+    title.appendChild(sub);
+
+    const emblemBtn = document.createElement('button');
+    emblemBtn.textContent = 'ЭМБЛЕМА';
+    emblemBtn.style.cssText = [
+      'padding:8px 10px', 'border-radius:7px', 'background:transparent',
+      'border:1px solid rgba(180,75,255,0.6)', 'color:#B44BFF',
+      'font:700 8px/1 ui-monospace,monospace', 'letter-spacing:0.08em', 'cursor:pointer',
+    ].join(';');
+    emblemBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.studio.setVisible(true);
+    });
+
+    this.head.appendChild(back);
+    this.head.appendChild(this.emblemHost);
+    this.head.appendChild(title);
+    this.head.appendChild(emblemBtn);
+
+    // — Вкладки —
+    this.body.textContent = '';
+
+    const tabs = document.createElement('div');
+    tabs.style.cssText = 'display:flex;gap:4px;flex-wrap:wrap;margin-bottom:10px';
+
+    for (const t of TABS) {
+      const active = t.id === this.tab;
+      const b = document.createElement('button');
+      b.textContent = t.label;
+      b.style.cssText = [
+        'flex:1 0 22%', 'padding:7px 4px', 'border-radius:6px', 'cursor:pointer',
+        'background:transparent',
+        `border:1px solid ${active ? 'rgba(0,243,255,0.8)' : 'rgba(0,243,255,0.18)'}`,
+        `color:${active ? '#00F3FF' : 'rgba(191,239,245,0.55)'}`,
+        'font:700 8px/1 ui-monospace,monospace', 'letter-spacing:0.06em',
+      ].join(';');
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.tab = t.id;
+        this.render();
+      });
+      tabs.appendChild(b);
+    }
+    this.body.appendChild(tabs);
+
     if (this.tab === 'overview') this.renderOverview();
+    else if (this.tab === 'members') this.renderMembers();
     else if (this.tab === 'quests') this.renderQuests();
     else if (this.tab === 'boss') this.renderBoss();
     else if (this.tab === 'shop') this.renderShop();
@@ -177,467 +191,375 @@ export class ClanScreen {
     else this.renderLog();
   }
 
+  private section(text: string): HTMLDivElement {
+    const el = document.createElement('div');
+    el.textContent = text;
+    el.style.cssText = [
+      'margin:10px 0 7px', 'color:rgba(0,243,255,0.7)',
+      'font:700 9px/1.2 ui-monospace,monospace', 'letter-spacing:0.18em',
+    ].join(';');
+    return el;
+  }
+
+  private card(): HTMLDivElement {
+    const el = document.createElement('div');
+    el.style.cssText = [
+      'padding:10px 11px', 'margin-bottom:8px', 'border-radius:9px',
+      'border:1px solid rgba(0,243,255,0.12)', 'background:rgba(0,0,0,0.35)',
+    ].join(';');
+    return el;
+  }
+
+  private row(text: string, color = 'rgba(191,239,245,0.7)'): HTMLDivElement {
+    const el = document.createElement('div');
+    el.textContent = text;
+    el.style.cssText = [
+      'padding:5px 0', `color:${color}`,
+      'font:9px/1.4 ui-monospace,monospace',
+      'border-bottom:1px solid rgba(0,243,255,0.05)',
+    ].join(';');
+    return el;
+  }
+
   private renderOverview(): void {
-    const d = this.system.data;
+    const d = this.clan.data;
     if (d === null) return;
 
-    this.body.appendChild(this.section('УЧАСТНИКИ'));
+    this.body.appendChild(this.section('СОСТАВ'));
+    const c1 = this.card();
+    c1.appendChild(this.row(`Участников: ${d.members.length}`));
+    c1.appendChild(this.row(`Уровень клана: ${d.level} / 30`));
+    c1.appendChild(this.row(`Клановый опыт: ${d.cxp}`));
+    c1.appendChild(this.row(`Клановые очки: ${d.cp}`));
+    c1.appendChild(this.row(`Открыто возможностей: ${d.perks.length} / ${PERKS.length}`));
+    this.body.appendChild(c1);
 
-    const badgeHue = equippedHue(d.equipped, 'badge');
+    this.body.appendChild(this.section('ДЕЙСТВИЯ'));
+    const c2 = this.card();
 
-    for (const m of d.members) {
-      const row = document.createElement('div');
-      row.style.cssText = [
-        'display:flex', 'align-items:center', 'gap:9px', 'padding:8px 10px',
-        'margin-bottom:5px', 'border-radius:7px',
-        'border:1px solid rgba(191,239,245,0.1)', 'background:rgba(0,0,0,0.34)',
-        'font:10px/1.3 ui-monospace,monospace',
-      ].join(';');
-
-      const role = document.createElement('div');
-      role.textContent = ROLE_LABELS[m.role];
-      role.style.cssText = 'min-width:66px;color:rgba(0,243,255,0.75);font-size:9px';
-
-      const name = document.createElement('div');
-      name.textContent = m.bot ? `${m.name} · БОТ` : m.name;
-      name.style.cssText = `flex:1;color:${m.bot ? 'rgba(191,239,245,0.5)' : '#BFEFF5'}`;
-
-      if (!m.bot && badgeHue >= 0) {
-        const badge = document.createElement('div');
-        badge.textContent = '◆';
-        badge.style.cssText = `color:${hsl(badgeHue, 65)};font:10px/1 ui-monospace,monospace`;
-        row.appendChild(badge);
-      }
-
-      const lv = document.createElement('div');
-      lv.textContent = `ур. ${m.level}`;
-      lv.style.cssText = 'color:rgba(191,239,245,0.4)';
-
-      row.appendChild(role);
-      row.appendChild(name);
-      row.appendChild(lv);
-      this.body.appendChild(row);
-    }
-
-    const note = document.createElement('div');
-    note.textContent =
-      'Участники-боты нужны для проверки коллективных задач и вклада. С сервером их заменят живые игроки.';
-    note.style.cssText =
-      'margin-top:10px;color:rgba(191,239,245,0.32);font:9px/1.5 ui-monospace,monospace';
-    this.body.appendChild(note);
+    const fight = document.createElement('button');
+    fight.textContent = 'БОЙ СО СТРАЖЕМ';
+    fight.style.cssText = [
+      'width:100%', 'padding:11px', 'border-radius:8px', 'background:transparent',
+      'border:1px solid rgba(255,0,85,0.7)', 'color:#FF0055',
+      'font:700 10px/1 ui-monospace,monospace', 'letter-spacing:0.1em', 'cursor:pointer',
+    ].join(';');
+    fight.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onBossFight();
+    });
+    c2.appendChild(fight);
 
     const leave = document.createElement('button');
     leave.textContent = 'ПОКИНУТЬ КЛАН';
     leave.style.cssText = [
-      'width:100%', 'margin-top:14px', 'padding:11px', 'border-radius:8px',
-      'background:transparent', 'border:1px solid rgba(255,0,85,0.5)',
-      'color:#FF0055', 'font:700 10px/1 ui-monospace,monospace',
-      'letter-spacing:0.14em', 'cursor:pointer',
+      'width:100%', 'margin-top:7px', 'padding:10px', 'border-radius:8px',
+      'background:transparent', 'border:1px solid rgba(191,239,245,0.2)',
+      'color:rgba(191,239,245,0.55)',
+      'font:700 9px/1 ui-monospace,monospace', 'letter-spacing:0.1em', 'cursor:pointer',
     ].join(';');
     leave.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.system.leave();
+      this.clan.leave();
       this.onLeave();
     });
-    this.body.appendChild(leave);
+    c2.appendChild(leave);
+
+    this.body.appendChild(c2);
+  }
+
+  private renderMembers(): void {
+    const d = this.clan.data;
+    if (d === null) return;
+
+    this.body.appendChild(this.section(`УЧАСТНИКИ · ${d.members.length}`));
+
+    for (const m of d.members) {
+      const c = this.card();
+
+      const top = document.createElement('div');
+      top.style.cssText = 'display:flex;align-items:baseline;gap:8px';
+
+      const nm = document.createElement('div');
+      nm.textContent = `${m.name}`;
+      nm.style.cssText =
+        'flex:1;color:#BFEFF5;font:700 10px/1.3 ui-monospace,monospace;letter-spacing:0.05em';
+
+      const role = document.createElement('div');
+      role.textContent = m.role.toUpperCase();
+      role.style.cssText =
+        'color:rgba(191,239,245,0.35);font:700 7px/1 ui-monospace,monospace;letter-spacing:0.1em';
+
+      top.appendChild(nm);
+      top.appendChild(role);
+      c.appendChild(top);
+
+      const info = document.createElement('div');
+      info.textContent = `УР. ${m.level}  ·  ВКЛАД ${m.cxp} CXP`;
+      info.style.cssText =
+        'margin-top:4px;color:rgba(191,239,245,0.5);font:8px/1.3 ui-monospace,monospace';
+      c.appendChild(info);
+
+      if (m.id !== 'you' && m.bot) {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:6px;margin-top:7px';
+
+        const promote = document.createElement('button');
+        promote.textContent = m.role === 'officer' ? 'В УЧАСТНИКИ' : 'В ОФИЦЕРЫ';
+        promote.style.cssText = [
+          'flex:1', 'padding:7px', 'border-radius:6px', 'background:transparent',
+          'border:1px solid rgba(0,243,255,0.4)', 'color:#00F3FF',
+          'font:700 8px/1 ui-monospace,monospace', 'cursor:pointer',
+        ].join(';');
+        promote.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.say(
+            this.clan.setRole(m.id, m.role === 'officer' ? 'member' : 'officer'),
+          );
+          this.render();
+        });
+
+        const kick = document.createElement('button');
+        kick.textContent = 'ИСКЛЮЧИТЬ';
+        kick.style.cssText = [
+          'flex:1', 'padding:7px', 'border-radius:6px', 'background:transparent',
+          'border:1px solid rgba(255,0,85,0.55)', 'color:#FF0055',
+          'font:700 8px/1 ui-monospace,monospace', 'cursor:pointer',
+        ].join(';');
+        kick.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const res = this.clan.kickMember(m.id);
+          this.say(res.message);
+          this.render();
+        });
+
+        row.appendChild(promote);
+        row.appendChild(kick);
+        c.appendChild(row);
+      }
+
+      this.body.appendChild(c);
+    }
   }
 
   private renderQuests(): void {
-    const d = this.system.data;
+    const d = this.clan.data;
     if (d === null) return;
 
-    for (const kind of ['daily', 'weekly', 'monthly'] as Array<ClanQuest['kind']>) {
-      const title = kind === 'daily' ? 'ДЕНЬ' : kind === 'weekly' ? 'НЕДЕЛЯ' : 'МЕСЯЦ';
-      this.body.appendChild(this.section(title));
+    this.body.appendChild(this.section('ЗАДАЧИ'));
 
-      const list = d.quests.filter((q) => q.kind === kind);
-      if (list.length === 0) {
-        const el = document.createElement('div');
-        el.textContent = 'нет задач';
-        el.style.cssText = 'color:rgba(191,239,245,0.35);font:10px/1.4 ui-monospace,monospace';
-        this.body.appendChild(el);
-        continue;
+    for (const q of d.quests) {
+      const c = this.card();
+
+      const nm = document.createElement('div');
+      nm.textContent = `[${q.kind === 'daily' ? 'ДЕНЬ' : q.kind === 'weekly' ? 'НЕДЕЛЯ' : 'МЕСЯЦ'}] ${q.title}`;
+      nm.style.cssText =
+        'color:#BFEFF5;font:700 9px/1.35 ui-monospace,monospace;letter-spacing:0.04em';
+      c.appendChild(nm);
+
+      const bar = document.createElement('div');
+      bar.style.cssText =
+        'margin-top:6px;height:4px;border-radius:2px;background:rgba(191,239,245,0.12);overflow:hidden';
+
+      const fill = document.createElement('div');
+      const frac = q.target > 0 ? Math.min(1, q.progress / q.target) : 0;
+      fill.style.cssText =
+        `height:100%;width:${(frac * 100).toFixed(1)}%;background:${q.claimed ? '#00FF9C' : '#00F3FF'}`;
+      bar.appendChild(fill);
+      c.appendChild(bar);
+
+      const info = document.createElement('div');
+      info.textContent = `${q.progress} / ${q.target}  ·  +${q.rewardCp} CP  ·  +${q.rewardBits} БИТ`;
+      info.style.cssText =
+        'margin-top:6px;color:rgba(191,239,245,0.45);font:8px/1.3 ui-monospace,monospace';
+      c.appendChild(info);
+
+      if (!q.claimed && q.progress >= q.target) {
+        const btn = document.createElement('button');
+        btn.textContent = 'ЗАБРАТЬ';
+        btn.style.cssText = [
+          'width:100%', 'margin-top:7px', 'padding:8px', 'border-radius:7px',
+          'background:transparent', 'border:1px solid rgba(0,255,156,0.6)',
+          'color:#00FF9C', 'font:700 9px/1 ui-monospace,monospace', 'cursor:pointer',
+        ].join(';');
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.say(this.clan.claimQuest(q.id));
+          this.render();
+        });
+        c.appendChild(btn);
+      } else if (q.claimed) {
+        const tag = document.createElement('div');
+        tag.textContent = 'ПОЛУЧЕНО';
+        tag.style.cssText =
+          'margin-top:6px;color:rgba(0,255,156,0.6);font:700 8px/1 ui-monospace,monospace';
+        c.appendChild(tag);
       }
 
-      for (const q of list) this.body.appendChild(this.questRow(q));
+      this.body.appendChild(c);
     }
-  }
-
-  private questRow(q: ClanQuest): HTMLDivElement {
-    const box = document.createElement('div');
-    box.style.cssText = [
-      'padding:9px 10px', 'margin-bottom:6px', 'border-radius:7px',
-      `border:1px solid ${q.claimed ? 'rgba(0,243,255,0.45)' : 'rgba(191,239,245,0.12)'}`,
-      'background:rgba(0,0,0,0.32)',
-    ].join(';');
-
-    const title = document.createElement('div');
-    title.textContent = q.title;
-    title.style.cssText =
-      'color:#BFEFF5;font:10px/1.35 ui-monospace,monospace;letter-spacing:0.04em';
-
-    const bar = document.createElement('div');
-    bar.style.cssText =
-      'margin-top:6px;height:3px;background:rgba(191,239,245,0.14);border-radius:2px;overflow:hidden';
-
-    const fill = document.createElement('div');
-    const frac = q.target > 0 ? Math.min(1, q.progress / q.target) : 1;
-    fill.style.cssText =
-      `height:100%;width:${(frac * 100).toFixed(1)}%;background:${q.claimed ? '#00FF9C' : '#00F3FF'}`;
-    bar.appendChild(fill);
-
-    const foot = document.createElement('div');
-    foot.style.cssText = [
-      'display:flex', 'align-items:center', 'justify-content:space-between',
-      'gap:8px', 'margin-top:7px', 'font:9px/1 ui-monospace,monospace',
-    ].join(';');
-
-    const prog = document.createElement('div');
-    prog.textContent = `${q.progress} / ${q.target}   ·   +${q.rewardCp} CP · +${q.rewardBits} БИТ`;
-    prog.style.cssText = 'color:rgba(191,239,245,0.42)';
-
-    const btn = document.createElement('button');
-    btn.textContent = q.claimed ? 'ПОЛУЧЕНО' : 'ЗАБРАТЬ';
-    btn.disabled = q.claimed || q.progress < q.target;
-    btn.style.cssText = [
-      'padding:6px 10px', 'border-radius:6px', 'background:transparent',
-      `border:1px solid ${q.claimed || q.progress < q.target ? 'rgba(191,239,245,0.18)' : 'rgba(0,243,255,0.7)'}`,
-      `color:${q.claimed || q.progress < q.target ? 'rgba(191,239,245,0.3)' : '#00F3FF'}`,
-      'font:700 9px/1 ui-monospace,monospace', 'letter-spacing:0.08em', 'cursor:pointer',
-    ].join(';');
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.say(this.system.claimQuest(q.id));
-      this.render();
-    });
-
-    foot.appendChild(prog);
-    foot.appendChild(btn);
-
-    box.appendChild(title);
-    box.appendChild(bar);
-    box.appendChild(foot);
-    return box;
   }
 
   private renderBoss(): void {
-    const d = this.system.data;
+    const d = this.clan.data;
     if (d === null) return;
 
-    const boss = d.boss;
-    this.body.appendChild(this.section('КЛАНОВЫЙ БОСС'));
+    const b = d.boss;
 
-    const box = document.createElement('div');
-    box.style.cssText = [
-      'padding:12px', 'margin-bottom:10px', 'border-radius:9px',
-      'border:1px solid rgba(255,0,85,0.35)', 'background:rgba(24,0,10,0.42)',
-    ].join(';');
+    this.body.appendChild(this.section('СТРАЖ СУТОК'));
+    const c = this.card();
 
-    const name = document.createElement('div');
-    name.textContent = boss.name;
-    name.style.cssText =
-      'color:#FF0055;font:700 13px/1.2 ui-monospace,monospace;letter-spacing:0.1em';
+    c.appendChild(this.row(b.name, '#FF0055'));
+    c.appendChild(this.row(`ЗДОРОВЬЕ ${b.hp} / ${b.maxHp}`));
 
-    const hpText = document.createElement('div');
-    hpText.textContent = `${boss.hp} / ${boss.maxHp}`;
-    hpText.style.cssText =
-      'margin-top:5px;color:rgba(191,239,245,0.5);font:10px/1 ui-monospace,monospace';
-
+    const frac = b.maxHp > 0 ? Math.min(1, b.hp / b.maxHp) : 0;
     const bar = document.createElement('div');
     bar.style.cssText =
-      'margin-top:7px;height:5px;background:rgba(191,239,245,0.14);border-radius:3px;overflow:hidden';
-
+      'margin:6px 0;height:5px;border-radius:3px;background:rgba(255,0,85,0.18);overflow:hidden';
     const fill = document.createElement('div');
-    const frac = boss.maxHp > 0 ? boss.hp / boss.maxHp : 0;
     fill.style.cssText = `height:100%;width:${(frac * 100).toFixed(1)}%;background:#FF0055`;
     bar.appendChild(fill);
+    c.appendChild(bar);
 
-    const attempts = document.createElement('div');
-    attempts.textContent = `ПОПЫТКИ ${boss.attemptsLeft} / ${boss.attemptsMax}`;
-    attempts.style.cssText =
-      'margin-top:9px;color:rgba(191,239,245,0.42);font:9px/1 ui-monospace,monospace';
-
-    const hint = document.createElement('div');
-    hint.textContent =
-      'Бой идёт 45 секунд в арене. Урон записывается в счётчик только после боя.';
-    hint.style.cssText =
-      'margin-top:7px;color:rgba(191,239,245,0.3);font:9px/1.4 ui-monospace,monospace';
-
-    const canFight = boss.hp > 0 && boss.attemptsLeft > 0;
-
-    const go = document.createElement('button');
-    go.textContent = 'В БОЙ';
-    go.disabled = !canFight;
-    go.style.cssText = [
-      'width:100%', 'margin-top:10px', 'padding:12px', 'border-radius:8px',
-      'background:transparent',
-      `border:1px solid ${canFight ? 'rgba(255,0,85,0.75)' : 'rgba(191,239,245,0.18)'}`,
-      `color:${canFight ? '#FF0055' : 'rgba(191,239,245,0.3)'}`,
-      'font:700 11px/1 ui-monospace,monospace', 'letter-spacing:0.16em', 'cursor:pointer',
-    ].join(';');
-    if (canFight) {
-      go.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.onFight();
-      });
-    }
-
-    box.appendChild(name);
-    box.appendChild(hpText);
-    box.appendChild(bar);
-    box.appendChild(attempts);
-    box.appendChild(hint);
-    box.appendChild(go);
-    this.body.appendChild(box);
+    c.appendChild(this.row(`Попытки: ${b.attemptsLeft} / ${b.attemptsMax}`));
+    this.body.appendChild(c);
 
     this.body.appendChild(this.section('ВКЛАД'));
+    const c2 = this.card();
 
-    if (boss.contributions.length === 0) {
-      const el = document.createElement('div');
-      el.textContent = 'ударов ещё не было';
-      el.style.cssText = 'color:rgba(191,239,245,0.35);font:10px/1.4 ui-monospace,monospace';
-      this.body.appendChild(el);
-      return;
+    if (b.contributions.length === 0) {
+      c2.appendChild(this.row('пока никто не атаковал', 'rgba(191,239,245,0.35)'));
+    } else {
+      for (let i = 0; i < b.contributions.length; i++) {
+        const e = b.contributions[i];
+        c2.appendChild(this.row(`${i + 1}. ${e.name} — ${e.damage}`, i === 0 ? '#FFB300' : undefined));
+      }
     }
+    this.body.appendChild(c2);
 
-    for (let i = 0; i < boss.contributions.length; i++) {
-      const c = boss.contributions[i];
-      const row = document.createElement('div');
-      row.style.cssText = [
-        'display:flex', 'justify-content:space-between', 'gap:10px',
-        'padding:7px 9px', 'margin-bottom:4px', 'border-radius:6px',
-        'background:rgba(0,0,0,0.3)', 'font:10px/1.3 ui-monospace,monospace',
-      ].join(';');
-
-      const nm = document.createElement('span');
-      nm.textContent = `${i + 1}. ${c.name}`;
-      nm.style.color = i === 0 ? '#FFB300' : 'rgba(191,239,245,0.65)';
-
-      const dm = document.createElement('span');
-      dm.textContent = String(c.damage);
-      dm.style.color = '#FF0055';
-
-      row.appendChild(nm);
-      row.appendChild(dm);
-      this.body.appendChild(row);
-    }
+    const fight = document.createElement('button');
+    fight.textContent = 'НАЧАТЬ БОЙ';
+    fight.style.cssText = [
+      'width:100%', 'padding:12px', 'border-radius:9px', 'background:transparent',
+      'border:1.5px solid rgba(255,0,85,0.75)', 'color:#FF0055',
+      'font:700 11px/1 ui-monospace,monospace', 'letter-spacing:0.12em', 'cursor:pointer',
+    ].join(';');
+    fight.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onBossFight();
+    });
+    this.body.appendChild(fight);
   }
 
   private renderShop(): void {
-    const d = this.system.data;
+    const d = this.clan.data;
     if (d === null) return;
 
-    this.body.appendChild(this.section('МАГАЗИН ЗА CP'));
-
-    const note = document.createElement('div');
-    note.textContent = 'Только оформление: боевые числа не меняются.';
-    note.style.cssText =
-      'margin-bottom:10px;color:rgba(191,239,245,0.32);font:9px/1.5 ui-monospace,monospace';
-    this.body.appendChild(note);
+    this.body.appendChild(this.section('МАГАЗИН · ТОВАРЫ НЕДЕЛИ'));
 
     for (const item of d.shop) {
-      const box = document.createElement('div');
-      box.style.cssText = [
-        'display:flex', 'align-items:center', 'gap:10px',
-        'padding:10px', 'margin-bottom:6px', 'border-radius:7px',
-        `border:1px solid ${item.sold ? 'rgba(0,255,156,0.4)' : 'rgba(191,239,245,0.12)'}`,
-        'background:rgba(0,0,0,0.32)',
-      ].join(';');
+      const c = this.card();
 
-      const info = document.createElement('div');
-      info.style.cssText = 'flex:1;min-width:0';
+      const top = document.createElement('div');
+      top.style.cssText = 'display:flex;align-items:baseline;gap:8px';
 
       const nm = document.createElement('div');
       nm.textContent = item.name;
       nm.style.cssText =
-        `color:${item.sold ? 'rgba(0,255,156,0.8)' : '#BFEFF5'};font:10px/1.3 ui-monospace,monospace`;
+        'flex:1;color:#BFEFF5;font:700 9px/1.3 ui-monospace,monospace;letter-spacing:0.04em';
 
-      const pr = document.createElement('div');
-      pr.textContent = `${item.price} CP`;
-      pr.style.cssText =
-        'margin-top:3px;color:rgba(191,239,245,0.4);font:9px/1 ui-monospace,monospace';
-
-      info.appendChild(nm);
-      info.appendChild(pr);
-
-      const btn = document.createElement('button');
-      btn.textContent = item.sold ? 'КУПЛЕНО' : 'КУПИТЬ';
-      btn.disabled = item.sold || d.cp < item.price;
-      btn.style.cssText = [
-        'padding:7px 11px', 'border-radius:6px', 'background:transparent',
-        `border:1px solid ${item.sold || d.cp < item.price ? 'rgba(191,239,245,0.18)' : 'rgba(0,243,255,0.7)'}`,
-        `color:${item.sold || d.cp < item.price ? 'rgba(191,239,245,0.3)' : '#00F3FF'}`,
-        'font:700 9px/1 ui-monospace,monospace', 'letter-spacing:0.08em', 'cursor:pointer',
+      const price = document.createElement('div');
+      price.textContent = item.sold ? 'КУПЛЕНО' : `${item.price} CP`;
+      price.style.cssText = [
+        'white-space:nowrap',
+        `color:${item.sold ? 'rgba(0,255,156,0.6)' : '#FFB300'}`,
+        'font:700 8px/1 ui-monospace,monospace',
       ].join(';');
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.say(this.system.buyItem(item.id));
-        this.render();
-      });
 
-      box.appendChild(info);
-      box.appendChild(btn);
-      this.body.appendChild(box);
+      top.appendChild(nm);
+      top.appendChild(price);
+      c.appendChild(top);
+
+      if (!item.sold) {
+        const btn = document.createElement('button');
+        btn.textContent = 'КУПИТЬ';
+        btn.style.cssText = [
+          'width:100%', 'margin-top:7px', 'padding:8px', 'border-radius:7px',
+          'background:transparent', 'border:1px solid rgba(255,179,0,0.6)',
+          'color:#FFB300', 'font:700 9px/1 ui-monospace,monospace', 'cursor:pointer',
+        ].join(';');
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.say(this.clan.buyItem(item.id));
+          this.render();
+        });
+        c.appendChild(btn);
+      }
+
+      this.body.appendChild(c);
     }
   }
 
   private renderPerks(): void {
-    const d = this.system.data;
+    const d = this.clan.data;
     if (d === null) return;
 
-    const head = document.createElement('div');
-    head.textContent =
-      `ОТКРЫТО ${d.perks.length} / ${PERKS.length}   ·   CP ${d.cp}   ·   УРОВЕНЬ КЛАНА ${d.level}`;
-    head.style.cssText =
-      'margin-bottom:11px;color:rgba(0,243,255,0.6);font:9px/1.4 ui-monospace,monospace;letter-spacing:0.08em';
-    this.body.appendChild(head);
+    this.body.appendChild(this.section(`ВОЗМОЖНОСТИ · ${d.perks.length} / ${PERKS.length}`));
 
-    for (const cat of PERK_CATEGORIES) {
-      const catHue = equippedHue(d.equipped, cat.id);
+    for (const p of PERKS) {
+      const owned = this.clan.perkOwned(p.id);
+      const equipped = this.clan.perkEquipped(p.id);
 
-      const header = document.createElement('div');
-      header.textContent = `${cat.name}  ·  ${cat.hint}`;
-      header.style.cssText = [
-        'margin:14px 0 7px',
-        `color:${catHue >= 0 ? hsl(catHue, 65) : 'rgba(0,243,255,0.7)'}`,
-        'font:700 9px/1.2 ui-monospace,monospace', 'letter-spacing:0.18em',
+      const c = this.card();
+
+      const nm = document.createElement('div');
+      nm.textContent = `${p.name}`;
+      nm.style.cssText = [
+        `color:${equipped ? '#B44BFF' : owned ? '#00F3FF' : 'rgba(191,239,245,0.6)'}`,
+        'font:700 9px/1.3 ui-monospace,monospace;letter-spacing:0.05em',
       ].join(';');
-      this.body.appendChild(header);
+      c.appendChild(nm);
 
-      const clear = document.createElement('button');
-      clear.textContent = catHue >= 0 ? 'СНЯТЬ' : '—';
-      clear.disabled = catHue < 0;
-      clear.style.cssText = [
-        'padding:4px 8px', 'margin-bottom:6px', 'border-radius:5px',
-        'background:transparent', 'border:1px solid rgba(191,239,245,0.18)',
-        'color:rgba(191,239,245,0.45)', 'font:700 8px/1 ui-monospace,monospace',
-        'cursor:pointer', 'display:block',
+      const info = document.createElement('div');
+      info.textContent = `${p.category}  ·  УР. КЛАНА ${p.levelReq}  ·  ${owned ? 'ОТКРЫТО' : `${p.price} CP`}`;
+      info.style.cssText =
+        'margin-top:3px;color:rgba(191,239,245,0.4);font:8px/1.3 ui-monospace,monospace';
+      c.appendChild(info);
+
+      const btn = document.createElement('button');
+      btn.textContent = equipped ? 'НАДЕТО' : owned ? 'НАДЕТЬ' : 'ОТКРЫТЬ';
+      btn.disabled = equipped;
+      btn.style.cssText = [
+        'width:100%', 'margin-top:7px', 'padding:8px', 'border-radius:7px',
+        'background:transparent',
+        `border:1px solid ${equipped ? 'rgba(0,255,156,0.4)' : owned ? 'rgba(0,243,255,0.6)' : 'rgba(180,75,255,0.6)'}`,
+        `color:${equipped ? 'rgba(0,255,156,0.6)' : owned ? '#00F3FF' : '#B44BFF'}`,
+        'font:700 9px/1 ui-monospace,monospace', 'cursor:pointer',
       ].join(';');
-      if (catHue >= 0) {
-        clear.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.say(this.system.equipNone(cat.id));
-          this.render();
-        });
-      }
-      this.body.appendChild(clear);
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.say(owned ? this.clan.equipPerk(p.id) : this.clan.buyPerk(p.id));
+        this.render();
+      });
+      c.appendChild(btn);
 
-      for (const p of perksOf(cat.id)) {
-        const owned = this.system.perkOwned(p.id);
-        const active = this.system.perkEquipped(p.id);
-        const levelOk = d.level >= p.levelReq;
-
-        const row = document.createElement('div');
-        row.style.cssText = [
-          'display:flex', 'align-items:center', 'gap:8px',
-          'padding:8px 9px', 'margin-bottom:4px', 'border-radius:6px',
-          `border:1px solid ${active ? hsl(p.hue, 62, 0.7) : owned ? 'rgba(0,255,156,0.3)' : 'rgba(191,239,245,0.1)'}`,
-          'background:rgba(0,0,0,0.3)',
-        ].join(';');
-
-        const dot = document.createElement('div');
-        dot.style.cssText = [
-          'width:7px', 'height:7px', 'border-radius:50%',
-          `background:${hsl(p.hue, 60)}`,
-          `box-shadow:0 0 8px ${hsl(p.hue, 60, 0.7)}`,
-        ].join(';');
-
-        const info = document.createElement('div');
-        info.style.cssText = 'flex:1;min-width:0';
-
-        const nm = document.createElement('div');
-        nm.textContent = p.name;
-        nm.style.cssText = [
-          `color:${active ? hsl(p.hue, 70) : owned ? '#BFEFF5' : levelOk ? 'rgba(191,239,245,0.6)' : 'rgba(191,239,245,0.28)'}`,
-          'font:700 9px/1.3 ui-monospace,monospace',
-        ].join(';');
-
-        const sub = document.createElement('div');
-        sub.textContent = owned
-          ? active
-            ? 'НАДЕТО'
-            : 'ОТКРЫТО'
-          : levelOk
-            ? `${p.price} CP`
-            : `НУЖЕН УРОВЕНЬ КЛАНА ${p.levelReq}`;
-        sub.style.cssText = [
-          'margin-top:2px',
-          `color:${owned ? 'rgba(0,255,156,0.6)' : levelOk ? 'rgba(191,239,245,0.4)' : 'rgba(255,0,85,0.5)'}`,
-          'font:8px/1 ui-monospace,monospace',
-        ].join(';');
-
-        info.appendChild(nm);
-        info.appendChild(sub);
-
-        const btn = document.createElement('button');
-        if (owned) {
-          btn.textContent = active ? '✓' : 'НАДЕТЬ';
-          btn.disabled = active;
-        } else {
-          btn.textContent = 'ОТКРЫТЬ';
-          btn.disabled = !levelOk || d.cp < p.price;
-        }
-        btn.style.cssText = [
-          'min-width:58px', 'padding:6px 8px', 'border-radius:5px',
-          'background:transparent',
-          `border:1px solid ${btn.disabled ? 'rgba(191,239,245,0.15)' : hsl(p.hue, 62, 0.75)}`,
-          `color:${btn.disabled ? 'rgba(191,239,245,0.25)' : hsl(p.hue, 68)}`,
-          'font:700 8px/1 ui-monospace,monospace', 'cursor:pointer',
-        ].join(';');
-        if (!btn.disabled) {
-          btn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            this.say(owned ? this.system.equipPerk(p.id) : this.system.buyPerk(p.id));
-            this.render();
-          });
-        }
-
-        row.appendChild(dot);
-        row.appendChild(info);
-        row.appendChild(btn);
-        this.body.appendChild(row);
-      }
+      this.body.appendChild(c);
     }
   }
 
   private renderLog(): void {
-    const d = this.system.data;
+    const d = this.clan.data;
     if (d === null) return;
 
-    this.body.appendChild(this.section('ЖУРНАЛ'));
+    this.body.appendChild(this.section('ЖУРНАЛ КЛАНА'));
+    const c = this.card();
 
     if (d.log.length === 0) {
-      const el = document.createElement('div');
-      el.textContent = 'записей нет';
-      el.style.cssText = 'color:rgba(191,239,245,0.35);font:10px/1.4 ui-monospace,monospace';
-      this.body.appendChild(el);
-      return;
+      c.appendChild(this.row('журнал пуст', 'rgba(191,239,245,0.35)'));
+    } else {
+      for (const e of d.log) c.appendChild(this.row(e.text));
     }
 
-    for (const e of d.log) {
-      const row = document.createElement('div');
-      row.style.cssText = [
-        'padding:7px 9px', 'margin-bottom:4px', 'border-radius:6px',
-        'background:rgba(0,0,0,0.3)', 'font:9px/1.4 ui-monospace,monospace',
-        'color:rgba(191,239,245,0.6)',
-      ].join(';');
-
-      const time = new Date(e.at);
-      const hh = String(time.getHours()).padStart(2, '0');
-      const mm = String(time.getMinutes()).padStart(2, '0');
-      row.textContent = `${hh}:${mm}  ${e.text}`;
-
-      this.body.appendChild(row);
-    }
-  }
-
-  private section(title: string): HTMLDivElement {
-    const el = document.createElement('div');
-    el.textContent = title;
-    el.style.cssText = [
-      'margin:12px 0 6px', 'color:rgba(0,243,255,0.75)',
-      'font:700 10px/1 ui-monospace,monospace', 'letter-spacing:0.22em',
-    ].join(';');
-    return el;
+    this.body.appendChild(c);
   }
 }
