@@ -9,10 +9,7 @@ import {
 import { CHECKPOINT_STEP } from '../ModeDirector';
 import type { World } from '../../core/World';
 
-/**
- * Кампания: десять секторов с растущей плотностью. Каждый третий
- * сектор — всплеск (+1 к волне), каждый четвёртый — элита (HP ×1.6).
- */
+/** Кампания: десять секторов, всплески и элиты, терминалы на 5 и 8. */
 export class CampaignRule extends BaseRule {
   constructor() {
     super(MODE_CAMPAIGN);
@@ -20,7 +17,6 @@ export class CampaignRule extends BaseRule {
 
   override spawnProfile(w: World, wave: number, alive: number, interval: number): SpawnProfile {
     const s = w.run.sectorIndex;
-
     const surge = s % 3 === 0 && s % 5 !== 0 ? 1 : 0;
     const elite = s % 4 === 0 && s % 5 !== 0;
 
@@ -32,15 +28,20 @@ export class CampaignRule extends BaseRule {
     );
   }
 
+  override isBossSector(w: World): boolean {
+    return w.run.sectorIndex % 5 === 0;
+  }
+
+  override terminalAfter(finished: number): boolean {
+    return finished === 5 || finished === 8;
+  }
+
   override onSectorCleared(_w: World): SectorOutcome {
     return 'advance';
   }
 }
 
-/**
- * Этапы: бесконечная лестница. Старт с выбранного уровня, крутая
- * кривая плотности, элиты каждые три сектора, чекпоинты.
- */
+/** Этапы: бесконечная лестница, терминал каждые десять секторов. */
 export class StagesRule extends BaseRule {
   constructor() {
     super(MODE_ENDLESS);
@@ -52,7 +53,7 @@ export class StagesRule extends BaseRule {
     d.endlessDepth = d.sectorIndex;
   }
 
-  override spawnProfile(w: World, wave: number, alive: number, interval: number): SpawnProfile {
+  override spawnProfile(w: World, _wave: number, _alive: number, interval: number): SpawnProfile {
     const s = w.run.sectorIndex;
 
     return baseProfile(
@@ -61,6 +62,14 @@ export class StagesRule extends BaseRule {
       Math.max(40, interval - s * 4),
       s % 3 === 0 ? 1741 : 1024,
     );
+  }
+
+  override isBossSector(w: World): boolean {
+    return w.run.sectorIndex % 5 === 0;
+  }
+
+  override terminalAfter(finished: number): boolean {
+    return finished % 10 === 0;
   }
 
   override onTick(w: World): void {
@@ -98,7 +107,7 @@ export class DailyRule extends CampaignRule {
   }
 }
 
-/** Аномалия дня: кампания с суточным мутатором и плотнее на 10%. */
+/** Аномалия дня: кампания с мутатором, плотнее и быстрее на 10%. */
 export class MutatorRule extends CampaignRule {
   constructor() {
     super();
