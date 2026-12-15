@@ -13,7 +13,7 @@ import type { World } from '../core/World';
 import { PRISM_SHOT_INTERVAL_TICKS } from '../ai/archetypes/Prism';
 import { contentRegistry } from '../content/ContentRegistry';
 import type { EnemyStats } from '../content/ContentTypes';
-import { allowSpawn, isBossSector } from '../modes/ModeDirector';
+import { allowSpawn, isBossSector, spawnProfile, type SpawnProfile } from '../modes/ModeDirector';
 
 const MIN_DIST_FROM_PLAYER_Q = fromInt(300);
 const WALL_MARGIN_Q = fromInt(70);
@@ -63,11 +63,13 @@ function pickSpawnPoint(w: World, out: Float64Array): void {
   }
 }
 
-function scaledHp(w: World, def: EnemyStats): number {
-  return fromInt(Math.max(1, Math.round((def.hp * w.diffHpQ) / 1024)));
+/** HP врага: сложность мира × профиль режима. */
+function scaledHp(w: World, def: EnemyStats, hpMulQ: number): number {
+  const base = (def.hp * w.diffHpQ) / 1024;
+  return fromInt(Math.max(1, Math.round((base * hpMulQ) / 1024)));
 }
 
-function spawnFromPack(w: World, def: EnemyStats): number {
+function spawnFromPack(w: World, def: EnemyStats, hpMulQ: number): number {
   const st = w.store;
   pickSpawnPoint(w, point);
 
@@ -77,7 +79,7 @@ function spawnFromPack(w: World, def: EnemyStats): number {
     point[0],
     point[1],
     fromInt(def.radius),
-    scaledHp(w, def),
+    scaledHp(w, def, hpMulQ),
     -1,
     def.cash,
   );
@@ -88,7 +90,7 @@ function spawnFromPack(w: World, def: EnemyStats): number {
   return idx;
 }
 
-export function spawnNpc(w: World, def: EnemyStats): number {
+export function spawnNpc(w: World, def: EnemyStats, hpMulQ = 1024): number {
   const st = w.store;
 
   const defIndex = contentRegistry.npcIndexOf(def);
@@ -102,7 +104,7 @@ export function spawnNpc(w: World, def: EnemyStats): number {
     point[0],
     point[1],
     fromInt(def.radius),
-    scaledHp(w, def),
+    scaledHp(w, def, hpMulQ),
     defIndex,
     def.cash,
   );
@@ -134,16 +136,16 @@ function defOrNull(kind: number): EnemyStats | null {
   return e;
 }
 
-export function spawnShard(w: World): number {
+export function spawnShard(w: World, hpMulQ = 1024): number {
   const def = defOrNull(KIND_SHARD);
-  return def === null ? -1 : spawnFromPack(w, def);
+  return def === null ? -1 : spawnFromPack(w, def, hpMulQ);
 }
 
-export function spawnPrism(w: World): number {
+export function spawnPrism(w: World, hpMulQ = 1024): number {
   const def = defOrNull(KIND_PRISM);
   if (def === null) return -1;
 
-  const idx = spawnFromPack(w, def);
+  const idx = spawnFromPack(w, def, hpMulQ);
   if (idx < 0) return -1;
 
   w.store.aiState[idx] = 0;
@@ -151,17 +153,17 @@ export function spawnPrism(w: World): number {
   return idx;
 }
 
-export function spawnBastion(w: World): number {
+export function spawnBastion(w: World, hpMulQ = 1024): number {
   const def = defOrNull(KIND_BASTION);
-  return def === null ? -1 : spawnFromPack(w, def);
+  return def === null ? -1 : spawnFromPack(w, def, hpMulQ);
 }
 
-export function spawnSingularity(w: World): number {
+export function spawnSingularity(w: World, hpMulQ = 1024): number {
   const def = defOrNull(KIND_SINGULARITY);
-  return def === null ? -1 : spawnFromPack(w, def);
+  return def === null ? -1 : spawnFromPack(w, def, hpMulQ);
 }
 
-export function spawnWeaverPair(w: World): void {
+export function spawnWeaverPair(w: World, hpMulQ = 1024): void {
   const def = defOrNull(KIND_WEAVER);
   if (def === null) return;
 
@@ -175,7 +177,7 @@ export function spawnWeaverPair(w: World): void {
       point[0],
       point[1],
       fromInt(def.radius),
-      scaledHp(w, def),
+      scaledHp(w, def, hpMulQ),
       -1,
       def.cash,
     );
@@ -198,7 +200,7 @@ export function spawnBossGuard(w: World): number {
     w.arenaW >> 1,
     Math.floor(w.arenaH * 0.28),
     fromInt(def.radius),
-    scaledHp(w, def),
+    scaledHp(w, def, 1024),
     -1,
     def.cash,
   );
@@ -210,7 +212,9 @@ export function spawnBossGuard(w: World): number {
   return idx;
 }
 
-function pickKind(w: World): number {
+function pickKind(w: World, forced: number): number {
+  if (forced >= 0) return forced;
+
   const d = w.run;
 
   for (const def of contentRegistry.specials()) {
@@ -222,28 +226,39 @@ function pickKind(w: World): number {
   return fb === null ? KIND_SHARD : fb.kind;
 }
 
-const SPAWNERS: Record<number, (w: World) => void> = {
-  [KIND_SHARD]: (w) => void spawnShard(w),
-  [KIND_PRISM]: (w) => void spawnPrism(w),
-  [KIND_BASTION]: (w) => void spawnBastion(w),
-  [KIND_SINGULARITY]: (w) => void spawnSingularity(w),
-  [KIND_WEAVER]: (w) => spawnWeaverPair(w),
-};
-
-function spawnOne(w: World): void {
+function spawnOne(w: World, prof: SpawnProfile): void {
   const d = w.run;
 
   if (d.sectorIndex >= NPC_MIN_SECTOR && w.rng[4].nextInt(100) < NPC_CHANCE) {
     const npc = pickNpc(w);
-    if (npc !== null && spawnNpc(w, npc) >= 0) return;
+    if (npc !== null && spawnNpc(w, npc, prof.hpMulQ) >= 0) return;
   }
 
-  const kind = pickKind(w);
-  const spawner = SPAWNERS[kind];
-  if (spawner !== undefined) spawner(w);
-  else spawnShard(w);
+  const kind = pickKind(w, prof.forcedKind);
+
+  switch (kind) {
+    case KIND_PRISM:
+      spawnPrism(w, prof.hpMulQ);
+      break;
+    case KIND_BASTION:
+      spawnBastion(w, prof.hpMulQ);
+      break;
+    case KIND_SINGULARITY:
+      spawnSingularity(w, prof.hpMulQ);
+      break;
+    case KIND_WEAVER:
+      spawnWeaverPair(w, prof.hpMulQ);
+      break;
+    default:
+      spawnShard(w, prof.hpMulQ);
+      break;
+  }
 }
 
+/**
+ * Волны: профиль рассчитывает правило режима, поэтому каждый режим
+ * имеет собственную плотность, интервал и прочность врагов.
+ */
 export function updateSpawns(w: World): void {
   const st = w.store;
   const d = w.run;
@@ -259,13 +274,14 @@ export function updateSpawns(w: World): void {
     return;
   }
 
+  const prof = spawnProfile(w);
+
   let enemies = 0;
   for (let i = 0; i < st.capacity; i++) {
     if (st.alive[i] === 1 && st.faction[i] === FACTION_ENEMY) enemies++;
   }
 
-  const maxAlive = contentRegistry.maxAliveFor(d.mode);
-  if (enemies >= maxAlive) return;
+  if (enemies >= prof.maxAlive) return;
 
   if (d.spawnCooldownTicks > 0) {
     d.spawnCooldownTicks--;
@@ -274,9 +290,10 @@ export function updateSpawns(w: World): void {
 
   d.waveIndex++;
 
-  const wave = contentRegistry.waveSizeFor(d.mode);
-  for (let k = 0; k < wave && enemies + k < maxAlive; k++) spawnOne(w);
+  const wave = Math.max(1, prof.waveSize);
+  for (let k = 0; k < wave && enemies + k < prof.maxAlive; k++) spawnOne(w, prof);
 
-  const base = contentRegistry.spawnIntervalFor(d.mode);
-  d.spawnCooldownTicks = d.compressing ? Math.max(20, Math.round(base / 2)) : base;
+  d.spawnCooldownTicks = d.compressing
+    ? Math.max(18, Math.round(prof.intervalTicks / 2))
+    : prof.intervalTicks;
 }
