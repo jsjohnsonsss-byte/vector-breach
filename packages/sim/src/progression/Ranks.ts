@@ -4,14 +4,12 @@ export interface RankAspect {
   id: string;
   name: string;
   hint: string;
-  /** Пороги по ступеням: 8 значений от первой до последней. */
   steps: number[];
-  /** Подпись ступени. */
   tiers: string[];
 }
 
 /** Восемь ступеней, общие для всех аспектов. */
-const TIERS = [
+export const RANK_TIERS = [
   'РЖАВЫЙ',
   'СЕРЫЙ',
   'МЕДНЫЙ',
@@ -24,58 +22,37 @@ const TIERS = [
 
 export const RANK_ASPECTS: RankAspect[] = [
   {
-    id: 'combat',
-    name: 'БОЙ',
-    hint: 'уничтоженные враги за всё время',
-    steps: [50, 250, 800, 2500, 7000, 18000, 45000, 100000],
-    tiers: TIERS,
+    id: 'combat', name: 'БОЙ', hint: 'уничтоженные враги за всё время',
+    steps: [50, 250, 800, 2500, 7000, 18000, 45000, 100000], tiers: RANK_TIERS,
   },
   {
-    id: 'precision',
-    name: 'ТОЧНОСТЬ',
-    hint: 'успешные парирования',
-    steps: [20, 120, 400, 1200, 3500, 9000, 22000, 50000],
-    tiers: TIERS,
+    id: 'precision', name: 'ТОЧНОСТЬ', hint: 'успешные парирования',
+    steps: [20, 120, 400, 1200, 3500, 9000, 22000, 50000], tiers: RANK_TIERS,
   },
   {
-    id: 'depth',
-    name: 'ГЛУБИНА',
-    hint: 'лучший достигнутый сектор',
-    steps: [3, 5, 8, 12, 16, 21, 27, 35],
-    tiers: TIERS,
+    id: 'depth', name: 'ГЛУБИНА', hint: 'лучший достигнутый сектор',
+    steps: [3, 5, 8, 12, 16, 21, 27, 35], tiers: RANK_TIERS,
   },
   {
-    id: 'economy',
-    name: 'ЭКОНОМИКА',
-    hint: 'заработанные Биты за всё время',
-    steps: [100, 600, 2000, 6000, 16000, 40000, 90000, 200000],
-    tiers: TIERS,
+    id: 'economy', name: 'ЭКОНОМИКА', hint: 'Биты за всё время',
+    steps: [100, 600, 2000, 6000, 16000, 40000, 90000, 200000], tiers: RANK_TIERS,
   },
   {
-    id: 'clan',
-    name: 'КЛАН',
-    hint: 'уровень клана',
-    steps: [2, 5, 8, 12, 16, 20, 25, 30],
-    tiers: TIERS,
+    id: 'clan', name: 'КЛАН', hint: 'уровень клана',
+    steps: [2, 5, 8, 12, 16, 20, 25, 30], tiers: RANK_TIERS,
   },
   {
-    id: 'explore',
-    name: 'ИССЛЕДОВАНИЕ',
-    hint: 'открытые записи кодекса',
-    steps: [2, 6, 12, 20, 30, 40, 50, 60],
-    tiers: TIERS,
+    id: 'explore', name: 'ИССЛЕДОВАНИЕ', hint: 'открытые записи кодекса',
+    steps: [2, 6, 12, 20, 30, 40, 50, 60], tiers: RANK_TIERS,
   },
 ];
 
 export interface RankState {
   aspect: RankAspect;
-  /** Текущая ступень 0…7, -1 если ещё ничего не набрано. */
   step: number;
   tier: string;
   value: number;
-  /** Следующий порог или null, если ступень максимальная. */
   next: number | null;
-  /** Прогресс до следующей ступени, 0…1. */
   progress: number;
 }
 
@@ -136,26 +113,21 @@ export function allRanks(data: SaveData, clanLevel: number, codexCount: number):
   return out;
 }
 
-/** Сводный ранг: сумма шагов по всем аспектам. */
+/** Сводный ранг: сумма пройденных ступеней по всем аспектам. */
 export function overallRank(data: SaveData, clanLevel: number, codexCount: number): RankState {
   const all = allRanks(data, clanLevel, codexCount);
+
   let sum = 0;
   for (const r of all) sum += r.step + 1;
 
-  const max = RANK_ASPECTS.length * (TIERS.length - 1);
-  const ratio = max > 0 ? sum / max : 0;
-  const step = Math.min(TIERS.length - 1, Math.floor(ratio * TIERS.length));
+  const max = RANK_ASPECTS.length * RANK_TIERS.length;
+  const ratio = max > 0 ? Math.min(1, sum / max) : 0;
+  const step = Math.min(RANK_TIERS.length - 1, Math.floor(ratio * RANK_TIERS.length));
 
   return {
-    aspect: {
-      id: 'overall',
-      name: 'СВОДНЫЙ',
-      hint: 'сумма всех ступеней',
-      steps: [],
-      tiers: TIERS,
-    },
+    aspect: { id: 'overall', name: 'СВОДНЫЙ', hint: 'сумма всех ступеней', steps: [], tiers: RANK_TIERS },
     step,
-    tier: TIERS[step],
+    tier: RANK_TIERS[step],
     value: sum,
     next: null,
     progress: ratio,
