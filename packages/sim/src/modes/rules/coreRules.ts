@@ -15,10 +15,7 @@ import {
 import { CHECKPOINT_STEP } from '../ModeDirector';
 import type { World } from '../../core/World';
 
-/**
- * Кампания. Цель считается без учёта боссовых секторов: на боссе она
- * равна 1 (босс засчитывается), после босса растёт как обычно.
- */
+/** Кампания: цель не считает боссовые сектора, победа на последнем. */
 export class CampaignRule extends BaseRule {
   constructor() {
     super(MODE_CAMPAIGN);
@@ -28,7 +25,7 @@ export class CampaignRule extends BaseRule {
     return bossEveryOf(this.id, defaultBossEvery(this.id));
   }
 
-  override targetFor(w: World, sector: number, base: number, step: number): number {
+  override targetFor(_w: World, sector: number, base: number, step: number): number {
     const every = this.bossEvery();
     if (every > 0 && sector % every === 0) return 1;
 
@@ -71,7 +68,7 @@ export class CampaignRule extends BaseRule {
   }
 }
 
-/** Этапы: бесконечная лестница, победа только если админ задал предел. */
+/** Этапы: бесконечная лестница; победа только если админ задал предел. */
 export class StagesRule extends BaseRule {
   constructor() {
     super(MODE_ENDLESS);
@@ -87,7 +84,7 @@ export class StagesRule extends BaseRule {
     d.endlessDepth = d.sectorIndex;
   }
 
-  override targetFor(w: World, sector: number, base: number, step: number): number {
+  override targetFor(_w: World, sector: number, base: number, step: number): number {
     const every = this.bossEvery();
     if (every > 0 && sector % every === 0) return 1;
 
