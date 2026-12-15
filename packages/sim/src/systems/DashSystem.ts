@@ -1,5 +1,6 @@
 import { clamp, fromInt, mul } from '../math/Fx';
 import { applyRam } from './DamageSystem';
+import { allowRecharge } from '../modes/ModeDirector';
 import type { World } from '../core/World';
 
 export const MAX_CHARGES = 3;
@@ -14,7 +15,6 @@ export const DASH_MIN_DIST_Q = fromInt(150);
 export const DASH_MAX_DIST_Q = fromInt(2000);
 export const DASH_DIST_FACTOR = fromInt(3);
 
-/** Скорость скольжения после рывка — персонаж не встаёт колом. */
 export const DASH_GLIDE_Q = fromInt(11);
 
 export const OVERHEAT_STREAK = 3;
@@ -45,14 +45,27 @@ export function tryDash(
   d.charges--;
 
   d.rechargeTicks = d.charges === 0 ? FAST_RECHARGE_TICKS : RECHARGE_TICKS;
+
+  // В лабиринте и подобных режимах трата заряда не запускает таймер.
+  if (!allowRecharge(w)) d.rechargeTicks = 0;
+
   return true;
 }
 
+/**
+ * Кулдаун зарядов. Если правило режима запрещает восстановление,
+ * таймер не идёт вообще — заряды расходуются до конца.
+ */
 export function updateDash(w: World): void {
   const d = w.run;
 
   if (d.overheatTicks > 0) d.overheatTicks--;
   if (d.dashTicks > 0) return;
+
+  if (!allowRecharge(w)) {
+    d.rechargeTicks = 0;
+    return;
+  }
 
   if (d.charges >= d.maxCharges) {
     d.rechargeTicks = 0;
@@ -75,7 +88,7 @@ export function updateDash(w: World): void {
   }
 }
 
-/** Конец рывка: таран по карте, гравитационный след, скольжение. */
+/** Конец рывка: таран, гравитационный след, скольжение. */
 export function endDash(w: World): void {
   const d = w.run;
   d.lastDashBounces = d.dashBounces;
