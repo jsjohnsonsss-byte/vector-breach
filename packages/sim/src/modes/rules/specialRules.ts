@@ -1,5 +1,4 @@
-import { BaseRule } from './BaseRule';
-import type { EndOutcome, SectorOutcome } from './BaseRule';
+import { BaseRule, baseProfile, type EndOutcome, type SectorOutcome, type SpawnProfile } from './BaseRule';
 import {
   MODE_BOSS_RUSH,
   MODE_HORDE,
@@ -9,7 +8,7 @@ import {
 } from '../ModeTypes';
 import type { World } from '../../core/World';
 
-/** Спринт: один сектор на заданное время, победа по таймауту. */
+/** Спринт: 20 секунд, плотный поток слабых врагов, победа по таймеру. */
 export class SprintRule extends BaseRule {
   constructor() {
     super(MODE_SPRINT);
@@ -19,10 +18,8 @@ export class SprintRule extends BaseRule {
     return false;
   }
 
-  override onStart(w: World): void {
-    const d = w.run;
-    d.sectorIndex = 1;
-    d.endlessDepth = 1;
+  override spawnProfile(_w: World, wave: number, alive: number, _interval: number): SpawnProfile {
+    return baseProfile(3, Math.max(4, alive + 1), 38, 819);
   }
 
   override onSectorTimeout(w: World): SectorOutcome {
@@ -31,13 +28,15 @@ export class SprintRule extends BaseRule {
   }
 
   override onSectorCleared(w: World): SectorOutcome {
-    // Досрочная зачистка тоже победа — сектор один.
     w.run.victory = true;
     return 'victory';
   }
 }
 
-/** Орда: бесконечный поток, стены не сжимаются, цель недостижима. */
+/**
+ * Орда: поток без цели. Лимит врагов растёт от числа убийств,
+ * поэтому к третьей минуте арена заполнена.
+ */
 export class HordeRule extends BaseRule {
   constructor() {
     super(MODE_HORDE);
@@ -59,8 +58,14 @@ export class HordeRule extends BaseRule {
     return false;
   }
 
+  override spawnProfile(w: World, _wave: number, _alive: number, _interval: number): SpawnProfile {
+    const kills = w.run.kills;
+    const alive = 4 + Math.floor(kills / 35);
+
+    return baseProfile(1 + Math.floor(kills / 90), Math.min(7, alive), 40, 819 + kills * 5);
+  }
+
   override onTick(w: World): void {
-    // Таймер всегда полон: сжатие не запускается.
     w.run.sectorTicks = 120;
   }
 
@@ -69,7 +74,10 @@ export class HordeRule extends BaseRule {
   }
 }
 
-/** Лабиринт: фиксированное число врагов и зарядов, победа по зачистке. */
+/**
+ * Лабиринт: пять врагов, шесть зарядов без восстановления.
+ * Победа — зачистка, поражение — смерть или кончились заряды.
+ */
 export class PuzzleRule extends BaseRule {
   constructor() {
     super(MODE_PUZZLE);
@@ -84,6 +92,10 @@ export class PuzzleRule extends BaseRule {
   }
 
   override get allowRecharge(): boolean {
+    return false;
+  }
+
+  override get allowSpawn(): boolean {
     return false;
   }
 
@@ -116,14 +128,25 @@ export class PuzzleRule extends BaseRule {
       return 'victory';
     }
 
-    return w.run.dead ? 'defeat' : 'none';
+    if (w.run.dead) return 'defeat';
+    if (w.run.charges <= 0 && enemies > 0) return 'defeat';
+
+    return 'none';
   }
 }
 
-/** Босс-раш: сектор 5, затем 10, затем победа. */
+/** Босс-раш: только боссы, сектор 5 затем 10, обычный спавн выключен. */
 export class BossRushRule extends BaseRule {
   constructor() {
     super(MODE_BOSS_RUSH);
+  }
+
+  override get allowSpawn(): boolean {
+    return false;
+  }
+
+  override get allowCardPick(): boolean {
+    return false;
   }
 
   override onStart(w: World): void {
@@ -132,8 +155,8 @@ export class BossRushRule extends BaseRule {
     d.endlessDepth = 5;
   }
 
-  override targetFor(_w: World, sector: number): number {
-    return sector === 5 || sector === 10 ? 1 : 1;
+  override targetFor(): number {
+    return 1;
   }
 
   override isBossSector(w: World): boolean {
@@ -154,7 +177,7 @@ export class BossRushRule extends BaseRule {
   }
 }
 
-/** Песочница: бессмертие, бесконечный поток, без карт и сжатия. */
+/** Песочница: бессмертие, плотный поток, без карт и сжатия. */
 export class SandboxRule extends BaseRule {
   constructor() {
     super(MODE_SANDBOX);
@@ -178,6 +201,10 @@ export class SandboxRule extends BaseRule {
 
   override isBossSector(): boolean {
     return false;
+  }
+
+  override spawnProfile(_w: World, _wave: number, _alive: number, _interval: number): SpawnProfile {
+    return baseProfile(3, 6, 45, 1024);
   }
 
   override onTick(w: World): void {
