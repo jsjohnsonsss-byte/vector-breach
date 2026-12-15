@@ -1,5 +1,7 @@
 export type ClanRole = 'leader' | 'officer' | 'veteran' | 'member' | 'rookie';
 
+export type PerkCategory = 'frame' | 'banner' | 'title' | 'trail' | 'aura' | 'badge';
+
 export interface ClanMember {
   id: string;
   name: string;
@@ -54,15 +56,18 @@ export interface ClanLogEntry {
 }
 
 /**
- * Эмблема клана. shape/pattern/hue/glow необязательны — старые
- * сохранения читаются, студия подставляет значения по умолчанию.
+ * Эмблема клана. Все поля обязательны: normalizeEmblem заполняет
+ * недостающие из сида, поэтому старые сохранения читаются без ошибок.
  */
 export interface ClanEmblem {
   seed: number;
-  shape?: string;
-  pattern?: string;
-  hue?: number;
-  glow?: number;
+  shape: string;
+  pattern: string;
+  hue: number;
+  glow: number;
+  rotation: number;
+  rings: number;
+  spikes: number;
 }
 
 export interface ClanData {
