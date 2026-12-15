@@ -4,6 +4,8 @@ export * from './math/TrigTable';
 export * from './math/Rng';
 export * from './tuning/CombatTuning';
 export * from './boosts/Boosts';
+export * from './progression/SaveTypes';
+export * from './progression/Ranks';
 export * from './modes/ModeTypes';
 export * from './modes/ModeParams';
 export * from './modes/ModeDirector';
