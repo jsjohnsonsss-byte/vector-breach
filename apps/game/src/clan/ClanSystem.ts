@@ -15,6 +15,10 @@ const KEY = 'vb.clan.v1';
 export const CLAN_MIN_LEVEL = 2;
 export const CLAN_CREATE_BITS = 0;
 export const CLAN_LEVEL_MAX = 30;
+export const CLAN_NAME_MIN = 3;
+export const CLAN_NAME_MAX = 16;
+export const CLAN_TAG_MIN = 2;
+export const CLAN_TAG_MAX = 5;
 
 const CXP_PER_LEVEL = 500;
 const BOSS_ATTEMPTS = 4;
@@ -107,8 +111,7 @@ function makeDaily(day: number): ClanQuest[] {
     used.add(idx);
 
     const p = QUEST_POOL[idx];
-    const scale = 1 + (day % 5) * 0.1;
-    const target = Math.round(p.target * scale);
+    const target = Math.round(p.target * (1 + (day % 5) * 0.1));
 
     out.push({
       id: `d${day}_${idx}`,
@@ -157,10 +160,6 @@ function makeMonthly(month: number): ClanQuest {
   };
 }
 
-/**
- * Страж суток: имя, предвестник и запас здоровья берутся из ростера
- * на 30 дней. Поле week хранит номер суток — наружу не выходит.
- */
 function makeBoss(_week: number, members: number, level: number): ClanBoss {
   const day = dayNow();
   const def = bossOfDay(day);
@@ -239,10 +238,10 @@ export class ClanSystem {
     const trimmed = name.trim();
     const tagUp = tag.trim().toUpperCase().replace(/[^A-Z0-9А-ЯЁ]/g, '');
 
-    if (trimmed.length < 3) return 'название короче 3 символов';
-    if (trimmed.length > 16) return 'название длиннее 16 символов';
-    if (tagUp.length < 2) return 'тег короче 2 символов';
-    if (tagUp.length > 5) return 'тег длиннее 5 символов';
+    if (trimmed.length < CLAN_NAME_MIN) return `название короче ${CLAN_NAME_MIN} символов`;
+    if (trimmed.length > CLAN_NAME_MAX) return `название длиннее ${CLAN_NAME_MAX} символов`;
+    if (tagUp.length < CLAN_TAG_MIN) return `тег короче ${CLAN_TAG_MIN} символов`;
+    if (tagUp.length > CLAN_TAG_MAX) return `тег длиннее ${CLAN_TAG_MAX} символов`;
     if (this.save.data.progress.level < CLAN_MIN_LEVEL) {
       return `нужен ${CLAN_MIN_LEVEL}-й уровень аккаунта`;
     }
@@ -339,11 +338,9 @@ export class ClanSystem {
       if (c.memberId === 'you') mine = c;
     }
 
-    if (mine === null) {
-      d.boss.contributions.push({ memberId: 'you', name: 'ВЫ', damage: dmg });
-    } else {
-      mine.damage += dmg;
-    }
+    if (mine === null) d.boss.contributions.push({ memberId: 'you', name: 'ВЫ', damage: dmg });
+    else mine.damage += dmg;
+
     d.boss.contributions.sort((a, b) => b.damage - a.damage);
 
     d.cxp += 40;
@@ -503,7 +500,6 @@ export class ClanSystem {
       d.quests = d.quests.filter((q) => q.kind !== 'daily');
       for (const q of makeDaily(day)) d.quests.push(q);
 
-      // Новый день — новый страж: здоровье, попытки и вклад сбрасываются.
       d.boss = makeBoss(day, d.members.length, d.level);
 
       applyBotDay(d, day);
