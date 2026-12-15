@@ -45,6 +45,7 @@ import { ContentPanel } from './ui/ContentPanel';
 import { AchievementToast } from './ui/AchievementToast';
 import { BossHud } from './ui/BossHud';
 import { MatrixBackdrop } from './ui/MatrixBackdrop';
+import { installGlobalGuard } from './ui/InputLock';
 import { HubScreen } from './screens/HubScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { CardPickScreen } from './screens/CardPickScreen';
@@ -62,6 +63,7 @@ import { ModeSelectScreen } from './screens/ModeSelectScreen';
 import { StageSelectScreen } from './screens/StageSelectScreen';
 import { CodexScreen } from './screens/CodexScreen';
 import { PrologueScreen } from './screens/PrologueScreen';
+import { BossesScreen } from './screens/BossesScreen';
 import { AdminScreen } from './admin/AdminScreen';
 import { AdminAccess } from './admin/AdminAccess';
 import { AdminStore } from './admin/AdminStore';
@@ -72,7 +74,6 @@ import { AndroidBridge } from './platform/AndroidBridge';
 import { FixedClock } from './game/FixedClock';
 import { InputSampler } from './game/InputSampler';
 import { InputQuantizer } from './game/InputQuantizer';
-import { installGlobalGuard } from './ui/InputLock';
 import { AudioBridge } from './game/AudioBridge';
 import { LocalApi } from './net/LocalApi';
 import { ConfigService } from './net/ConfigService';
@@ -100,6 +101,7 @@ type ScreenId =
   | 'achievements'
   | 'cosmetics'
   | 'codex'
+  | 'bosses'
   | 'chat'
   | 'account'
   | 'rating'
@@ -132,7 +134,8 @@ function boot(): void {
   const grid = new BackgroundGrid(14);
   const bridge = new AndroidBridge();
   bridge.install();
-    // Глушит сквозные касания при смене экранов.
+
+  // Глушит сквозные касания при смене экранов.
   installGlobalGuard();
 
   const simReport = runSelfCheck();
@@ -285,8 +288,7 @@ function boot(): void {
   });
 
   const prologue = new PrologueScreen(host, () => {
-    const flags = save.data.flags as unknown as Record<string, unknown>;
-    flags.prologueSeen = true;
+    save.data.flags.prologueSeen = true;
     save.commit();
     showHub();
   });
@@ -305,6 +307,7 @@ function boot(): void {
     onProfile: () => showProfile(),
     onCosmetics: () => showCosmetics(),
     onCodex: () => showCodex(),
+    onBosses: () => showBosses(),
     onChat: () => showChat(),
     onClan: () => showClan(),
     onRating: () => showRating(),
@@ -347,6 +350,8 @@ function boot(): void {
     },
   });
 
+  const bossesScreen = new BossesScreen(host, () => showHub());
+
   const chatScreen = new ChatScreen(host, chat, () => showHub());
 
   const accountScreen = new AccountScreen(
@@ -365,7 +370,7 @@ function boot(): void {
     () => showHub(),
   );
 
-    const treeScreen = new TreeScreen(
+  const treeScreen = new TreeScreen(
     host,
     tree,
     save,
@@ -415,6 +420,7 @@ function boot(): void {
     achievementsScreen.setVisible(false);
     cosmeticsScreen.setVisible(false);
     codexScreen.setVisible(false);
+    bossesScreen.setVisible(false);
     chatScreen.setVisible(false);
     accountScreen.setVisible(false);
     ratingScreen.setVisible(false);
@@ -429,6 +435,7 @@ function boot(): void {
     cardPick.hide();
     terminal.hide();
     menuButton.setVisible(false);
+    bossHud.setVisible(false);
   }
 
   function pushVolumes(): void {
@@ -479,7 +486,8 @@ function boot(): void {
     audioBridge.reset(world);
     pushVolumes();
 
-    if (mode === 0 && (forceTutorial || !save.data.flags.tutorialSeen)) tutorial.begin(world);
+    // Обучение запускается только по явной кнопке «ОБУЧЕНИЕ».
+    if (forceTutorial) tutorial.begin(world);
     else tutorial.stop();
 
     if (mode === MODE_SANDBOX) console.info('[sandbox] бессмертие включено');
@@ -501,6 +509,8 @@ function boot(): void {
     tree.applyToWorld(world);
 
     clock.reset();
+    deathCommitted = false;
+    overlayShown = false;
     recorder.begin(RUN_SEED);
     tutorial.stop();
     bossHud.setVisible(true);
@@ -655,6 +665,13 @@ function boot(): void {
     audio.ui();
   }
 
+  function showBosses(): void {
+    hideAll();
+    screen = 'bosses';
+    bossesScreen.setVisible(true);
+    audio.ui();
+  }
+
   function showChat(): void {
     hideAll();
     screen = 'chat';
@@ -698,8 +715,7 @@ function boot(): void {
 
   setDifficulty(currentDiff);
 
-  const flags = save.data.flags as unknown as Record<string, unknown>;
-  if (flags.prologueSeen === true) showHub();
+  if (save.data.flags.prologueSeen) showHub();
   else showPrologue();
 
   pushVolumes();
@@ -752,10 +768,10 @@ function boot(): void {
           terminal.show(world);
         }
 
-                const over = r.dead || r.victory;
+        // Прогресс пишется всегда, включая забег внутри обучения.
+        const over = r.dead || r.victory;
         if (over && !deathCommitted) {
           deathCommitted = true;
-          // Прогресс пишется всегда, включая забег внутри обучения.
           commitRunResult();
         } else if (!over) {
           deathCommitted = false;
@@ -776,8 +792,8 @@ function boot(): void {
     audio.update(rawMs, {
       aiming: bossMode ? false : world.run.aiming,
       overdriveMult: world.run.overdriveQ / 1024,
-      running: screen === 'run' && !world.run.dead,
-      dead: world.run.dead,
+      running: screen === 'run' && !world.run.dead && !world.run.victory,
+      dead: world.run.dead || world.run.victory,
       sector: world.run.sectorIndex,
     });
 
