@@ -12,6 +12,8 @@ export * from './modes/rules/coreRules';
 export * from './modes/rules/specialRules';
 export * from './modes/Seeds';
 export * from './modes/Mutators';
+export * from './codex/CodexData';
+export * from './clan/ClanBosses';
 export * from './levels/LevelGen';
 export * from './levels/ObstacleSystem';
 export * from './levels/ObstacleSystemConst';
