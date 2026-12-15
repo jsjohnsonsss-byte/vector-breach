@@ -9,7 +9,6 @@ import { generateObstacles } from '../levels/LevelGen';
 import type { World } from '../core/World';
 
 export const CLAN_BOSS_RADIUS = 70;
-/** Здоровье в обычных единицах; в spawn уходит уже в Q10. */
 export const CLAN_BOSS_HP = 30000;
 export const CLAN_BOSS_SPIN = 90;
 
@@ -21,6 +20,25 @@ const WARMUP_TICKS = 150;
 
 const dir = new Float64Array(2);
 const spread = new Float64Array(2);
+
+/**
+ * Остаток здоровья кланового босса из локального сохранения клана.
+ * Возвращает -1, если клана нет или босс уже добит.
+ */
+function clanBossRemaining(): number {
+  try {
+    const raw = localStorage.getItem('vb.clan.v1');
+    if (raw === null) return -1;
+
+    const parsed = JSON.parse(raw) as { boss?: { hp?: unknown } };
+    const hp = parsed.boss === undefined ? null : parsed.boss.hp;
+
+    if (typeof hp !== 'number' || !Number.isFinite(hp) || hp <= 0) return -1;
+    return Math.round(hp);
+  } catch {
+    return -1;
+  }
+}
 
 export function startBossFight(w: World): void {
   const st = w.store;
@@ -84,14 +102,17 @@ export function startBossFight(w: World): void {
 
   w.spawnPlayer();
 
-  // Здоровье босса в Q10: 30000 единиц, а не 29.
+  // Остаток здоровья клана, а не полный запас каждый раз.
+  const remaining = clanBossRemaining();
+  const hp = remaining > 0 ? remaining : CLAN_BOSS_HP;
+
   const idx = st.spawn(
     KIND_BOSS,
     FACTION_ENEMY,
     w.arenaW >> 1,
     Math.floor(w.arenaH * 0.3),
     fromInt(CLAN_BOSS_RADIUS),
-    fromInt(CLAN_BOSS_HP),
+    fromInt(hp),
   );
 
   if (idx >= 0) {
@@ -118,9 +139,12 @@ export function updateBossFight(w: World): void {
   if (boss < 0) return;
 
   const p = w.playerIndex;
+  const bx = st.x[boss];
+  const by = st.y[boss];
+  const br = st.radius[boss];
 
   if (p >= 0 && st.isAlive(p)) {
-    normInto(dir, 0, st.x[p] - st.x[boss], st.y[p] - st.y[boss]);
+    normInto(dir, 0, st.x[p] - bx, st.y[p] - by);
     st.aimDX[boss] = dir[0];
     st.aimDY[boss] = dir[1];
     st.vx[boss] = mul(dir[0], fromFloat(0.9));
@@ -137,18 +161,25 @@ export function updateBossFight(w: World): void {
   if (warm && w.tick % RING_PERIOD === 30) {
     d.bossFightAbility = 1;
     d.bossFightAbilityTimer = 60;
+    d.bossRingQ = fromInt(40);
   }
 
+  // Веер строго из центра босса, а не из середины арены.
   if (warm && w.tick % SPREAD_PERIOD === 30 && p >= 0 && st.isAlive(p)) {
-    normInto(dir, 0, st.x[p] - st.x[boss], st.y[p] - st.y[boss]);
+    normInto(dir, 0, st.x[p] - bx, st.y[p] - by);
+
     for (let k = -2; k <= 2; k++) {
       spread[0] = dir[0] - mul(dir[1], k * 190);
       spread[1] = dir[1] + mul(dir[0], k * 190);
       normInto(spread, 0, spread[0], spread[1]);
+
+      const ox = bx + mul(spread[0], br + fromInt(6));
+      const oy = by + mul(spread[1], br + fromInt(6));
+
       spawnProjectile(
         w,
-        st.x[boss] + mul(spread[0], st.radius[boss]),
-        st.y[boss] + mul(spread[1], st.radius[boss]),
+        ox,
+        oy,
         spread[0],
         spread[1],
         fromFloat(620 / 120),
@@ -157,6 +188,9 @@ export function updateBossFight(w: World): void {
         300,
       );
     }
+
+    d.bossFightAbility = 2;
+    d.bossFightAbilityTimer = 40;
   }
 
   if (warm && w.tick % SUMMON_PERIOD === 120) {
@@ -164,10 +198,12 @@ export function updateBossFight(w: World): void {
     for (let i = 0; i < st.capacity; i++) {
       if (st.alive[i] === 1 && st.kind[i] === KIND_SHARD) count++;
     }
+
     if (count < MAX_SUMMONS) {
-      const sx = st.x[boss] + Math.round(Math.cos(w.tick * 0.01) * 180);
-      const sy = st.y[boss] + Math.round(Math.sin(w.tick * 0.01) * 180);
+      const sx = bx + Math.round(Math.cos(w.tick * 0.01) * 180);
+      const sy = by + Math.round(Math.sin(w.tick * 0.01) * 180);
       const idx = st.spawn(KIND_SHARD, FACTION_ENEMY, sx, sy, fromInt(18), fromInt(100));
+
       if (idx >= 0) {
         st.sides[idx] = 3;
         st.spin[idx] = 420;
