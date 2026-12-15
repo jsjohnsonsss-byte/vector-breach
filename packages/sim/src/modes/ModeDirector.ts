@@ -3,14 +3,8 @@ import { contentRegistry } from '../content/ContentRegistry';
 import { generateObstacles } from '../levels/LevelGen';
 import { FACTION_ENEMY, KIND_SHARD } from '../core/EntityStore';
 import { MODE_CAMPAIGN, modeById } from './ModeTypes';
-import { BaseRule, type EndOutcome, type SectorOutcome } from './rules/BaseRule';
-import {
-  CampaignRule,
-  StagesRule,
-  DuelRule,
-  DailyRule,
-  MutatorRule,
-} from './rules/coreRules';
+import { BaseRule, type EndOutcome, type SectorOutcome, type SpawnProfile } from './rules/BaseRule';
+import { CampaignRule, StagesRule, DuelRule, DailyRule, MutatorRule } from './rules/coreRules';
 import {
   SprintRule,
   HordeRule,
@@ -40,6 +34,16 @@ const RULES: BaseRule[] = [
 export function ruleFor(mode: number): BaseRule {
   for (const r of RULES) if (r.id === mode) return r;
   return RULES[MODE_CAMPAIGN];
+}
+
+/** Профиль спавна текущего сектора по правилу режима. */
+export function spawnProfile(w: World): SpawnProfile {
+  const d = w.run;
+  const wave = contentRegistry.waveSizeFor(d.mode);
+  const alive = contentRegistry.maxAliveFor(d.mode);
+  const interval = contentRegistry.spawnIntervalFor(d.mode);
+
+  return ruleFor(d.mode).spawnProfile(w, wave, alive, interval);
 }
 
 export function applyModeStart(w: World): void {
@@ -176,4 +180,4 @@ export function retargetSector(w: World): void {
 }
 
 export { BaseRule };
-export type { EndOutcome, SectorOutcome };
+export type { EndOutcome, SectorOutcome, SpawnProfile };
