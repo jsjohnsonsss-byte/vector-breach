@@ -5,6 +5,12 @@ const KEY = 'vb.auction.v1';
 const BOT_NAMES = ['KERNEL', 'NOVA', 'VOID', 'PULSE', 'AXIOM', 'HELIX'];
 const LOT_COUNT = 6;
 const MAX_BID_MUL = 12;
+const LOG_LIMIT = 6;
+
+export interface BidEntry {
+  name: string;
+  bid: number;
+}
 
 export interface AuctionLot {
   id: string;
@@ -20,6 +26,7 @@ export interface AuctionLot {
   myHeld: number;
   endsAt: number;
   state: 'open' | 'won' | 'lost';
+  log: BidEntry[];
 }
 
 interface AuctionState {
@@ -101,16 +108,35 @@ function makeLots(week: number): AuctionLot[] {
       myHeld: 0,
       endsAt: now + Math.round((1 + i * 0.6) * 86400000),
       state: 'open',
+      log: [],
     });
   }
 
   return out;
 }
 
+function parseLog(v: unknown): BidEntry[] {
+  if (!Array.isArray(v)) return [];
+
+  const out: BidEntry[] = [];
+  for (const item of v) {
+    if (!isObj(item)) continue;
+
+    const name = item['name'];
+    const bid = item['bid'];
+    if (typeof name !== 'string' || typeof bid !== 'number') continue;
+
+    out.push({ name, bid: Math.round(bid) });
+    if (out.length >= LOG_LIMIT) break;
+  }
+
+  return out;
+}
+
 /**
- * Клановый аукцион. Лоты собираются из уникальных титулов и палитр,
- * ставки — в клановых CP. Боты поднимают цену, при закрытии лота
- * победитель получает награду, остальным удерживаемое возвращается.
+ * Клановый аукцион: лоты недели из уникальных титулов и палитр, ставки
+ * в CP, боты поднимают цену. Есть шаг и своя сумма; история последних
+ * ставок хранится у лота.
  */
 export class ClanAuction {
   private state: AuctionState;
@@ -153,6 +179,7 @@ export class ClanAuction {
             myHeld: typeof rawLot['myHeld'] === 'number' ? rawLot['myHeld'] : 0,
             endsAt: typeof rawLot['endsAt'] === 'number' ? rawLot['endsAt'] : Date.now(),
             state,
+            log: parseLog(rawLot['log']),
           });
         }
       }
@@ -181,12 +208,10 @@ export class ClanAuction {
     }
   }
 
-  /** Лоты текущей недели. */
   lots(): AuctionLot[] {
     return this.state.lots;
   }
 
-  /** Клановые CP для подписи и проверки ставок. */
   cp(): number {
     return this.clan.data === null ? 0 : this.clan.data.cp;
   }
@@ -214,7 +239,33 @@ export class ClanAuction {
     this.persistClan();
   }
 
-  /** Ставка игрока: поднимает текущую цену на шаг лота. */
+  private pushLog(lot: AuctionLot, name: string, bid: number): void {
+    lot.log.unshift({ name, bid });
+    if (lot.log.length > LOG_LIMIT) lot.log.length = LOG_LIMIT;
+  }
+
+  private placeBid(lot: AuctionLot, amount: number, name: string, id: string): string {
+    const value = Math.round(amount);
+
+    if (!Number.isFinite(value)) return 'неверная сумма';
+    if (value <= lot.bid) return `ставка должна быть выше ${lot.bid} CP`;
+    if (value > lot.base * MAX_BID_MUL) return `потолок лота ${lot.base * MAX_BID_MUL} CP`;
+    if (lot.leaderId === id) return 'вы уже лидируете';
+
+    const extra = value - lot.myHeld;
+    if (extra > 0 && !this.charge(extra)) return 'недостаточно CP';
+
+    lot.bid = value;
+    lot.myHeld = id === 'you' ? value : 0;
+    lot.leader = name;
+    lot.leaderId = id;
+
+    this.pushLog(lot, name, value);
+    this.persist();
+    return `ставка ${value} CP · ${name}`;
+  }
+
+  /** Шаговая ставка: цена поднимается ровно на шаг лота. */
   bid(lotId: string): string {
     this.sync();
 
@@ -225,21 +276,29 @@ export class ClanAuction {
     if (lot === null) return 'лот не найден';
     if (lot.state !== 'open') return 'лот уже закрыт';
 
-    const newBid = lot.bid + lot.step;
-    const extra = newBid - lot.myHeld;
-
-    if (extra > 0 && !this.charge(extra)) return 'недостаточно CP';
-
-    lot.bid = newBid;
-    lot.myHeld = newBid;
-    lot.leader = 'ВЫ';
-    lot.leaderId = 'you';
-
-    this.persist();
-    return `ставка ${newBid} CP сделана`;
+    return this.placeBid(lot, lot.bid + lot.step, 'ВЫ', 'you');
   }
 
-  /** Обновление времени: закрытие лотов и активность ботов. */
+  /** Своя сумма: не ниже шага, но выше текущей ставки. */
+  bidCustom(lotId: string, amount: number): string {
+    this.sync();
+
+    if (this.clan.data === null) return 'сначала вступи в клан';
+
+    let lot: AuctionLot | null = null;
+    for (const l of this.state.lots) if (l.id === lotId) lot = l;
+    if (lot === null) return 'лот не найден';
+    if (lot.state !== 'open') return 'лот уже закрыт';
+
+    const value = Math.round(amount);
+    if (value < lot.bid + lot.step) {
+      return `минимум ${lot.bid + lot.step} CP`;
+    }
+
+    return this.placeBid(lot, value, 'ВЫ', 'you');
+  }
+
+  /** Время и активность ботов. */
   tick(): void {
     this.sync();
 
@@ -278,6 +337,7 @@ export class ClanAuction {
     lot.leader = bot;
     lot.leaderId = bot;
 
+    this.pushLog(lot, bot, lot.bid);
     this.lastMessage = `${bot} поднял ставку: ${lot.bid} CP`;
     return true;
   }
