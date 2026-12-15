@@ -2,7 +2,6 @@ import type { World } from '../core/World';
 
 const Q = 1024;
 
-/** Ветвь дерева: тип — строка, чтобы старый код компилировался без правок. */
 export type BoostBranch = string;
 
 export const BoostBranch = {
@@ -22,12 +21,15 @@ export interface AttributeDef {
   id: string;
   name: string;
   hint: string;
+  levelReq: number;
   maxLevel: number;
   costBase: number;
   costStep: number;
   keys: string[];
+  /** Прибавка за уровень в процентах — для отображения. */
+  perLevel: number;
+  /** Прибавка за уровень в Q10 — для расчёта. */
   perLevelQ: number;
-  [k: string]: unknown;
 }
 
 export interface BoostDef {
@@ -39,6 +41,7 @@ export interface BoostDef {
   branchId: string;
   branchName: string;
   tier: number;
+  levelReq: number;
   maxLevel: number;
   costBase: number;
   costStep: number;
@@ -46,41 +49,29 @@ export interface BoostDef {
   price: number;
   requires: string | null;
   key: string;
+  perLevel: number;
   perLevelQ: number;
-  [k: string]: unknown;
 }
 
-/** Три атрибута: по одному очку за уровень аккаунта. */
+function pct(perQ: number): number {
+  return Math.round((perQ / Q) * 1000) / 10;
+}
+
 export const ATTRIBUTES: AttributeDef[] = [
   {
-    id: 'attr_kinetic',
-    name: 'КИНЕТИКА',
-    hint: 'урон рывка и отскока',
-    maxLevel: 20,
-    costBase: 120,
-    costStep: 45,
-    keys: ['dashDamage', 'bounceDamage'],
-    perLevelQ: 96,
+    id: 'attr_kinetic', name: 'КИНЕТИКА', hint: 'урон рывка и отскока',
+    levelReq: 1, maxLevel: 20, costBase: 120, costStep: 45,
+    keys: ['dashDamage', 'bounceDamage'], perLevel: pct(96), perLevelQ: 96,
   },
   {
-    id: 'attr_resonance',
-    name: 'РЕЗОНАНС',
-    hint: 'импульс, радиус и окно парирования',
-    maxLevel: 20,
-    costBase: 120,
-    costStep: 45,
-    keys: ['pulseDamage', 'parryRadius', 'parryWindow'],
-    perLevelQ: 84,
+    id: 'attr_resonance', name: 'РЕЗОНАНС', hint: 'импульс, радиус и окно парирования',
+    levelReq: 1, maxLevel: 20, costBase: 120, costStep: 45,
+    keys: ['pulseDamage', 'parryRadius', 'parryWindow'], perLevel: pct(84), perLevelQ: 84,
   },
   {
-    id: 'attr_tact',
-    name: 'ТАКТ',
-    hint: 'кэш, перегрев, крит и восстановление',
-    maxLevel: 20,
-    costBase: 120,
-    costStep: 45,
-    keys: ['cash', 'overdriveGain', 'critChance', 'recharge'],
-    perLevelQ: 64,
+    id: 'attr_tact', name: 'ТАКТ', hint: 'кэш, перегрев, крит и восстановление',
+    levelReq: 1, maxLevel: 20, costBase: 120, costStep: 45,
+    keys: ['cash', 'overdriveGain', 'critChance', 'recharge'], perLevel: pct(64), perLevelQ: 64,
   },
 ];
 
@@ -93,46 +84,26 @@ interface BranchSpec {
 }
 
 const BRANCHES: BranchSpec[] = [
-  {
-    id: 'kinetic', name: 'КИНЕТИКА', key: 'dashDamage', per: 88,
-    names: ['ОСТРИЕ', 'ТАРАН', 'РАЗГОН', 'ПРОБОЙ', 'СДВИГ', 'РАЗЛОМ', 'ТЯГА', 'НАПОР', 'ПРОЛОМ', 'АБСОЛЮТ'],
-  },
-  {
-    id: 'impact', name: 'ОТСКОК', key: 'bounceDamage', per: 72,
-    names: ['РИКОШЕТ', 'ДВОЙНОЙ', 'ТРОЙНОЙ', 'ЛОМАНАЯ', 'КЛИН', 'СПИРАЛЬ', 'ВИХРЬ', 'КАСКАД', 'ЛАВИНА', 'БЕСКОНЕЧНОСТЬ'],
-  },
-  {
-    id: 'resonance', name: 'РЕЗОНАНС', key: 'pulseDamage', per: 82,
-    names: ['КОЛЬЦО', 'ВОЛНА', 'ЭХО', 'ГУЛ', 'ОБЕРТОН', 'ФОРСАЖ', 'АМПЛИТУДА', 'РАЗРЯД', 'УДАР', 'РЕЗОНАНС-МАКС'],
-  },
-  {
-    id: 'arc', name: 'ДУГА', key: 'arcDamage', per: 76,
-    names: ['ИСКРА', 'МОЛНИЯ', 'ЦЕПЬ', 'ДУГА', 'ВЕТВЛЕНИЕ', 'ДРЕВО', 'СЕТЬ', 'ШТОРМ', 'ГРОЗА', 'ПЛАЗМА'],
-  },
-  {
-    id: 'radius', name: 'РАДИУС', key: 'parryRadius', per: 66,
-    names: ['КОНТУР', 'ОРЕОЛ', 'СФЕРА', 'КУПОЛ', 'ПОЛЕ', 'ПУЛЬСАР', 'ВОЛНОВОД', 'КОКОН', 'БАРЬЕР', 'ГОРИЗОНТ'],
-  },
-  {
-    id: 'window', name: 'ОКНО', key: 'parryWindow', per: 78,
-    names: ['ТАЙМИНГ', 'ЗАДЕРЖКА', 'ПАУЗА', 'ФОКУС', 'СИНХРА', 'ТОЧНОСТЬ', 'ИДЕАЛ', 'СОВЕРШЕНСТВО', 'МАСТЕРСТВО', 'АБСОЛЮТ-ОКНО'],
-  },
-  {
-    id: 'defense', name: 'ЗАЩИТА', key: 'invuln', per: 60,
-    names: ['БРОНЯ', 'ПАНЦИРЬ', 'ЩИТ', 'РЕЗЕРВ', 'ФАЗА', 'ОТВОД', 'СТАБИЛЬНОСТЬ', 'КРЕПОСТЬ', 'ЦИТАДЕЛЬ', 'НЕУЯЗВИМОСТЬ'],
-  },
-  {
-    id: 'economy', name: 'ЭКОНОМИКА', key: 'cash', per: 84,
-    names: ['КЭШ', 'СБОР', 'ПРИТОК', 'ЖИЛА', 'ПОТОК', 'РЕЗЕРВ', 'БАНК', 'ДОБЫЧА', 'НАКОПЛЕНИЕ', 'ИЗОБИЛИЕ'],
-  },
-  {
-    id: 'overdrive', name: 'ПЕРЕГРЕВ', key: 'overdriveGain', per: 80,
-    names: ['РОСТ', 'НАКАЛ', 'ПИК', 'УДЕРЖАНИЕ', 'ПЛАМЯ', 'ГОРЕНИЕ', 'ВЗРЫВ', 'СВЕРХНОВАЯ', 'ПРЕДЕЛ', 'КРИТИЧНОСТЬ'],
-  },
-  {
-    id: 'energy', name: 'ЭНЕРГИЯ', key: 'recharge', per: 70,
-    names: ['ЗАРЯД', 'ОТКЛИК', 'СБРОС', 'ЦИКЛ', 'УСКОРЕНИЕ', 'РЕКУПЕРАЦИЯ', 'БАТАРЕЯ', 'РЕАКТОР', 'БЕЗЛИМИТ', 'ЯДРО'],
-  },
+  { id: 'kinetic', name: 'КИНЕТИКА', key: 'dashDamage', per: 88,
+    names: ['ОСТРИЕ', 'ТАРАН', 'РАЗГОН', 'ПРОБОЙ', 'СДВИГ', 'РАЗЛОМ', 'ТЯГА', 'НАПОР', 'ПРОЛОМ', 'АБСОЛЮТ'] },
+  { id: 'impact', name: 'ОТСКОК', key: 'bounceDamage', per: 72,
+    names: ['РИКОШЕТ', 'ДВОЙНОЙ', 'ТРОЙНОЙ', 'ЛОМАНАЯ', 'КЛИН', 'СПИРАЛЬ', 'ВИХРЬ', 'КАСКАД', 'ЛАВИНА', 'БЕСКОНЕЧНОСТЬ'] },
+  { id: 'resonance', name: 'РЕЗОНАНС', key: 'pulseDamage', per: 82,
+    names: ['КОЛЬЦО', 'ВОЛНА', 'ЭХО', 'ГУЛ', 'ОБЕРТОН', 'ФОРСАЖ', 'АМПЛИТУДА', 'РАЗРЯД', 'УДАР', 'РЕЗОНАНС-МАКС'] },
+  { id: 'arc', name: 'ДУГА', key: 'arcDamage', per: 76,
+    names: ['ИСКРА', 'МОЛНИЯ', 'ЦЕПЬ', 'ДУГА', 'ВЕТВЛЕНИЕ', 'ДРЕВО', 'СЕТЬ', 'ШТОРМ', 'ГРОЗА', 'ПЛАЗМА'] },
+  { id: 'radius', name: 'РАДИУС', key: 'parryRadius', per: 66,
+    names: ['КОНТУР', 'ОРЕОЛ', 'СФЕРА', 'КУПОЛ', 'ПОЛЕ', 'ПУЛЬСАР', 'ВОЛНОВОД', 'КОКОН', 'БАРЬЕР', 'ГОРИЗОНТ'] },
+  { id: 'window', name: 'ОКНО', key: 'parryWindow', per: 78,
+    names: ['ТАЙМИНГ', 'ЗАДЕРЖКА', 'ПАУЗА', 'ФОКУС', 'СИНХРА', 'ТОЧНОСТЬ', 'ИДЕАЛ', 'СОВЕРШЕНСТВО', 'МАСТЕРСТВО', 'АБСОЛЮТ-ОКНО'] },
+  { id: 'defense', name: 'ЗАЩИТА', key: 'invuln', per: 60,
+    names: ['БРОНЯ', 'ПАНЦИРЬ', 'ЩИТ', 'РЕЗЕРВ', 'ФАЗА', 'ОТВОД', 'СТАБИЛЬНОСТЬ', 'КРЕПОСТЬ', 'ЦИТАДЕЛЬ', 'НЕУЯЗВИМОСТЬ'] },
+  { id: 'economy', name: 'ЭКОНОМИКА', key: 'cash', per: 84,
+    names: ['КЭШ', 'СБОР', 'ПРИТОК', 'ЖИЛА', 'ПОТОК', 'РЕЗЕРВ', 'БАНК', 'ДОБЫЧА', 'НАКОПЛЕНИЕ', 'ИЗОБИЛИЕ'] },
+  { id: 'overdrive', name: 'ПЕРЕГРЕВ', key: 'overdriveGain', per: 80,
+    names: ['РОСТ', 'НАКАЛ', 'ПИК', 'УДЕРЖАНИЕ', 'ПЛАМЯ', 'ГОРЕНИЕ', 'ВЗРЫВ', 'СВЕРХНОВАЯ', 'ПРЕДЕЛ', 'КРИТИЧНОСТЬ'] },
+  { id: 'energy', name: 'ЭНЕРГИЯ', key: 'recharge', per: 70,
+    names: ['ЗАРЯД', 'ОТКЛИК', 'СБРОС', 'ЦИКЛ', 'УСКОРЕНИЕ', 'РЕКУПЕРАЦИЯ', 'БАТАРЕЯ', 'РЕАКТОР', 'БЕЗЛИМИТ', 'ЯДРО'] },
 ];
 
 function buildBoosts(): BoostDef[] {
@@ -150,18 +121,20 @@ function buildBoosts(): BoostDef[] {
         id,
         name: br.names[t],
         short: `${br.name} ${tier}`,
-        hint: `+${Math.round(br.per / 10.24)}% за уровень`,
+        hint: `+${pct(br.per)}% за уровень`,
         branch: br.id,
         branchId: br.id,
         branchName: br.name,
         tier,
-        maxLevel: 10,
+        levelReq: tier,
+        maxLevel: 5,
         costBase: cost,
         costStep: 15,
         cost,
         price: cost,
         requires: prev,
         key: br.key,
+        perLevel: pct(br.per),
         perLevelQ: br.per,
       });
 
@@ -172,53 +145,23 @@ function buildBoosts(): BoostDef[] {
   return out;
 }
 
-/** Сто карт дерева: десять ветвей по десять узлов. */
 export const BOOSTS: BoostDef[] = buildBoosts();
-
 export const BOOST_COUNT = BOOSTS.length;
 
-/** Плоский список ключей бонусов — оставлен для совместимости. */
 export const BOOST_KEYS = [
-  'dashDamage',
-  'bounceDamage',
-  'pulseDamage',
-  'arcDamage',
-  'critChance',
-  'cash',
-  'invuln',
-  'overdriveGain',
-  'pulseRadius',
-  'parryRadius',
-  'parryWindow',
-  'recharge',
-  'moveSpeed',
-  'maxHp',
-  'armor',
+  'dashDamage', 'bounceDamage', 'pulseDamage', 'arcDamage',
+  'critChance', 'cash', 'invuln', 'overdriveGain', 'pulseRadius',
+  'parryRadius', 'parryWindow', 'recharge', 'moveSpeed', 'maxHp', 'armor',
 ] as const;
 
-/** Потолки, чтобы дерево не ломало баланс. */
 const CAPS: Record<string, number> = {
-  dashDamage: Q + 3072,
-  bounceDamage: Q + 2048,
-  pulseDamage: Q + 2048,
-  arcDamage: Q + 2048,
-  cash: Q + 2048,
-  overdriveGain: Q + 2048,
-  pulseRadius: Q + 1536,
-  parryRadius: Q + 1536,
-  parryWindow: Q + 2048,
-  invuln: Q + 1024,
-  recharge: Q + 1536,
-  moveSpeed: Q + 512,
-  maxHp: Q + 2048,
-  armor: Q + 768,
-  critChance: 512,
+  dashDamage: Q + 3072, bounceDamage: Q + 2048, pulseDamage: Q + 2048,
+  arcDamage: Q + 2048, cash: Q + 2048, overdriveGain: Q + 2048,
+  pulseRadius: Q + 1536, parryRadius: Q + 1536, parryWindow: Q + 2048,
+  invuln: Q + 1024, recharge: Q + 1536, moveSpeed: Q + 512,
+  maxHp: Q + 2048, armor: Q + 768, critChance: 512,
 };
 
-/**
- * Бонусы: множители в Q10, где 1024 — без изменений. `critChance`
- * исключение — вероятность 0…1024.
- */
 export class Bonuses {
   private readonly values: Record<string, number> = {};
 
@@ -231,15 +174,13 @@ export class Bonuses {
     for (const key of BOOST_KEYS) this.values[key] = key === 'critChance' ? 0 : Q;
   }
 
-  /** Строковый ключ: неизвестные имена дают нейтральное значение. */
   get(key: string): number {
     const v = this.values[key];
     return v === undefined ? Q : v;
   }
 
   set(key: string, value: number): void {
-    if (!Number.isFinite(value)) return;
-    this.values[key] = Math.round(value);
+    if (Number.isFinite(value)) this.values[key] = Math.round(value);
   }
 
   add(key: string, delta: number): void {
@@ -249,42 +190,30 @@ export class Bonuses {
 
   setIndex(i: number, value: number): void {
     const key = BOOST_KEYS[i];
-    if (key === undefined) return;
-    this.set(key, value);
+    if (key !== undefined) this.set(key, value);
   }
 
   getIndex(i: number): number {
     const key = BOOST_KEYS[i];
-    if (key === undefined) return Q;
-    return this.get(key);
+    return key === undefined ? Q : this.get(key);
   }
 }
 
-/** Применить бонус: floor(value × q / 1024). */
 export function scaled(value: number, q: number): number {
-  if (q === Q) return value;
-  return Math.floor((value * q) / Q);
+  return q === Q ? value : Math.floor((value * q) / Q);
 }
 
-/** Дополнительный процент: (q − 1024) / 1024. */
 export function percentOf(q: number): number {
   return ((q - Q) / Q) * 100;
 }
 
-/** Уровень карты по её id. */
 export function boostLevel(w: World, id: string): number {
   for (let i = 0; i < BOOSTS.length; i++) {
-    if (BOOSTS[i].id === id && i < w.run.boostLevels.length) {
-      return w.run.boostLevels[i];
-    }
+    if (BOOSTS[i].id === id && i < w.run.boostLevels.length) return w.run.boostLevels[i];
   }
   return 0;
 }
 
-/**
- * Пересчёт бонусов. Атрибуты и карты складываются последовательно,
- * затем значения ограничиваются потолками.
- */
 export function recomputeBonuses(w: World): void {
   const d = w.run;
   const b = d.bonuses;
@@ -293,11 +222,7 @@ export function recomputeBonuses(w: World): void {
   for (let i = 0; i < ATTRIBUTES.length; i++) {
     const lvl = d.attrs[i] ?? 0;
     if (lvl <= 0) continue;
-
-    const attr = ATTRIBUTES[i];
-    for (const key of attr.keys) {
-      b.add(key, lvl * attr.perLevelQ);
-    }
+    for (const key of ATTRIBUTES[i].keys) b.add(key, lvl * ATTRIBUTES[i].perLevelQ);
   }
 
   for (let i = 0; i < BOOSTS.length; i++) {
@@ -305,55 +230,39 @@ export function recomputeBonuses(w: World): void {
     if (lvl <= 0) continue;
 
     const card = BOOSTS[i];
-    const key = String(card.key);
-    const per = Number(card.perLevelQ);
-
-    if (key === 'maxHp') {
+    if (card.key === 'maxHp') {
       b.add('maxHp', lvl * Q);
       continue;
     }
 
-    b.add(key, Math.round(lvl * per));
+    b.add(card.key, Math.round(lvl * card.perLevelQ));
   }
 
   for (const key of Object.keys(CAPS)) {
-    const max = CAPS[key];
-    if (b.get(key) > max) b.set(key, max);
+    if (b.get(key) > CAPS[key]) b.set(key, CAPS[key]);
   }
 }
 
-/** Стоимость следующего уровня карты в Биты. */
 export function boostCost(card: BoostDef, currentLevel: number): number {
-  const base = Number(card.costBase);
-  const step = Number(card.costStep);
-  return Math.round(base + currentLevel * step);
+  return Math.round(card.costBase + currentLevel * card.costStep);
 }
 
-/** Стоимость следующего уровня атрибута. */
 export function attrCost(attr: AttributeDef, currentLevel: number): number {
   return Math.round(attr.costBase + currentLevel * attr.costStep);
 }
 
-/** Карты конкретной ветви в порядке узлов. */
 export function branchBoosts(branchId: string): BoostDef[] {
   const out: BoostDef[] = [];
-  for (const card of BOOSTS) {
-    if (card.branchId === branchId) out.push(card);
-  }
+  for (const card of BOOSTS) if (card.branchId === branchId) out.push(card);
   return out;
 }
 
-/** Открыта ли карта: предыдущий узел ветви должен быть куплен. */
 export function boostUnlocked(w: World, id: string): boolean {
-  for (let i = 0; i < BOOSTS.length; i++) {
-    const card = BOOSTS[i];
+  for (const card of BOOSTS) {
     if (card.id !== id) continue;
-
     const req = card.requires;
-    if (req === null || req === undefined) return true;
-
+    if (req === null) return true;
     return boostLevel(w, req) > 0;
   }
-
   return false;
 }
