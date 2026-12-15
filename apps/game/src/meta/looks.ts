@@ -9,39 +9,40 @@ export interface LookOption {
 }
 
 export const SIGILS: LookOption[] = [
+
+export const SIGILS: LookOption[] = [
   { id: 'none', name: 'БЕЗ СИГИЛА', level: 0 },
-  { id: 'star', name: 'ЗВЕЗДА', level: 2 },
-  { id: 'twin', name: 'ДВОЙНОЙ КОНТУР', level: 4 },
-  { id: 'diamond', name: 'РОМБ', level: 6 },
-  { id: 'cross', name: 'КРЕСТ', level: 8 },
-  { id: 'arcs', name: 'ДУГИ', level: 10 },
-  { id: 'prism', name: 'ПРИЗМА', level: 12 },
-  { id: 'void', name: 'ПУСТОТНЫЙ', level: 16 },
-  { id: 'crown', name: 'ВЕНЕЦ', level: 20 },
+  { id: 'diamond', name: 'РОМБ', level: 2 },
+  { id: 'cross', name: 'КРЕСТ', level: 4 },
+  { id: 'arcs', name: 'ДУГИ', level: 6 },
+  { id: 'twin', name: 'ДВОЙНОЙ КОНТУР', level: 8 },
+  { id: 'star', name: 'ЗВЕЗДА', level: 10 },
+  { id: 'prism', name: 'ПРИЗМА', level: 13 },
+  { id: 'void', name: 'ПУСТОТНЫЙ', level: 17 },
+  { id: 'crown', name: 'ВЕНЕЦ', level: 22 },
 ];
 
 export const AURAS: LookOption[] = [
   { id: 'none', name: 'БЕЗ ОРЕОЛА', level: 0 },
-  { id: 'pulse', name: 'ПУЛЬС', level: 1 },
-  { id: 'ring', name: 'КОЛЬЦО', level: 3 },
-  { id: 'double', name: 'ДВОЙНОЕ КОЛЬЦО', level: 5 },
-  { id: 'spikes', name: 'ШИПЫ', level: 7 },
-  { id: 'corona', name: 'КОРОНА', level: 9 },
-  { id: 'orbit', name: 'ОРБИТА', level: 11 },
-  { id: 'helix', name: 'СПИРАЛЬ', level: 13 },
-  { id: 'nebula', name: 'НЕБУЛА', level: 15 },
-  { id: 'eclipse', name: 'ЗАТМЕНИЕ', level: 18 },
+  { id: 'ring', name: 'КОЛЬЦО', level: 2 },
+  { id: 'pulse', name: 'ПУЛЬС', level: 4 },
+  { id: 'double', name: 'ДВОЙНОЕ КОЛЬЦО', level: 6 },
+  { id: 'spikes', name: 'ШИПЫ', level: 9 },
+  { id: 'orbit', name: 'ОРБИТА', level: 12 },
+  { id: 'helix', name: 'СПИРАЛЬ', level: 15 },
+  { id: 'nebula', name: 'НЕБУЛА', level: 18 },
+  { id: 'corona', name: 'КОРОНА', level: 21 },
+  { id: 'eclipse', name: 'ЗАТМЕНИЕ', level: 25 },
 ];
 
 export const CORES: LookOption[] = [
   { id: 'dot', name: 'ТОЧКА', level: 0 },
-  { id: 'square', name: 'КВАДРАТ', level: 2 },
-  { id: 'triangle', name: 'ТРЕУГОЛЬНИК', level: 4 },
-  { id: 'ring', name: 'КОЛЬЦО', level: 6 },
-  { id: 'cross', name: 'КРЕСТ', level: 8 },
-  { id: 'hex', name: 'ШЕСТИУГОЛЬНИК', level: 12 },
+  { id: 'square', name: 'КВАДРАТ', level: 3 },
+  { id: 'triangle', name: 'ТРЕУГОЛЬНИК', level: 6 },
+  { id: 'ring', name: 'КОЛЬЦО', level: 9 },
+  { id: 'cross', name: 'КРЕСТ', level: 13 },
+  { id: 'hex', name: 'ШЕСТИУГОЛЬНИК', level: 18 },
 ];
-
 export interface Looks {
   sigil: string;
   aura: string;
