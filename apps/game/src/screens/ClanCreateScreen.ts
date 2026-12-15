@@ -80,8 +80,8 @@ export class ClanCreateScreen {
   private readonly root: HTMLDivElement;
   private readonly body: HTMLDivElement;
   private readonly clan: ClanSystem;
-  private readonly onBack: () => void;
-  private readonly onCreated: () => void;
+  private readonly leave: () => void;
+  private readonly created: () => void;
   private readonly preview: EmblemCanvas;
 
   private name = '';
@@ -89,10 +89,15 @@ export class ClanCreateScreen {
   private emblem: ClanEmblem = defaultEmblem();
   private status = '';
 
-  constructor(host: HTMLElement, clan: ClanSystem, onBack: () => void, onCreated: () => void) {
+  constructor(
+    host: HTMLElement,
+    clan: ClanSystem,
+    onBack: () => void,
+    onCreated: () => void,
+  ) {
     this.clan = clan;
-    this.onBack = onBack;
-    this.onCreated = onCreated;
+    this.leave = onBack;
+    this.created = onCreated;
 
     this.root = document.createElement('div');
     this.root.style.cssText = [
@@ -117,7 +122,7 @@ export class ClanCreateScreen {
     ].join(';');
     back.addEventListener('click', (e) => {
       e.stopPropagation();
-      onBack();
+      this.leave();
     });
 
     const cap = document.createElement('div');
@@ -168,7 +173,6 @@ export class ClanCreateScreen {
       'min-height:12px;margin-bottom:8px;color:rgba(255,0,85,0.85);font:9px/1.3 ui-monospace,monospace';
     this.body.appendChild(status);
 
-    // — Название и тег —
     this.section('НАЗВАНИЕ И ТЕГ');
 
     const nameInput = document.createElement('input');
@@ -195,7 +199,6 @@ export class ClanCreateScreen {
     });
     this.body.appendChild(tagInput);
 
-    // — Форма —
     this.section('ФОРМА');
     const shapes = document.createElement('div');
     shapes.style.cssText = 'display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px';
@@ -211,7 +214,6 @@ export class ClanCreateScreen {
     }
     this.body.appendChild(shapes);
 
-    // — Узор —
     this.section('УЗОР');
     const pats = document.createElement('div');
     pats.style.cssText = 'display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px';
@@ -227,7 +229,6 @@ export class ClanCreateScreen {
     }
     this.body.appendChild(pats);
 
-    // — Цвет, свечение, поворот, шипы —
     this.section('ЦВЕТ И ФОРМА');
 
     this.body.appendChild(
@@ -265,7 +266,6 @@ export class ClanCreateScreen {
       }),
     );
 
-    // — Создать —
     const create = document.createElement('button');
     create.textContent = 'СОЗДАТЬ КЛАН';
     create.style.cssText = [
@@ -283,7 +283,7 @@ export class ClanCreateScreen {
         return;
       }
 
-      this.onCreated();
+      this.created();
     });
     this.body.appendChild(create);
 
