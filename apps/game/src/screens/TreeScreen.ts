@@ -10,8 +10,8 @@ interface Column {
 }
 
 /**
- * Дерево развития: атрибуты сверху, ниже десять колонок-ветвей по
- * десять узлов. Связи — вертикальные линии, купленные светятся.
+ * Дерево развития: атрибуты сверху, ниже десять колонок по десять
+ * узлов. Связи — вертикальные линии, купленные светятся.
  */
 export class TreeScreen {
   private readonly root: HTMLDivElement;
@@ -44,6 +44,7 @@ export class TreeScreen {
     ].join(';');
 
     this.root.appendChild(this.status);
+    host.appendChild(this.root);
   }
 
   setVisible(visible: boolean): void {
