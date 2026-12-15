@@ -1,6 +1,5 @@
 import type { World } from '@vb/sim';
 
-/** Что произошло в мире с прошлой проверки шага. */
 export interface TutorialContext {
   killsGained: boolean;
   cancelledDash: boolean;
@@ -11,17 +10,26 @@ export interface TutorialStep {
   id: string;
   title: string;
   hint: string;
-  /** Текст подсказки системы, показывается один раз при входе в шаг. */
   whisper: string;
-  /** Подготовка арены: спавн нужного врага, чистка лишнего. */
   spawn: boolean;
   done: (w: World, ctx: TutorialContext) => boolean;
 }
 
+function codexSeen(): number {
+  try {
+    const raw = localStorage.getItem('vb.codex.v1');
+    if (raw === null) return 0;
+
+    const parsed = JSON.parse(raw) as { seen?: unknown };
+    return Array.isArray(parsed.seen) ? parsed.seen.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
 /**
- * Девять шагов обучения. Каждый — данные: текст, признак спавна
- * противника и чистое условие завершения. Проходит за две минуты,
- * но не отпускает, пока игрок не сделает действие сам.
+ * Десять шагов обучения. Новое: карточка кодекса за первого встреченного
+ * противника и напоминание, что смерть не сбрасывает прогресс.
  */
 export const TUTORIAL_STEPS: TutorialStep[] = [
   {
@@ -57,8 +65,16 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     done: (_w, c) => c.killsGained,
   },
   {
+    id: 'codex',
+    title: 'ШАГ 5 · КОДЕКС',
+    hint: 'Каждый новый враг попадает в кодекс — там его слабость и награда',
+    whisper: 'Решётка запоминает тех, кого ты встретил. Кодекс подскажет, как бить.',
+    spawn: true,
+    done: () => codexSeen() > 0,
+  },
+  {
     id: 'parry',
-    title: 'ШАГ 5 · ПАРИРОВАНИЕ',
+    title: 'ШАГ 6 · ПАРИРОВАНИЕ',
     hint: 'Коротко тапни, когда сгусток подлетает вплотную',
     whisper: 'Отражённый снаряд летит обратно с тройной силой.',
     spawn: true,
@@ -66,7 +82,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: 'charges',
-    title: 'ШАГ 6 · ЗАРЯДЫ',
+    title: 'ШАГ 7 · ЗАРЯДЫ',
     hint: 'Сделай два рывка подряд — заряды восстанавливаются сами',
     whisper: 'Убийство в рывке возвращает заряд мгновенно.',
     spawn: true,
@@ -74,7 +90,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: 'overdrive',
-    title: 'ШАГ 7 · ПЕРЕГРЕВ',
+    title: 'ШАГ 8 · ПЕРЕГРЕВ',
     hint: 'Не останавливайся: множитель растёт за каждое убийство',
     whisper: 'На высоком множителе Кэш идёт вдвое быстрее.',
     spawn: true,
@@ -82,7 +98,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: 'grains',
-    title: 'ШАГ 8 · ГРАНИ',
+    title: 'ШАГ 9 · ГРАНИ',
     hint: 'Грани фигуры — это здоровье. Потеря грани меняет форму',
     whisper: 'Пятиугольник, квадрат, треугольник, линия, крест.',
     spawn: true,
@@ -90,8 +106,8 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: 'finale',
-    title: 'ШАГ 9 · ГОТОВ',
-    hint: 'Обучение завершено. Смерть не сбрасывает прогресс',
+    title: 'ШАГ 10 · ГОТОВ',
+    hint: 'Смерть не сбрасывает прогресс: рекорды, Биты и достижения остаются',
     whisper: 'Решётка запомнила тебя. Дальше — сам.',
     spawn: false,
     done: () => false,
