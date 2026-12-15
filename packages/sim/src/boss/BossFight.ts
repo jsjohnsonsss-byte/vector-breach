@@ -9,6 +9,7 @@ import { generateObstacles } from '../levels/LevelGen';
 import type { World } from '../core/World';
 
 export const CLAN_BOSS_RADIUS = 70;
+/** Здоровье в обычных единицах; в spawn уходит уже в Q10. */
 export const CLAN_BOSS_HP = 30000;
 export const CLAN_BOSS_SPIN = 90;
 
@@ -16,7 +17,6 @@ const RING_PERIOD = 360;
 const SPREAD_PERIOD = 240;
 const SUMMON_PERIOD = 720;
 const MAX_SUMMONS = 4;
-/** Задержка первой атаки: босс не бьёт сразу на старте. */
 const WARMUP_TICKS = 150;
 
 const dir = new Float64Array(2);
@@ -84,13 +84,14 @@ export function startBossFight(w: World): void {
 
   w.spawnPlayer();
 
+  // Здоровье босса в Q10: 30000 единиц, а не 29.
   const idx = st.spawn(
     KIND_BOSS,
     FACTION_ENEMY,
     w.arenaW >> 1,
     Math.floor(w.arenaH * 0.3),
     fromInt(CLAN_BOSS_RADIUS),
-    CLAN_BOSS_HP,
+    fromInt(CLAN_BOSS_HP),
   );
 
   if (idx >= 0) {
@@ -99,7 +100,6 @@ export function startBossFight(w: World): void {
     st.aiTimer[idx] = WARMUP_TICKS;
   }
 
-  // Ловушки и барьеры зависят от сложности — та же арена, что в забеге.
   generateObstacles(w);
 }
 
@@ -132,7 +132,6 @@ export function updateBossFight(w: World): void {
 
   if (st.aiTimer[boss] > 0) st.aiTimer[boss]--;
 
-  // Атаки начинаются после прогрева и с фазовым сдвигом.
   const warm = w.tick > WARMUP_TICKS;
 
   if (warm && w.tick % RING_PERIOD === 30) {
@@ -193,12 +192,13 @@ export function tickBossFight(w: World): void {
   }
 
   const st = w.store;
-  let bossHp = -1;
+  let bossAlive = false;
+
   for (let i = 0; i < st.capacity; i++) {
-    if (st.alive[i] === 1 && st.kind[i] === KIND_BOSS) bossHp = st.hp[i];
+    if (st.alive[i] === 1 && st.kind[i] === KIND_BOSS) bossAlive = true;
   }
 
-  if (bossHp <= 0 || d.dead) d.bossFightOver = true;
+  if (!bossAlive || d.dead) d.bossFightOver = true;
 }
 
 export function endBossFight(w: World): void {
