@@ -6,6 +6,13 @@ export interface NpcBlock {
   count: number;
 }
 
+/** Текст карты модуля для редактора и админки. */
+export interface CardTextData {
+  name: string;
+  short: string;
+  description?: string;
+}
+
 /** Описание любого противника: архетипа, НПС или босса. */
 export interface EnemyStats {
   id: string;
@@ -17,19 +24,16 @@ export interface EnemyStats {
   cost: number;
   sides: number;
   spin: number;
-  /** С какого сектора появляется. */
+  /** Цвет контура: 0xRRGGBB. */
+  color: number;
   minSector: number;
-  /** По какой сектор включительно. */
   maxSector: number;
   /** Каждая N-я волна. 0 — вне обычных волн. */
   every: number;
   priority: number;
   enabled: boolean;
-  /** Блоки поведения. Пусто у классических архетипов. */
   blocks: NpcBlock[];
-  /** Босс: не участвует в обычных волнах. */
   boss: boolean;
-  /** Описание для кодекса. */
   lore: string;
 }
 
@@ -49,13 +53,6 @@ export interface BalanceNumbers {
   rerollPrice: number;
 }
 
-/** Множители режима: агрессия и доход. */
-export interface ModeParams {
-  aggressionQ: number;
-  cashMulQ: number;
-}
-
-/** Правка карты модулей из админки. */
 export interface CardOverride {
   id: number;
   enabled?: boolean;
