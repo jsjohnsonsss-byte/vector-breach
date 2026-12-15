@@ -116,6 +116,7 @@ export function compileEnemies(raw: unknown): EnemyCompile {
       cost: Math.max(0, num(item['cost'], def.cost)),
       sides,
       spin: num(item['spin'], def.spin),
+      color: clamp(Math.round(num(item['color'], def.color)), 0, 0xffffff),
       minSector,
       maxSector,
       every: clamp(Math.round(num(item['every'], def.every)), 0, 20),
