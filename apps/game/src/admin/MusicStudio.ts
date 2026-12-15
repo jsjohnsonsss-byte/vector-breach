@@ -1,38 +1,29 @@
 import {
   PRESETS,
+  cloneTrack,
   getSharedAudio,
   getTrackLibrary,
   sanitizeTrack,
   stepOn,
-  cloneTrack,
   type TrackDef,
   type Wave,
 } from '@vb/audio';
-import { btn, cardEl, numField, sectionTitle, sliderRow, toggleRow } from './ui';
+import { btn, cardEl, numField, sectionTitle, sliderRow } from '../ui/kit';
 
 const WAVES: Wave[] = ['sine', 'triangle', 'square', 'sawtooth'];
 
-const GRIDS: Array<{ key: keyof TrackDef; label: string }> = [
-  { key: 'kickMask', label: 'БОЧКА' },
-  { key: 'hatMask', label: 'ХЭТ' },
-  { key: 'openHatMask', label: 'ОТКРЫТЫЙ ХЭТ' },
-  { key: 'clapMask', label: 'КЛЭП' },
-  { key: 'arpMask', label: 'АРПЕДЖИО' },
-];
-
-/**
- * Студия: полный конструктор трека. Все поля редактируются, звучит
- * сразу, сохраняется в библиотеку и назначается на сложность.
- */
+/** Конструктор трека: темп, лад, слои, шаги, библиотека. */
 export class MusicStudio {
   private readonly root: HTMLDivElement;
   private track: TrackDef;
   private status = '';
-  private statusColor = 'rgba(191,239,245,0.4)';
+  private statusOk = true;
 
   constructor() {
     const lib = getTrackLibrary();
-    this.track = lib.find(lib.assignedId(lib.activeDifficulty)) ?? cloneTrack(PRESETS[0]);
+    const assigned = lib.assignedId(lib.activeDifficulty);
+    const found = assigned === '' ? null : lib.find(assigned);
+    this.track = found === null ? cloneTrack(PRESETS[0]) : cloneTrack(found);
     this.root = document.createElement('div');
   }
 
@@ -41,17 +32,13 @@ export class MusicStudio {
     this.render();
   }
 
-  private audio() {
-    return getSharedAudio();
-  }
-
   private say(text: string, ok: boolean): void {
     this.status = text;
-    this.statusColor = ok ? 'rgba(0,255,156,0.8)' : 'rgba(255,0,85,0.8)';
+    this.statusOk = ok;
     this.render();
   }
 
-  private touch(): void {
+  private fix(): void {
     this.track = sanitizeTrack(this.track);
   }
 
@@ -61,8 +48,8 @@ export class MusicStudio {
     const t = this.track;
 
     const head = cardEl('ТЕКУЩИЙ ТРЕК');
-    const nameRow = document.createElement('div');
-    nameRow.style.cssText = 'display:flex;gap:6px;align-items:center';
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:6px;align-items:center';
 
     const nameInput = document.createElement('input');
     nameInput.type = 'text';
@@ -78,21 +65,21 @@ export class MusicStudio {
       this.track.name = nameInput.value.slice(0, 28);
     });
 
-    const playFull = document.createElement('button');
-    playFull.textContent = '▶ ВСЁ';
-    playFull.style.cssText = [
+    const play = document.createElement('button');
+    play.textContent = '▶ ВСЁ';
+    play.style.cssText = [
       'padding:8px 10px', 'border-radius:7px', 'background:transparent',
       'border:1px solid rgba(0,255,156,0.6)', 'color:#00FF9C',
       'font:700 9px/1 ui-monospace,monospace', 'cursor:pointer',
     ].join(';');
-    playFull.addEventListener('click', (e) => {
+    play.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.audio()?.previewTrack(this.track);
+      getSharedAudio()?.previewTrack(this.track);
     });
 
-    nameRow.appendChild(nameInput);
-    nameRow.appendChild(playFull);
-    head.appendChild(nameRow);
+    row.appendChild(nameInput);
+    row.appendChild(play);
+    head.appendChild(row);
 
     const meta = document.createElement('div');
     meta.textContent = `${t.custom ? 'СВОЯ СБОРКА' : 'ПРЕСЕТ'} · ${t.id}`;
@@ -103,81 +90,79 @@ export class MusicStudio {
 
     this.root.appendChild(sectionTitle('ТЕМП И ЛАД'));
     const tempo = cardEl();
-    tempo.appendChild(numField('BPM', t.bpm, 40, 200, 1, (v) => { t.bpm = v; this.touch(); }));
-    tempo.appendChild(numField('Корень, полутоны', t.root, -24, 24, 1, (v) => { t.root = v; this.touch(); }));
-    tempo.appendChild(numField('Лад (0 пента, 1 фриг, 2 дор, 3 гарм)', t.scale, 0, 3, 1, (v) => { t.scale = v; this.touch(); }));
-    tempo.appendChild(numField('Свинг, %', t.swing, 0, 60, 2, (v) => { t.swing = v; this.touch(); }));
-    tempo.appendChild(numField('Расстройка, центы', t.detune, 0, 45, 1, (v) => { t.detune = v; this.touch(); }));
-    tempo.appendChild(numField('Затухание, ×10', Math.round(t.decay * 10), 3, 30, 1, (v) => { t.decay = v / 10; this.touch(); }));
-    tempo.appendChild(numField('Октава арпеджио', t.arpOctave, 1, 4, 1, (v) => { t.arpOctave = v; this.touch(); }));
-    tempo.appendChild(numField('Рисунок арпеджио 0…3', t.arpPattern, 0, 3, 1, (v) => { t.arpPattern = v; this.touch(); }));
-    tempo.appendChild(numField('Голос подложки 0…2', t.padVoicing, 0, 2, 1, (v) => { t.padVoicing = v; this.touch(); }));
-    tempo.appendChild(numField('Голос ведомой 0…2', t.leadMode, 0, 2, 1, (v) => { t.leadMode = v; this.touch(); }));
-    tempo.appendChild(numField('Дребезг хэтов, ×10', Math.round(t.hatDrive * 10), 2, 25, 1, (v) => { t.hatDrive = v / 10; this.touch(); }));
+
+    tempo.appendChild(numField('BPM', t.bpm, 40, 200, 1, (v) => { t.bpm = v; this.fix(); }));
+    tempo.appendChild(numField('Корень, полутоны', t.root, -24, 24, 1, (v) => { t.root = v; this.fix(); }));
+    tempo.appendChild(numField('Лад 0…3', t.scale, 0, 3, 1, (v) => { t.scale = v; this.fix(); }));
+    tempo.appendChild(numField('Свинг, %', t.swing, 0, 60, 2, (v) => { t.swing = v; this.fix(); }));
+    tempo.appendChild(numField('Расстройка, центы', t.detune, 0, 45, 1, (v) => { t.detune = v; this.fix(); }));
+    tempo.appendChild(numField('Затухание, ×10', Math.round(t.decay * 10), 3, 30, 1, (v) => { t.decay = v / 10; this.fix(); }));
+    tempo.appendChild(numField('Октава арпеджио', t.arpOctave, 1, 4, 1, (v) => { t.arpOctave = v; this.fix(); }));
+    tempo.appendChild(numField('Рисунок арпеджио 0…3', t.arpPattern, 0, 3, 1, (v) => { t.arpPattern = v; this.fix(); }));
+    tempo.appendChild(numField('Голос подложки 0…2', t.padVoicing, 0, 2, 1, (v) => { t.padVoicing = v; this.fix(); }));
+    tempo.appendChild(numField('Голос ведомой 0…2', t.leadMode, 0, 2, 1, (v) => { t.leadMode = v; this.fix(); }));
+    tempo.appendChild(numField('Дребезг хэтов, ×10', Math.round(t.hatDrive * 10), 2, 25, 1, (v) => { t.hatDrive = v / 10; this.fix(); }));
     this.root.appendChild(tempo);
 
     this.root.appendChild(sectionTitle('СЛОИ'));
-    this.root.appendChild(this.layer('БАС', t.bassGain, t.bassWave, t.bassCutoff, 'bass'));
-    this.root.appendChild(this.layer('АРПЕДЖИО', t.arpGain, t.arpWave, t.arpCutoff, 'arp'));
-    this.root.appendChild(this.layer('ПОДЛОЖКА', t.padGain, t.padWave, t.padCutoff, 'pad'));
-    this.root.appendChild(this.layer('ВЕДОМАЯ', t.leadGain, t.leadWave, t.leadCutoff, 'lead'));
+    this.root.appendChild(this.layer('БАС', 'bass'));
+    this.root.appendChild(this.layer('АРПЕДЖИО', 'arp'));
+    this.root.appendChild(this.layer('ПОДЛОЖКА', 'pad'));
+    this.root.appendChild(this.layer('ВЕДОМАЯ', 'lead'));
 
     const drums = cardEl('УДАРНЫЕ');
     drums.appendChild(
       sliderRow('Громкость', 0, 60, 1, Math.round(t.drumsGain * 100), (v) => `${v}%`, (v) => {
         t.drumsGain = v / 100;
-        this.touch();
+        this.fix();
       }),
     );
     this.root.appendChild(drums);
 
     this.root.appendChild(sectionTitle('ШАГИ'));
-    for (const g of GRIDS) {
-      this.root.appendChild(this.grid(g.label, g.key));
-    }
+    this.root.appendChild(this.grid('БОЧКА', () => t.kickMask, (m) => { t.kickMask = m; }));
+    this.root.appendChild(this.grid('ХЭТ', () => t.hatMask, (m) => { t.hatMask = m; }));
+    this.root.appendChild(this.grid('ОТКРЫТЫЙ ХЭТ', () => t.openHatMask, (m) => { t.openHatMask = m; }));
+    this.root.appendChild(this.grid('КЛЭП', () => t.clapMask, (m) => { t.clapMask = m; }));
+    this.root.appendChild(this.grid('АРПЕДЖИО', () => t.arpMask, (m) => { t.arpMask = m; }));
 
     this.root.appendChild(sectionTitle('БИБЛИОТЕКА'));
+    const presets = cardEl('ПРЕСЕТЫ');
+    for (const p of PRESETS) presets.appendChild(this.libRow(p.name, p.id, false));
+    this.root.appendChild(presets);
 
-    const libCard = cardEl();
-    for (const p of PRESETS) {
-      libCard.appendChild(
-        this.libRow(p.name, p.id, false),
-      );
-    }
-    this.root.appendChild(libCard);
-
-    if (lib.customCount() > 0) {
-      const own = cardEl('ВАШИ СБОРКИ');
-      for (const c of lib.all().filter((x) => x.custom)) {
-        own.appendChild(this.libRow(c.name, c.id, true));
-      }
-      this.root.appendChild(own);
+    const own = lib.all().filter((x) => x.custom);
+    if (own.length > 0) {
+      const box = cardEl('ВАШИ СБОРКИ');
+      for (const c of own) box.appendChild(this.libRow(c.name, c.id, true));
+      this.root.appendChild(box);
     }
 
-    const actions = cardEl('ДЕЙСТВИЯ');
+    this.root.appendChild(sectionTitle('ДЕЙСТВИЯ'));
+    const actions = cardEl();
 
-    const saveBtn = btn('СОХРАНИТЬ В БИБЛИОТЕКУ', () => {
+    const save = btn('СОХРАНИТЬ В БИБЛИОТЕКУ', () => {
       const saved = lib.saveCustom(this.track);
       this.track = saved;
       this.say(`сохранено: ${saved.name}`, true);
     }, { width: '100%' });
-    actions.appendChild(saveBtn);
+    actions.appendChild(save);
 
-    const assignBtn = btn('НАЗНАЧИТЬ НА АКТИВНУЮ СЛОЖНОСТЬ', () => {
+    const assign = btn('НАЗНАЧИТЬ НА АКТИВНУЮ СЛОЖНОСТЬ', () => {
       const saved = lib.saveCustom(this.track);
       this.track = saved;
       lib.assign(lib.activeDifficulty, saved.id);
-      this.audio()?.applyLibraryTrack(true);
+      getSharedAudio()?.applyLibraryTrack(true);
       this.say(`назначено на сложность ${lib.activeDifficulty}`, true);
     }, { width: '100%' });
-    assignBtn.style.marginTop = '7px';
-    actions.appendChild(assignBtn);
+    assign.style.marginTop = '7px';
+    actions.appendChild(assign);
 
     if (this.track.custom) {
       const del = btn('УДАЛИТЬ ИЗ БИБЛИОТЕКИ', () => {
         const ok = lib.deleteCustom(this.track.id);
-        this.say(ok ? 'удалено' : 'нечего удалять', ok);
         if (ok) this.track = cloneTrack(PRESETS[0]);
+        this.say(ok ? 'удалено' : 'нечего удалять', ok);
       }, { danger: true, width: '100%' });
       del.style.marginTop = '7px';
       actions.appendChild(del);
@@ -188,23 +173,20 @@ export class MusicStudio {
     const status = document.createElement('div');
     status.textContent = this.status;
     status.style.cssText = [
-      'margin-top:10px', `color:${this.statusColor}`,
-      'font:9px/1.4 ui-monospace,monospace;min-height:12px',
+      'margin-top:10px', 'min-height:12px',
+      `color:${this.statusOk ? 'rgba(0,255,156,0.8)' : 'rgba(255,0,85,0.8)'}`,
+      'font:9px/1.4 ui-monospace,monospace',
     ].join(';');
     this.root.appendChild(status);
-
-    void toggleField;
   }
 
-  private layer(
-    label: string,
-    gain: number,
-    wave: Wave,
-    cutoff: number,
-    id: 'bass' | 'arp' | 'pad' | 'lead',
-  ): HTMLDivElement {
-    const box = cardEl(label);
+  private layer(label: string, id: 'bass' | 'arp' | 'pad' | 'lead'): HTMLDivElement {
     const t = this.track;
+    const box = cardEl(label);
+
+    const gain = id === 'bass' ? t.bassGain : id === 'arp' ? t.arpGain : id === 'pad' ? t.padGain : t.leadGain;
+    const wave = id === 'bass' ? t.bassWave : id === 'arp' ? t.arpWave : id === 'pad' ? t.padWave : t.leadWave;
+    const cut = id === 'bass' ? t.bassCutoff : id === 'arp' ? t.arpCutoff : id === 'pad' ? t.padCutoff : t.leadCutoff;
 
     box.appendChild(
       sliderRow('Громкость', 0, 45, 1, Math.round(gain * 100), (v) => `${v}%`, (v) => {
@@ -213,17 +195,17 @@ export class MusicStudio {
         else if (id === 'arp') t.arpGain = g;
         else if (id === 'pad') t.padGain = g;
         else t.leadGain = g;
-        this.touch();
+        this.fix();
       }),
     );
 
     box.appendChild(
-      numField('Срез, Гц', Math.round(cutoff), 60, 8000, 20, (v) => {
+      numField('Срез, Гц', Math.round(cut), 60, 8000, 20, (v) => {
         if (id === 'bass') t.bassCutoff = v;
         else if (id === 'arp') t.arpCutoff = v;
         else if (id === 'pad') t.padCutoff = v;
         else t.leadCutoff = v;
-        this.touch();
+        this.fix();
       }),
     );
 
@@ -263,7 +245,7 @@ export class MusicStudio {
     ].join(';');
     play.addEventListener('click', (e) => {
       e.stopPropagation();
-      const audio = this.audio();
+      const audio = getSharedAudio();
       if (audio === null) return;
       audio.setTrack(this.track);
       audio.preview(id);
@@ -273,10 +255,13 @@ export class MusicStudio {
     return box;
   }
 
-  private grid(label: string, key: keyof TrackDef): HTMLDivElement {
+  private grid(
+    label: string,
+    get: () => number,
+    set: (mask: number) => void,
+  ): HTMLDivElement {
     const box = cardEl(label);
-    const t = this.track;
-    const mask = typeof t[key] === 'number' ? (t[key] as number) : 0;
+    const mask = get();
 
     const wrap = document.createElement('div');
     wrap.style.cssText = 'display:grid;grid-template-columns:repeat(16,1fr);gap:2px';
@@ -294,8 +279,7 @@ export class MusicStudio {
       ].join(';');
       b.addEventListener('click', (e) => {
         e.stopPropagation();
-        const cur = typeof t[key] === 'number' ? (t[key] as number) : 0;
-        (t[key] as number) = cur ^ (1 << i);
+        set(get() ^ (1 << i));
         this.render();
       });
       wrap.appendChild(b);
@@ -329,8 +313,7 @@ export class MusicStudio {
     ].join(';');
     load.addEventListener('click', (e) => {
       e.stopPropagation();
-      const lib = getTrackLibrary();
-      const found = lib.find(id);
+      const found = getTrackLibrary().find(id);
       if (found === null) return;
       this.track = cloneTrack(found);
       this.say(`загружено: ${found.name}`, true);
