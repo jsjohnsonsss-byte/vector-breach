@@ -1,210 +1,317 @@
-import type { ClanSystem } from '../clan/ClanSystem';
 import {
-  CLAN_MIN_LEVEL,
   CLAN_NAME_MAX,
+  CLAN_NAME_MIN,
   CLAN_TAG_MAX,
+  CLAN_TAG_MIN,
+  type ClanSystem,
 } from '../clan/ClanSystem';
-import { drawEmblem, randomEmblem } from '../clan/EmblemCanvas';
+import {
+  EMBLEM_PATTERNS,
+  EMBLEM_PATTERN_NAMES,
+  EMBLEM_SHAPES,
+  EMBLEM_SHAPE_NAMES,
+  EmblemCanvas,
+  defaultEmblem,
+  normalizeEmblem,
+} from '../clan/EmblemCanvas';
 import type { ClanEmblem } from '../clan/ClanTypes';
-import { t } from '../ui/i18n';
 
-/** Создание клана: название, тег, генератор эмблемы с предпросмотром. */
+function chip(label: string, active: boolean, onTap: () => void): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.style.cssText = [
+    'flex:1 0 30%', 'padding:8px 4px', 'border-radius:6px', 'cursor:pointer',
+    'background:transparent',
+    `border:1px solid ${active ? 'rgba(180,75,255,0.8)' : 'rgba(191,239,245,0.16)'}`,
+    `color:${active ? '#B44BFF' : 'rgba(191,239,245,0.55)'}`,
+    'font:700 8px/1 ui-monospace,monospace', 'letter-spacing:0.06em',
+  ].join(';');
+  b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    onTap();
+  });
+  return b;
+}
+
+function slider(
+  label: string,
+  min: number,
+  max: number,
+  step: number,
+  value: number,
+  fmt: (v: number) => string,
+  onInput: (v: number) => void,
+): HTMLDivElement {
+  const row = document.createElement('div');
+  row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:7px 0';
+
+  const name = document.createElement('div');
+  name.textContent = label;
+  name.style.cssText = 'flex:1;color:rgba(191,239,245,0.7);font:9px/1.3 ui-monospace,monospace';
+
+  const input = document.createElement('input');
+  input.type = 'range';
+  input.min = String(min);
+  input.max = String(max);
+  input.step = String(step);
+  input.value = String(value);
+  input.style.cssText = 'flex:1;accent-color:#B44BFF;height:20px';
+  input.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+  const val = document.createElement('span');
+  val.textContent = fmt(value);
+  val.style.cssText =
+    'min-width:42px;text-align:right;color:#B44BFF;font:700 9px/1 ui-monospace,monospace';
+
+  input.addEventListener('input', () => {
+    const v = Number(input.value);
+    val.textContent = fmt(v);
+    onInput(v);
+  });
+
+  row.appendChild(name);
+  row.appendChild(input);
+  row.appendChild(val);
+  return row;
+}
+
+/** Создание клана: название, тег и эмблема с живым предпросмотром. */
 export class ClanCreateScreen {
   private readonly root: HTMLDivElement;
-  private readonly system: ClanSystem;
-  private readonly onCreate: () => void;
+  private readonly body: HTMLDivElement;
+  private readonly clan: ClanSystem;
+  private readonly onBack: () => void;
+  private readonly onCreated: () => void;
+  private readonly preview: EmblemCanvas;
 
-  private nameInput!: HTMLInputElement;
-  private tagInput!: HTMLInputElement;
-  private canvas!: HTMLCanvasElement;
-  private note!: HTMLDivElement;
-  private emblem: ClanEmblem = randomEmblem(Date.now() >>> 0);
+  private name = '';
+  private tag = '';
+  private emblem: ClanEmblem = defaultEmblem();
+  private status = '';
 
-  constructor(host: HTMLElement, system: ClanSystem, onBack: () => void, onCreate: () => void) {
-    this.system = system;
-    this.onCreate = onCreate;
+  constructor(host: HTMLElement, clan: ClanSystem, onBack: () => void, onCreated: () => void) {
+    this.clan = clan;
+    this.onBack = onBack;
+    this.onCreated = onCreated;
 
     this.root = document.createElement('div');
     this.root.style.cssText = [
       'position:fixed', 'inset:0', 'display:none', 'flex-direction:column',
-      'background:rgba(5,5,8,0.97)', 'z-index:9991',
+      'background:rgba(4,6,10,0.98)', 'z-index:9991',
       'font-family:ui-monospace,monospace', 'color:#9fe9f2', 'pointer-events:auto',
     ].join(';');
 
     const head = document.createElement('div');
     head.style.cssText = [
-      'display:flex', 'align-items:center', 'gap:12px',
-      'padding:calc(12px + env(safe-area-inset-top)) 16px 12px',
-      'border-bottom:1px solid rgba(0,243,255,0.18)',
+      'display:flex', 'align-items:center', 'gap:10px',
+      'padding:calc(12px + env(safe-area-inset-top)) 14px 10px',
+      'border-bottom:1px solid rgba(180,75,255,0.2)',
     ].join(';');
 
     const back = document.createElement('button');
-    back.textContent = t('back');
+    back.textContent = 'НАЗАД';
     back.style.cssText = [
-      'padding:8px 14px', 'border-radius:7px', 'background:transparent',
+      'padding:8px 11px', 'border-radius:7px', 'background:transparent',
       'border:1px solid rgba(0,243,255,0.45)', 'color:#00F3FF',
-      'font:700 12px/1 ui-monospace,monospace', 'letter-spacing:0.14em', 'cursor:pointer',
+      'font:700 10px/1 ui-monospace,monospace', 'letter-spacing:0.12em', 'cursor:pointer',
     ].join(';');
-    back.addEventListener('pointerdown', (e) => {
+    back.addEventListener('click', (e) => {
       e.stopPropagation();
       onBack();
     });
 
-    const caption = document.createElement('div');
-    caption.textContent = 'СОЗДАНИЕ КЛАНА';
-    caption.style.cssText = 'font:700 13px/1 ui-monospace,monospace;letter-spacing:0.18em';
+    const cap = document.createElement('div');
+    cap.textContent = 'СОЗДАНИЕ КЛАНА';
+    cap.style.cssText =
+      'flex:1;font:700 12px/1 ui-monospace,monospace;letter-spacing:0.18em;color:#B44BFF';
 
     head.appendChild(back);
-    head.appendChild(caption);
+    head.appendChild(cap);
 
-    const body = document.createElement('div');
-    body.style.cssText = [
+    const stage = document.createElement('div');
+    stage.style.cssText =
+      'display:flex;justify-content:center;padding:8px 0 4px;flex-shrink:0';
+
+    this.preview = new EmblemCanvas(stage, 140);
+
+    this.body = document.createElement('div');
+    this.body.style.cssText = [
       'flex:1', 'overflow-y:auto',
-      'padding:16px 16px calc(24px + env(safe-area-inset-bottom))',
+      'padding:8px 16px calc(22px + env(safe-area-inset-bottom))',
       '-webkit-overflow-scrolling:touch',
     ].join(';');
 
-    body.appendChild(this.buildForm());
-
     this.root.appendChild(head);
-    this.root.appendChild(body);
+    this.root.appendChild(stage);
+    this.root.appendChild(this.body);
     host.appendChild(this.root);
+
+    this.preview.setEmblem(this.emblem);
   }
 
   setVisible(visible: boolean): void {
-    if (visible) {
-      this.emblem = randomEmblem(Date.now() >>> 0);
-      this.nameInput.value = '';
-      this.tagInput.value = '';
-      this.draw();
-      this.note.textContent = this.system.canCreate()
-        ? `требуется ${CLAN_MIN_LEVEL}-й уровень · создание бесплатно в локальном режиме`
-        : `нужен ${CLAN_MIN_LEVEL}-й уровень аккаунта`;
-    }
     this.root.style.display = visible ? 'flex' : 'none';
+    this.preview.setVisible(visible);
+
+    if (visible) {
+      this.status = '';
+      this.render();
+    }
   }
 
-  private buildForm(): HTMLDivElement {
-    const wrap = document.createElement('div');
+  private render(): void {
+    this.body.textContent = '';
 
-    const preview = document.createElement('div');
-    preview.style.cssText = 'display:flex;justify-content:center;margin-bottom:14px';
+    const status = document.createElement('div');
+    status.textContent = this.status;
+    status.style.cssText =
+      'min-height:12px;margin-bottom:8px;color:rgba(255,0,85,0.85);font:9px/1.3 ui-monospace,monospace';
+    this.body.appendChild(status);
 
-    this.canvas = document.createElement('canvas');
-    preview.appendChild(this.canvas);
+    // — Название и тег —
+    this.section('НАЗВАНИЕ И ТЕГ');
 
-    const rowName = this.labeled('НАЗВАНИЕ');
-    this.nameInput = document.createElement('input');
-    this.nameInput.type = 'text';
-    this.nameInput.maxLength = CLAN_NAME_MAX;
-    this.nameInput.placeholder = 'НОЧНОЙ ПРОТОКОЛ';
-    rowName.appendChild(this.inputEl(this.nameInput));
-
-    const rowTag = this.labeled('ТЕГ (2–5)');
-    this.tagInput = document.createElement('input');
-    this.tagInput.type = 'text';
-    this.tagInput.maxLength = CLAN_TAG_MAX;
-    this.tagInput.placeholder = 'VBR';
-    this.tagInput.addEventListener('input', () => {
-      this.tagInput.value = this.tagInput.value.toUpperCase().replace(/[^A-Z0-9А-ЯЁ]/g, '');
+    const nameInput = document.createElement('input');
+    nameInput.type = 'text';
+    nameInput.placeholder = `название ${CLAN_NAME_MIN}–${CLAN_NAME_MAX}`;
+    nameInput.value = this.name;
+    nameInput.maxLength = CLAN_NAME_MAX;
+    nameInput.style.cssText = this.inputStyle();
+    nameInput.addEventListener('pointerdown', (e) => e.stopPropagation());
+    nameInput.addEventListener('input', () => {
+      this.name = nameInput.value;
     });
-    rowTag.appendChild(this.inputEl(this.tagInput));
+    this.body.appendChild(nameInput);
 
-    const emblemRow = document.createElement('div');
-    emblemRow.style.cssText = 'display:flex;gap:8px;margin-top:12px';
+    const tagInput = document.createElement('input');
+    tagInput.type = 'text';
+    tagInput.placeholder = `тег ${CLAN_TAG_MIN}–${CLAN_TAG_MAX}`;
+    tagInput.value = this.tag;
+    tagInput.maxLength = CLAN_TAG_MAX;
+    tagInput.style.cssText = this.inputStyle();
+    tagInput.addEventListener('pointerdown', (e) => e.stopPropagation());
+    tagInput.addEventListener('input', () => {
+      this.tag = tagInput.value.toUpperCase();
+    });
+    this.body.appendChild(tagInput);
 
-    emblemRow.appendChild(
-      this.smallButton('ЭМБЛЕМА', () => {
-        this.emblem = randomEmblem((Math.random() * 0xffffffff) >>> 0);
-        this.draw();
+    // — Форма —
+    this.section('ФОРМА');
+    const shapes = document.createElement('div');
+    shapes.style.cssText = 'display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px';
+
+    for (const s of EMBLEM_SHAPES) {
+      shapes.appendChild(
+        chip(EMBLEM_SHAPE_NAMES[s], this.emblem.shape === s, () => {
+          this.emblem = normalizeEmblem({ ...this.emblem, shape: s });
+          this.preview.setEmblem(this.emblem);
+          this.render();
+        }),
+      );
+    }
+    this.body.appendChild(shapes);
+
+    // — Узор —
+    this.section('УЗОР');
+    const pats = document.createElement('div');
+    pats.style.cssText = 'display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px';
+
+    for (const p of EMBLEM_PATTERNS) {
+      pats.appendChild(
+        chip(EMBLEM_PATTERN_NAMES[p], this.emblem.pattern === p, () => {
+          this.emblem = normalizeEmblem({ ...this.emblem, pattern: p });
+          this.preview.setEmblem(this.emblem);
+          this.render();
+        }),
+      );
+    }
+    this.body.appendChild(pats);
+
+    // — Цвет, свечение, поворот, шипы —
+    this.section('ЦВЕТ И ФОРМА');
+
+    this.body.appendChild(
+      slider('Оттенок', 0, 360, 5, this.emblem.hue, (v) => `${v}°`, (v) => {
+        this.emblem = normalizeEmblem({ ...this.emblem, hue: v });
+        this.preview.setEmblem(this.emblem);
       }),
     );
 
-    emblemRow.appendChild(
-      this.smallButton('ОТТЕНОК', () => {
-        this.emblem = { ...this.emblem, hue: (this.emblem.hue + 27) % 360 };
-        this.draw();
+    this.body.appendChild(
+      slider('Свечение', 15, 100, 5, this.emblem.glow, (v) => `${v}%`, (v) => {
+        this.emblem = normalizeEmblem({ ...this.emblem, glow: v });
+        this.preview.setEmblem(this.emblem);
       }),
     );
 
-    emblemRow.appendChild(
-      this.smallButton('ПОВОРОТ', () => {
-        this.emblem = { ...this.emblem, rotation: (this.emblem.rotation + 15) % 360 };
-        this.draw();
+    this.body.appendChild(
+      slider('Поворот', 0, 360, 15, this.emblem.rotation, (v) => `${v}°`, (v) => {
+        this.emblem = normalizeEmblem({ ...this.emblem, rotation: v });
+        this.preview.setEmblem(this.emblem);
       }),
     );
 
-    this.note = document.createElement('div');
-    this.note.style.cssText =
-      'margin-top:14px;color:rgba(191,239,245,0.45);font:10px/1.5 ui-monospace,monospace';
+    this.body.appendChild(
+      slider('Шипы', 0, 12, 1, this.emblem.spikes, (v) => `${v}`, (v) => {
+        this.emblem = normalizeEmblem({ ...this.emblem, spikes: v });
+        this.preview.setEmblem(this.emblem);
+      }),
+    );
 
+    this.body.appendChild(
+      slider('Кольца', 0, 6, 1, this.emblem.rings, (v) => `${v}`, (v) => {
+        this.emblem = normalizeEmblem({ ...this.emblem, rings: v });
+        this.preview.setEmblem(this.emblem);
+      }),
+    );
+
+    // — Создать —
     const create = document.createElement('button');
     create.textContent = 'СОЗДАТЬ КЛАН';
     create.style.cssText = [
-      'width:100%', 'margin-top:14px', 'padding:13px', 'border-radius:9px',
-      'background:transparent', 'border:1.5px solid rgba(0,243,255,0.8)',
-      'color:#00F3FF', 'font:700 12px/1 ui-monospace,monospace',
-      'letter-spacing:0.16em', 'cursor:pointer',
+      'width:100%', 'margin-top:12px', 'padding:13px', 'border-radius:9px',
+      'background:transparent', 'border:1.5px solid rgba(180,75,255,0.8)', 'color:#B44BFF',
+      'font:700 11px/1 ui-monospace,monospace', 'letter-spacing:0.14em', 'cursor:pointer',
     ].join(';');
-    create.addEventListener('pointerdown', (e) => {
+    create.addEventListener('click', (e) => {
       e.stopPropagation();
-      const err = this.system.create(this.nameInput.value, this.tagInput.value, this.emblem);
-      if (err.length > 0) {
-        this.note.textContent = err;
+      const msg = this.clan.create(this.name, this.tag, this.emblem);
+
+      if (msg.length > 0) {
+        this.status = msg;
+        this.render();
         return;
       }
-      this.onCreate();
-    });
 
-    wrap.appendChild(preview);
-    wrap.appendChild(rowName);
-    wrap.appendChild(rowTag);
-    wrap.appendChild(emblemRow);
-    wrap.appendChild(this.note);
-    wrap.appendChild(create);
-    return wrap;
+      this.onCreated();
+    });
+    this.body.appendChild(create);
+
+    const note = document.createElement('div');
+    note.textContent =
+      'Эмблему может менять только глава и заместитель. Все правки фиксируются в журнале клана.';
+    note.style.cssText =
+      'margin-top:10px;color:rgba(191,239,245,0.3);font:8px/1.5 ui-monospace,monospace';
+    this.body.appendChild(note);
   }
 
-  private labeled(text: string): HTMLDivElement {
+  private inputStyle(): string {
+    return [
+      'width:100%', 'box-sizing:border-box', 'padding:10px 12px',
+      'margin-bottom:6px', 'border-radius:8px',
+      'background:rgba(0,10,14,0.92)', 'border:1px solid rgba(180,75,255,0.25)',
+      'color:#BFEFF5', 'font:700 11px/1.2 ui-monospace,monospace',
+      'outline:none', 'letter-spacing:0.06em',
+    ].join(';');
+  }
+
+  private section(text: string): void {
     const el = document.createElement('div');
-    el.style.cssText = 'margin-top:12px';
-
-    const cap = document.createElement('div');
-    cap.textContent = text;
-    cap.style.cssText =
-      'margin-bottom:6px;color:rgba(191,239,245,0.55);font:9px/1 ui-monospace,monospace;letter-spacing:0.16em';
-
-    el.appendChild(cap);
-    return el;
-  }
-
-  private inputEl(input: HTMLInputElement): HTMLInputElement {
-    input.style.cssText = [
-      'width:100%', 'box-sizing:border-box', 'padding:10px 12px', 'border-radius:8px',
-      'background:rgba(0,10,14,0.9)', 'border:1px solid rgba(0,243,255,0.3)',
-      'color:#BFEFF5', 'font:12px/1.2 ui-monospace,monospace', 'outline:none',
-      'letter-spacing:0.06em',
+    el.textContent = text;
+    el.style.cssText = [
+      'margin:10px 0 7px', 'color:rgba(180,75,255,0.75)',
+      'font:700 9px/1.2 ui-monospace,monospace', 'letter-spacing:0.18em',
     ].join(';');
-    input.addEventListener('pointerdown', (e) => e.stopPropagation());
-    return input;
-  }
-
-  private smallButton(label: string, onTap: () => void): HTMLButtonElement {
-    const b = document.createElement('button');
-    b.textContent = label;
-    b.style.cssText = [
-      'flex:1', 'padding:10px 6px', 'border-radius:7px', 'background:transparent',
-      'border:1px solid rgba(0,243,255,0.35)', 'color:rgba(191,239,245,0.8)',
-      'font:700 9px/1 ui-monospace,monospace', 'letter-spacing:0.1em', 'cursor:pointer',
-    ].join(';');
-    b.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
-      onTap();
-    });
-    return b;
-  }
-
-  private draw(): void {
-    drawEmblem(this.canvas, this.emblem, 132);
+    this.body.appendChild(el);
   }
 }
