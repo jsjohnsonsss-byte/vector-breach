@@ -11,7 +11,7 @@ import {
   saveModeOverride,
   type ModeOverridePatch,
 } from '@vb/sim';
-import { actionButton, card, panel, title } from './ui';
+import { actionButton, card, title } from './ui';
 
 interface NpcItem {
   id: string;
