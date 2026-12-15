@@ -1,10 +1,9 @@
 import type { World } from '@vb/sim';
-import { DEATH_LOCK_TICKS } from '@vb/sim';
+import { deathLockTicks } from '@vb/sim';
 import { t } from './i18n';
 import { lockInput } from './InputLock';
 
 const CASH_PER_BIT = 40;
-
 const FADE_TITLE = 30;
 const FADE_STATS = 26;
 const STATS_DELAY = 22;
@@ -15,42 +14,39 @@ export interface DeathActions {
 }
 
 /**
- * Экран результатов. Показывается сам, пока run.dead или run.victory.
- * Текст идёт по шагам, кнопки открываются после замка рестарта.
- * Появление ставит блокировку ввода, чтобы тап, которым игрок умер,
- * не попал в кнопки этого же экрана.
+ * Экран результатов: победа или провал, сводка, кнопки после замка.
+ * Появление ставит блокировку ввода, чтобы тап со арены не попал в кнопки.
  */
 export class DeathOverlay {
   private readonly root: HTMLDivElement;
   private readonly title: HTMLDivElement;
+  private readonly subtitle: HTMLDivElement;
   private readonly stats: HTMLDivElement;
   private readonly hint: HTMLDivElement;
   private readonly actions: HTMLDivElement;
 
   private visible = false;
   private lastStats = '';
+  private lastMode = -1;
 
   constructor(host: HTMLElement, handlers: DeathActions) {
     this.root = document.createElement('div');
     this.root.style.cssText = [
       'position:fixed', 'inset:0', 'display:none', 'flex-direction:column',
       'align-items:center', 'justify-content:center', 'text-align:center',
-      'pointer-events:none', 'z-index:9994',
-      'font-family:ui-monospace,monospace',
+      'pointer-events:none', 'z-index:9994', 'font-family:ui-monospace,monospace',
       'background:radial-gradient(circle at 50% 45%, rgba(255,0,85,0.16), rgba(5,5,8,0.92) 72%)',
     ].join(';');
 
     this.title = document.createElement('div');
-    this.title.textContent = 'ВЗЛОМ ПРОВАЛЕН';
     this.title.style.cssText = [
-      'color:#FF0055', 'font:700 23px/1.25 ui-monospace,monospace',
+      'color:#FF0055', 'font:700 22px/1.25 ui-monospace,monospace',
       'letter-spacing:0.14em', 'text-shadow:0 0 16px rgba(255,0,85,0.7)',
       'padding:0 16px', 'opacity:0', 'transition:opacity 220ms linear',
     ].join(';');
 
-    const sub = document.createElement('div');
-    sub.textContent = 'ROOT ACCESS DENIED';
-    sub.style.cssText = [
+    this.subtitle = document.createElement('div');
+    this.subtitle.style.cssText = [
       'margin-top:7px', 'color:rgba(191,239,245,0.45)',
       'font:9px/1 ui-monospace,monospace', 'letter-spacing:0.32em',
     ].join(';');
@@ -72,15 +68,15 @@ export class DeathOverlay {
 
     this.actions = document.createElement('div');
     this.actions.style.cssText = [
-      'display:none', 'flex-direction:row', 'gap:10px', 'margin-top:18px',
-      'pointer-events:auto',
+      'display:none', 'flex-direction:row', 'gap:10px',
+      'margin-top:18px', 'pointer-events:auto',
     ].join(';');
 
     this.actions.appendChild(this.button(t('restart'), true, handlers.onRestart));
     this.actions.appendChild(this.button(t('toHub'), false, handlers.onHub));
 
     this.root.appendChild(this.title);
-    this.root.appendChild(sub);
+    this.root.appendChild(this.subtitle);
     this.root.appendChild(this.stats);
     this.root.appendChild(this.hint);
     this.root.appendChild(this.actions);
@@ -107,7 +103,6 @@ export class DeathOverlay {
     return b;
   }
 
-  /** Внешнее скрытие: показать может только update(). */
   setVisible(visible: boolean): void {
     if (!visible) this.hide();
   }
@@ -122,6 +117,7 @@ export class DeathOverlay {
     this.hint.style.opacity = '0';
     this.actions.style.display = 'none';
     this.lastStats = '';
+    this.lastMode = -1;
   }
 
   update(world: World): void {
@@ -142,7 +138,6 @@ export class DeathOverlay {
       this.actions.style.display = 'none';
       this.lastStats = '';
 
-      // Сквозной тап со арены не должен попасть в кнопки.
       lockInput(320);
     }
 
@@ -152,16 +147,16 @@ export class DeathOverlay {
       this.title.textContent = 'СИСТЕМА ВЗЛОМАНА';
       this.title.style.color = '#00FF9C';
       this.title.style.textShadow = '0 0 16px rgba(0,255,156,0.7)';
+      this.subtitle.textContent = 'ROOT ACCESS GRANTED';
     } else {
       this.title.textContent = 'ВЗЛОМ ПРОВАЛЕН';
       this.title.style.color = '#FF0055';
       this.title.style.textShadow = '0 0 16px rgba(255,0,85,0.7)';
+      this.subtitle.textContent = 'ROOT ACCESS DENIED';
     }
 
     this.title.style.opacity = String(clamp01(ticks / FADE_TITLE));
-
-    const statsAlpha = clamp01((ticks - STATS_DELAY) / FADE_STATS);
-    this.stats.style.opacity = String(statsAlpha);
+    this.stats.style.opacity = String(clamp01((ticks - STATS_DELAY) / FADE_STATS));
 
     const bits = Math.floor(d.cash / CASH_PER_BIT);
     const peak = (d.bestOverdriveQ / 1024).toFixed(1);
@@ -177,10 +172,14 @@ export class DeathOverlay {
       this.stats.textContent = text;
     }
 
-    const ready = ticks >= DEATH_LOCK_TICKS;
+    const ready = ticks >= deathLockTicks();
+    const mode = ready ? 1 : 0;
 
-    this.hint.style.opacity = ready ? '1' : '0';
-    this.actions.style.display = ready ? 'flex' : 'none';
+    if (mode !== this.lastMode) {
+      this.lastMode = mode;
+      this.hint.style.opacity = ready ? '1' : '0';
+      this.actions.style.display = ready ? 'flex' : 'none';
+    }
   }
 }
 
