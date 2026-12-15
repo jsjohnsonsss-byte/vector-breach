@@ -3,62 +3,36 @@ import type { SaveData } from '../save/SaveStore';
 export interface TitleDef {
   id: string;
   name: string;
-  /** Условие открытия для подсказки в интерфейсе. */
   hint: string;
-  unlocked: (s: SaveData) => boolean;
+  unlocked: (d: SaveData) => boolean;
 }
 
 export interface PaletteDef {
   id: string;
   name: string;
-  /** Цвет фигуры игрока. */
-  hex: number;
   hint: string;
-  unlocked: (s: SaveData) => boolean;
+  hex: number;
+  unlocked: (d: SaveData) => boolean;
 }
 
-/** Титул показывается в профиле и в чате рядом с ником. */
+/** Титулы: идентификаторы строковые, чтобы совпадать с meta.title. */
 export const TITLES: TitleDef[] = [
-  {
-    id: 'novice', name: 'НОВИЧОК', hint: 'Доступно сразу',
-    unlocked: () => true,
-  },
-  {
-    id: 'breaker', name: 'ВЗЛОМЩИК', hint: 'Дойди до 5-го сектора',
-    unlocked: (s) => s.best.sector >= 5,
-  },
-  {
-    id: 'mirror', name: 'ЗЕРКАЛО', hint: '200 парирований',
-    unlocked: (s) => s.totals.parries >= 200,
-  },
-  {
-    id: 'ricochet', name: 'РИКОШЕТ', hint: '500 уничтожений',
-    unlocked: (s) => s.totals.kills >= 500,
-  },
-  {
-    id: 'architect', name: 'АРХИТЕКТОР', hint: '20-й уровень',
-    unlocked: (s) => s.progress.level >= 20,
-  },
+  { id: 'init', name: 'ИНИЦИАЛИЗАЦИЯ', hint: 'доступен всем', unlocked: () => true },
+  { id: 'wrecker', name: 'ВЗЛОМЩИК', hint: 'лучший сектор 5', unlocked: (d) => d.best.sector >= 5 },
+  { id: 'breaker', name: 'РАЗРУШИТЕЛЬ КОНТУРОВ', hint: '500 убийств', unlocked: (d) => d.totals.kills >= 500 },
+  { id: 'mirror', name: 'ЗЕРКАЛО', hint: '200 парирований', unlocked: (d) => d.totals.parries >= 200 },
+  { id: 'rich', name: 'ХРАНИТЕЛЬ КЭША', hint: '5000 Бит', unlocked: (d) => d.totals.bits >= 5000 },
+  { id: 'deep', name: 'ГЛУБИННЫЙ', hint: 'лучший сектор 20', unlocked: (d) => d.best.sector >= 20 },
+  { id: 'void', name: 'ПУСТОТНЫЙ', hint: 'лучший счёт 40000', unlocked: (d) => d.best.score >= 40000 },
+  { id: 'eternal', name: 'ВЕЧНЫЙ КОНТУР', hint: 'финал пройден', unlocked: (d) => d.flags.endingSeen },
 ];
 
-/** Палитры меняют только цвет фигуры игрока — не боевые числа. */
 export const PALETTES: PaletteDef[] = [
-  {
-    id: 'cyan', name: 'ЦИАН', hex: 0x00f3ff, hint: 'Доступно сразу',
-    unlocked: () => true,
-  },
-  {
-    id: 'matrix', name: 'МАТРИЦА', hex: 0x00ff9c, hint: '1000 уничтожений',
-    unlocked: (s) => s.totals.kills >= 1000,
-  },
-  {
-    id: 'amber', name: 'ЯНТАРЬ', hex: 0xffb300, hint: '500 парирований',
-    unlocked: (s) => s.totals.parries >= 500,
-  },
-  {
-    id: 'ghost', name: 'ПРИЗРАК', hex: 0xffffff, hint: '35-й уровень',
-    unlocked: (s) => s.progress.level >= 35,
-  },
+  { id: 'cyan', name: 'НОЧНОЙ ЦИАН', hint: 'по умолчанию', hex: 0x00f3ff, unlocked: () => true },
+  { id: 'matrix', name: 'МАТРИЦА', hint: 'уровень 4', hex: 0x00ff66, unlocked: (d) => d.progress.level >= 4 },
+  { id: 'oscil', name: 'ОСЦИЛЛОГРАФ', hint: 'уровень 8', hex: 0xffb300, unlocked: (d) => d.progress.level >= 8 },
+  { id: 'amber', name: 'ЯНТАРЬ', hint: 'уровень 12', hex: 0xff7700, unlocked: (d) => d.progress.level >= 12 },
+  { id: 'invert', name: 'ИНВЕРСИЯ', hint: 'уровень 16', hex: 0xf2f2f2, unlocked: (d) => d.progress.level >= 16 },
 ];
 
 export function titleById(id: string): TitleDef {
@@ -66,15 +40,16 @@ export function titleById(id: string): TitleDef {
   return TITLES[0];
 }
 
+export function titleName(id: string): string {
+  return titleById(id).name;
+}
+
 export function paletteById(id: string): PaletteDef {
   for (const p of PALETTES) if (p.id === id) return p;
   return PALETTES[0];
 }
 
+/** Цвет палитры числом — для рендерера. */
 export function paletteHex(id: string): number {
   return paletteById(id).hex;
-}
-
-export function titleName(id: string): string {
-  return titleById(id).name;
 }
