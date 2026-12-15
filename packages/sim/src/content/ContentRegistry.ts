@@ -1,10 +1,9 @@
 import { DEFAULT_BALANCE, DEFAULT_ENEMIES } from './DefaultContent';
-import type { BalanceNumbers, CardOverride, EnemyStats } from './ContentTypes';
-import type { ModeParams } from '../modes/ModeParams';
+import type { BalanceNumbers, CardOverride, EnemyStats, ModeTuning } from './ContentTypes';
 
 const FORGE_KEY = 'vb.npc.forge.v1';
 
-const MODE_PARAMS: Record<number, ModeParams> = {
+const MODE_TUNING: Record<number, ModeTuning> = {
   0: { aggressionQ: 1024, cashMulQ: 1024 },
   1: { aggressionQ: 1100, cashMulQ: 1024 },
   2: { aggressionQ: 1200, cashMulQ: 900 },
@@ -32,8 +31,8 @@ function storage(): Storage | null {
 }
 
 /**
- * Единственный источник контента в рантайме. Числа боя отдаются
- * методами (со скобками), потому что системы вызывают их как функции.
+ * Единственный источник контента. Числа боя — методы, потому что
+ * системы вызывают их как функции.
  */
 export class ContentRegistry {
   balance: BalanceNumbers = DEFAULT_BALANCE;
@@ -78,6 +77,7 @@ export class ContentRegistry {
     this.balanceVersion++;
   }
 
+  /** Принимает и тексты карт, и правки: у обоих есть id. */
   applyCards(list: CardOverride[]): void {
     this.cards = Array.isArray(list) ? list.slice() : [];
     this.cardVersion++;
@@ -144,7 +144,7 @@ export class ContentRegistry {
     return e === null ? 0 : e.cost;
   }
 
-  // — Числа боя: методы, а не геттеры —
+  // — Числа боя (методы) —
 
   dashDamage(): number {
     return this.balance.dashDamageBase * 1024;
@@ -172,9 +172,9 @@ export class ContentRegistry {
 
   // — Режимы и сектора —
 
-  modeParams(mode: number): ModeParams {
-    const p = MODE_PARAMS[mode];
-    return p === undefined ? MODE_PARAMS[0] : p;
+  modeParams(mode: number): ModeTuning {
+    const p = MODE_TUNING[mode];
+    return p === undefined ? MODE_TUNING[0] : p;
   }
 
   waveSizeFor(_mode: number): number {
@@ -213,7 +213,7 @@ export class ContentRegistry {
     return this.balance.rerollPrice;
   }
 
-  // — Правки из админки —
+  // — Правки —
 
   upsertEnemy(def: EnemyStats): void {
     const list = this.all.slice();
@@ -270,6 +270,7 @@ export class ContentRegistry {
 
         const rec = item as Record<string, unknown>;
         if (typeof rec['id'] !== 'string' || typeof rec['kind'] !== 'number') continue;
+        if (typeof rec['color'] !== 'number') rec['color'] = 0xc85cff;
 
         list.push(rec as unknown as EnemyStats);
       }
@@ -283,17 +284,14 @@ export class ContentRegistry {
 
 export const contentRegistry = new ContentRegistry();
 
-/** Цена услуг Векторного Терминала. */
 export function terminalPrice(): number {
   return contentRegistry.balance.terminalPrice;
 }
 
-/** Цена переброса карт. */
 export function rerollPrice(): number {
   return contentRegistry.balance.rerollPrice;
 }
 
-/** Пауза перед рестартом после смерти, в тиках. */
 export function deathLockTicks(): number {
   return contentRegistry.deathLockTicks();
 }
