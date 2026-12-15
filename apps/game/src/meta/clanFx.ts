@@ -1,72 +1,90 @@
+import type { ClanData } from '../clan/ClanTypes';
 import { equippedHue, perkById } from '../clan/ClanPerks';
-
-const CLAN_KEY = 'vb.clan.v1';
+import { normalizeEmblem } from '../clan/EmblemCanvas';
+import { hueToRgb } from './looks';
 
 /**
- * Оформление, которое клан надет прямо сейчас. Читается из сохранения
- * клана и кэшируется по строке: рендерер может спрашивать каждый кадр,
- * разбор JSON происходит только при реальном изменении.
+ * Визуальные эффекты клана: оттенок по надетым возможностям, цвет
+ * контура и CSS-строки для шапки. Все значения считаются из данных
+ * клана, поэтому смена возможности сразу меняет оформление.
  */
-export interface ClanFx {
-  trailHue: number;
-  auraHue: number;
-  hudHue: number;
-  themeHue: number;
-  /** Открытая ступень набора эмоций: 0 — базовые. */
-  emoteTier: number;
+export function clanHue(data: ClanData | null): number {
+  if (data === null) return 186;
+
+  const emblem = normalizeEmblem(data.emblem);
+  const perkHue = equippedHue(data.equipped, emblem.hue);
+
+  return (perkHue + emblem.hue) % 360;
 }
 
-const NONE: ClanFx = { trailHue: -1, auraHue: -1, hudHue: -1, themeHue: -1, emoteTier: 0 };
+export function clanColorHex(data: ClanData | null): number {
+  return hueToRgb(clanHue(data));
+}
 
-let cachedRaw: string | null = null;
-let cachedFx: ClanFx = { ...NONE };
+/** CSS-цвет с прозрачностью: alpha 0…1. */
+export function clanColorCss(data: ClanData | null, alpha = 1): string {
+  const hex = clanColorHex(data);
+  const r = (hex >> 16) & 255;
+  const g = (hex >> 8) & 255;
+  const b = hex & 255;
+  const a = alpha < 0 ? 0 : alpha > 1 ? 1 : alpha;
 
-function emoteTierOf(equipped: Record<string, string>): number {
-  const id = equipped['emote'];
-  if (id === undefined) return 0;
+  return `rgba(${r},${g},${b},${a.toFixed(3)})`;
+}
+
+/** Ореол из надетой возможности категории aura. */
+export function clanAuraId(data: ClanData | null): string {
+  if (data === null) return 'none';
+
+  const id = data.equipped['aura'];
+  if (id === undefined) return 'none';
 
   const p = perkById(id);
-  return p === null ? 0 : p.tier;
+  if (p === null) return 'none';
+
+  if (p.tier === 1) return 'ring';
+  if (p.tier === 2) return 'corona';
+  return 'eclipse';
 }
 
-function compute(raw: string): ClanFx {
-  try {
-    const parsed = JSON.parse(raw) as { equipped?: Record<string, string> };
-    const eq = parsed.equipped;
+/** Значок из надетой возможности категории badge. */
+export function clanBadgeId(data: ClanData | null): string {
+  if (data === null) return 'none';
 
-    if (eq === undefined || eq === null || typeof eq !== 'object') return { ...NONE };
+  const id = data.equipped['badge'];
+  if (id === undefined) return 'none';
 
-    return {
-      trailHue: equippedHue(eq, 'trail'),
-      auraHue: equippedHue(eq, 'aura'),
-      hudHue: equippedHue(eq, 'hud'),
-      themeHue: equippedHue(eq, 'theme'),
-      emoteTier: emoteTierOf(eq),
-    };
-  } catch {
-    return { ...NONE };
-  }
+  const p = perkById(id);
+  if (p === null) return 'none';
+
+  if (p.tier === 1) return 'chevron';
+  if (p.tier === 2) return 'star';
+  return 'eternal';
 }
 
-export function getClanFx(): ClanFx {
-  let raw: string | null = null;
+/** Рамочный стиль для карточки клана. */
+export function clanFrameStyle(data: ClanData | null): string {
+  const css = clanColorCss(data, 0.55);
 
-  try {
-    raw = localStorage.getItem(CLAN_KEY);
-  } catch {
-    raw = null;
-  }
+  if (data === null) return `1px solid ${css}`;
 
-  if (raw !== cachedRaw) {
-    cachedRaw = raw;
-    cachedFx = raw === null ? { ...NONE } : compute(raw);
-  }
+  const id = data.equipped['frame'];
+  if (id === undefined) return `1px solid ${css}`;
 
-  return cachedFx;
+  const p = perkById(id);
+  if (p === null) return `1px solid ${css}`;
+
+  if (p.tier === 1) return `1px solid ${css}`;
+  if (p.tier === 2) return `1.5px double ${css}`;
+  return `2px solid ${clanColorCss(data, 0.85)}`;
 }
 
-/** Сброс кэша — например, после выхода из клана. */
-export function invalidateClanFx(): void {
-  cachedRaw = null;
-  cachedFx = { ...NONE };
+/** Короткая сводка: что надето и каким цветом светится. */
+export function clanFxSummary(data: ClanData | null): string {
+  if (data === null) return 'клан не выбран';
+
+  const count = Object.keys(data.equipped).length;
+  const hue = Math.round(clanHue(data));
+
+  return `эффектов ${count}  ·  оттенок ${hue}°`;
 }
