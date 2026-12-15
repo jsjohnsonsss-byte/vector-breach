@@ -1,7 +1,8 @@
+import { allRanks, overallRank } from '@vb/sim';
+import type { RankState } from '@vb/sim';
 import type { SaveStore } from '../save/SaveStore';
-import { ACHIEVEMENT_TOTAL } from '../meta/achievements';
 import { titleName, paletteById } from '../meta/cosmetics';
-import { t } from '../ui/i18n';
+import { btn, cardEl, sectionTitle, screenShell } from '../ui/kit';
 
 export interface ProfileActions {
   onBack: () => void;
@@ -11,7 +12,45 @@ export interface ProfileActions {
   onCosmetics: () => void;
 }
 
-/** Профиль: уровень, опыт, сводка, вход в аккаунт, развитие и косметику. */
+const CLAN_KEY = 'vb.clan.v1';
+const CODEX_KEY = 'vb.codex.v1';
+
+function clanLevel(): number {
+  try {
+    const raw = localStorage.getItem(CLAN_KEY);
+    if (raw === null) return 0;
+
+    const parsed = JSON.parse(raw) as { level?: unknown };
+    return typeof parsed.level === 'number' ? parsed.level : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function codexCount(): number {
+  try {
+    const raw = localStorage.getItem(CODEX_KEY);
+    if (raw === null) return 0;
+
+    const parsed = JSON.parse(raw) as { seen?: unknown };
+    return Array.isArray(parsed.seen) ? parsed.seen.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function tierColor(step: number): string {
+  if (step < 0) return 'rgba(191,239,245,0.3)';
+  if (step <= 1) return '#8b93a3';
+  if (step === 2) return '#c88a4b';
+  if (step === 3) return '#a9c2d4';
+  if (step === 4) return '#00F3FF';
+  if (step === 5) return '#B44BFF';
+  if (step === 6) return '#FF0055';
+  return '#FFB300';
+}
+
+/** Профиль: сводный ранг, шесть аспектов и переходы в разделы. */
 export class ProfileScreen {
   private readonly root: HTMLDivElement;
   private readonly body: HTMLDivElement;
@@ -22,170 +61,167 @@ export class ProfileScreen {
     this.save = save;
     this.actions = actions;
 
-    this.root = document.createElement('div');
-    this.root.style.cssText = [
-      'position:fixed', 'inset:0', 'display:none', 'flex-direction:column',
-      'background:rgba(5,5,8,0.97)', 'z-index:9991',
-      'font-family:ui-monospace,monospace', 'color:#9fe9f2', 'pointer-events:auto',
-    ].join(';');
-
-    const head = document.createElement('div');
-    head.style.cssText = [
-      'display:flex', 'align-items:center', 'gap:12px',
-      'padding:calc(12px + env(safe-area-inset-top)) 16px 12px',
-      'border-bottom:1px solid rgba(0,243,255,0.18)',
-    ].join(';');
-
-    const back = document.createElement('button');
-    back.textContent = t('back');
-    back.style.cssText = [
-      'padding:8px 14px', 'border-radius:7px', 'background:transparent',
-      'border:1px solid rgba(0,243,255,0.45)', 'color:#00F3FF',
-      'font:700 12px/1 ui-monospace,monospace', 'letter-spacing:0.14em', 'cursor:pointer',
-    ].join(';');
-    back.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
-      actions.onBack();
-    });
-
-    const caption = document.createElement('div');
-    caption.textContent = t('profile');
-    caption.style.cssText = 'font:700 13px/1 ui-monospace,monospace;letter-spacing:0.18em';
-
-    head.appendChild(back);
-    head.appendChild(caption);
-
-    this.body = document.createElement('div');
-    this.body.style.cssText = [
-      'flex:1', 'overflow-y:auto',
-      'padding:16px 16px calc(24px + env(safe-area-inset-bottom))',
-      '-webkit-overflow-scrolling:touch',
-    ].join(';');
-
-    this.root.appendChild(head);
-    this.root.appendChild(this.body);
+    const shell = screenShell('ПРОФИЛЬ', actions.onBack);
+    this.root = shell.root;
+    this.body = shell.body;
     host.appendChild(this.root);
   }
 
   setVisible(visible: boolean): void {
-    if (visible) this.render();
     this.root.style.display = visible ? 'flex' : 'none';
+    if (visible) this.render();
   }
 
   private render(): void {
-    const d = this.save.data;
     this.body.textContent = '';
 
-    const title = titleName(d.meta.title);
-    const pal = paletteById(d.meta.palette);
+    const d = this.save.data;
+    const clan = clanLevel();
+    const codex = codexCount();
+    const overall = overallRank(d, clan, codex);
+    const ranks = allRanks(d, clan, codex);
 
-    const card = document.createElement('div');
-    card.style.cssText = [
-      'padding:14px', 'border:1px solid rgba(0,243,255,0.25)', 'border-radius:10px',
-      'background:rgba(0,0,0,0.45)',
+    // — Карточка оператора —
+    const head = cardEl();
+    head.style.background = 'linear-gradient(160deg, rgba(0,40,52,0.55), rgba(0,0,0,0.55))';
+
+    const title = document.createElement('div');
+    title.textContent = titleName(d.meta.title);
+    title.style.cssText = [
+      'color:#FFB300', 'font:700 13px/1.2 ui-monospace,monospace',
+      'letter-spacing:0.1em',
     ].join(';');
 
-    const lvl = document.createElement('div');
-    lvl.textContent = `${t('level')} ${d.progress.level}`;
-    lvl.style.cssText = 'color:#00F3FF;font:700 20px/1 ui-monospace,monospace;letter-spacing:0.1em';
+    const line = document.createElement('div');
+    line.textContent =
+      `УРОВЕНЬ ${d.progress.level}   ·   БИТЫ ${d.totals.bits}\n` +
+      `РАНГ ${overall.tier}   ·   ПАЛИТРА ${paletteById(d.meta.palette).name}`;
+    line.style.cssText = [
+      'margin-top:6px', 'color:rgba(191,239,245,0.65)',
+      'font:10px/1.6 ui-monospace,monospace', 'white-space:pre-line',
+    ].join(';');
 
-    const titleEl = document.createElement('div');
-    titleEl.textContent = title;
-    titleEl.style.cssText =
-      'margin-top:6px;color:#FFB300;font:700 11px/1 ui-monospace,monospace;letter-spacing:0.16em';
+    head.appendChild(title);
+    head.appendChild(line);
+    this.body.appendChild(head);
 
-    const palEl = document.createElement('div');
-    palEl.textContent = `${t('palette')}: ${pal.name}`;
-    palEl.style.cssText =
-      'margin-top:6px;color:rgba(191,239,245,0.55);font:10px/1 ui-monospace,monospace;letter-spacing:0.1em';
+    // — Ранги —
+    this.body.appendChild(sectionTitle('РАНГИ · восемь ступеней'));
 
-    const xpBar = document.createElement('div');
-    xpBar.style.cssText =
-      'margin-top:12px;height:4px;background:rgba(191,239,245,0.14);border-radius:2px;overflow:hidden';
+    const rankBox = cardEl();
+    for (const r of ranks) {
+      rankBox.appendChild(this.rankRow(r));
+    }
+    this.body.appendChild(rankBox);
 
-    const need = 45 * d.progress.level * d.progress.level;
-    const prev = 45 * (d.progress.level - 1) * (d.progress.level - 1);
-    const frac = need > prev ? Math.min(1, (d.progress.xp - prev) / (need - prev)) : 1;
+    // — Статистика —
+    this.body.appendChild(sectionTitle('СТАТИСТИКА'));
 
-    const xpFill = document.createElement('div');
-    xpFill.style.cssText = `height:100%;width:${(frac * 100).toFixed(1)}%;background:#00F3FF`;
-    xpBar.appendChild(xpFill);
+    const statsBox = cardEl();
+    const rows: Array<[string, string]> = [
+      ['РЕКОРД', String(d.best.score)],
+      ['ЛУЧШИЙ СЕКТОР', String(d.best.sector)],
+      ['УБИТО ВСЕГО', String(d.totals.kills)],
+      ['ПАРИРОВАНО', String(d.totals.parries)],
+      ['ЗАБЕГОВ', String(d.totals.runs)],
+      ['РЕШЁТКА', `${codex} образцов`],
+    ];
 
-    const xpText = document.createElement('div');
-    xpText.textContent = `XP ${d.progress.xp}`;
-    xpText.style.cssText =
-      'margin-top:6px;color:rgba(191,239,245,0.4);font:9px/1 ui-monospace,monospace';
+    for (const [k, v] of rows) {
+      const row = document.createElement('div');
+      row.style.cssText = [
+        'display:flex', 'justify-content:space-between', 'gap:10px',
+        'padding:6px 0', 'border-bottom:1px solid rgba(0,243,255,0.06)',
+        'font:10px/1.4 ui-monospace,monospace',
+      ].join(';');
 
-    card.appendChild(lvl);
-    card.appendChild(titleEl);
-    card.appendChild(palEl);
-    card.appendChild(xpBar);
-    card.appendChild(xpText);
-    this.body.appendChild(card);
+      const key = document.createElement('span');
+      key.textContent = k;
+      key.style.color = 'rgba(191,239,245,0.5)';
 
-    this.section(t('stats'));
-    this.row(t('record'), String(d.best.score));
-    this.row(t('sector'), String(d.best.sector));
-    this.row(t('kills'), String(d.totals.kills));
-    this.row(t('parries'), String(d.totals.parries));
-    this.row(t('runs'), String(d.totals.runs));
-    this.row(t('deaths'), String(d.stats.deaths));
-    this.row(t('peak'), `x${d.stats.maxOverdrive.toFixed(1)}`);
-    this.row(t('bits'), String(d.totals.bits));
+      const val = document.createElement('span');
+      val.textContent = v;
+      val.style.color = '#BFEFF5';
 
-    this.section(t('meta'));
-    this.button(t('account'), () => this.actions.onAccount());
-    this.button(t('tree'), () => this.actions.onTree());
-    this.button(`${t('achievements')}  ${d.meta.achievements.length}/${ACHIEVEMENT_TOTAL}`, () =>
-      this.actions.onAchievements(),
-    );
-    this.button(t('cosmetics'), () => this.actions.onCosmetics());
+      row.appendChild(key);
+      row.appendChild(val);
+      statsBox.appendChild(row);
+    }
+    this.body.appendChild(statsBox);
+
+    // — Переходы —
+    this.body.appendChild(sectionTitle('РАЗДЕЛЫ'));
+
+    const nav = cardEl();
+    const items: Array<{ label: string; action: () => void }> = [
+      { label: 'ДЕРЕВО РАЗВИТИЯ', action: this.actions.onTree },
+      { label: 'ДОСТИЖЕНИЯ', action: this.actions.onAchievements },
+      { label: 'КОСМЕТИКА', action: this.actions.onCosmetics },
+      { label: 'АККАУНТ', action: this.actions.onAccount },
+    ];
+
+    for (const it of items) {
+      const b = btn(it.label, it.action, { width: '100%' });
+      b.style.marginBottom = '6px';
+      b.style.padding = '11px 10px';
+      b.style.fontSize = '10px';
+      nav.appendChild(b);
+    }
+    this.body.appendChild(nav);
   }
 
-  private section(title: string): void {
-    const el = document.createElement('div');
-    el.textContent = title;
-    el.style.cssText = [
-      'margin:18px 0 6px', 'color:rgba(0,243,255,0.75)',
-      'font:700 10px/1 ui-monospace,monospace', 'letter-spacing:0.22em',
-    ].join(';');
-    this.body.appendChild(el);
-  }
+  private rankRow(r: RankState): HTMLDivElement {
+    const row = document.createElement('div');
+    row.style.cssText = 'padding:7px 0;border-bottom:1px solid rgba(0,243,255,0.06)';
 
-  private row(label: string, value: string): void {
-    const el = document.createElement('div');
-    el.style.cssText = [
-      'display:flex', 'justify-content:space-between', 'gap:12px',
-      'padding:8px 0', 'border-bottom:1px solid rgba(0,243,255,0.07)',
-      'font:11px/1.4 ui-monospace,monospace', 'color:#BFEFF5',
+    const top = document.createElement('div');
+    top.style.cssText = 'display:flex;align-items:baseline;gap:8px';
+
+    const name = document.createElement('div');
+    name.textContent = r.aspect.name;
+    name.style.cssText = [
+      'flex:1;min-width:0',
+      'color:rgba(191,239,245,0.7)',
+      'font:700 9px/1.2 ui-monospace,monospace;letter-spacing:0.08em',
     ].join(';');
 
-    const l = document.createElement('span');
-    l.textContent = label;
-    l.style.color = 'rgba(191,239,245,0.6)';
-
-    const v = document.createElement('span');
-    v.textContent = value;
-    v.style.color = '#00F3FF';
-
-    el.appendChild(l);
-    el.appendChild(v);
-    this.body.appendChild(el);
-  }
-
-  private button(label: string, onTap: () => void): void {
-    const b = document.createElement('button');
-    b.textContent = label;
-    b.style.cssText = [
-      'width:100%', 'margin-top:10px', 'padding:12px', 'border-radius:8px',
-      'background:transparent', 'border:1px solid rgba(0,243,255,0.45)',
-      'color:#00F3FF', 'font:700 11px/1 ui-monospace,monospace',
-      'letter-spacing:0.14em', 'cursor:pointer',
+    const tier = document.createElement('div');
+    tier.textContent = r.tier;
+    tier.style.cssText = [
+      `color:${tierColor(r.step)}`,
+      'font:700 9px/1.2 ui-monospace,monospace;letter-spacing:0.06em',
     ].join(';');
-    b.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
-      onTap();
-    });
-    this.body.appendChild(b);
+
+    top.appendChild(name);
+    top.appendChild(tier);
+
+    const bar = document.createElement('div');
+    bar.style.cssText = [
+      'margin-top:5px', 'height:3px', 'border-radius:2px', 'overflow:hidden',
+      'background:rgba(191,239,245,0.12)',
+    ].join(';');
+
+    const fill = document.createElement('div');
+    fill.style.cssText = [
+      'height:100%',
+      `width:${(r.progress * 100).toFixed(1)}%`,
+      `background:${tierColor(r.step)}`,
+    ].join(';');
+    bar.appendChild(fill);
+
+    const foot = document.createElement('div');
+    foot.textContent =
+      r.next === null
+        ? `${r.value}  ·  максимум`
+        : `${r.value} / ${r.next}  ·  ${r.aspect.hint}`;
+    foot.style.cssText = [
+      'margin-top:3px', 'color:rgba(191,239,245,0.35)',
+      'font:8px/1.3 ui-monospace,monospace',
+    ].join(';');
+
+    row.appendChild(top);
+    row.appendChild(bar);
+    row.appendChild(foot);
+    return row;
   }
 }
