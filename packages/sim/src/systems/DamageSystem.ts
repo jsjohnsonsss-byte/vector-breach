@@ -186,12 +186,18 @@ export function killEnemy(w: World, i: number, ricochet: boolean): void {
   const gain = scaled(OVERDRIVE_KILL_Q, d.bonuses.get('overdriveGain'));
   bumpOverdrive(w, ricochet ? scaled(OVERDRIVE_RICOCHET_Q, d.bonuses.get('overdriveGain')) : gain);
 
-  if (!noCash) {
+    if (!noCash) {
     const def = contentRegistry.enemy(kind);
     const baseCash = ownCash > 0 ? ownCash : def === null ? 0 : def.cash;
+
+    // Награда растёт с глубиной: +5% за сектор, потолок +200%.
+    const depthQ = 1024 + Math.min(2048, (d.sectorIndex - 1) * 51);
+
     const withBonus = scaled(baseCash * 1024, d.bonuses.get('cash'));
     const withDiff = Math.floor((withBonus * w.diffRewardQ) / 1024);
-    d.cash += Math.floor((withDiff * cashMultiplierQ(w)) / (1024 * 1024));
+    const withDepth = Math.floor((withDiff * depthQ) / 1024);
+
+    d.cash += Math.floor((withDepth * cashMultiplierQ(w)) / (1024 * 1024));
   }
 
   if (d.charges < d.maxCharges) {
