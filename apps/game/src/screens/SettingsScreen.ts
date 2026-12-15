@@ -1,6 +1,7 @@
 import { getSharedAudio } from '@vb/audio';
 import type { SettingsStore } from '../settings/SettingsStore';
 import { MusicScreen } from './MusicScreen';
+import { LANG_OPTIONS, setLang, t, type Lang } from '../ui/i18n';
 import {
   btn,
   cardEl,
@@ -20,8 +21,8 @@ export interface SettingsActions {
 }
 
 /**
- * Настройки: управление, видео, звук, доступ, сброс. Плюс переход в
- * выбор музыки, где игрок назначает трек на каждую сложность.
+ * Настройки: управление, видео, звук, язык, доступ, сброс. Отсюда же
+ * открывается выбор музыки на каждую сложность.
  */
 export class SettingsScreen {
   private readonly root: HTMLDivElement;
@@ -59,15 +60,29 @@ export class SettingsScreen {
     this.body.textContent = '';
     const s = this.store.current;
 
-    this.body.appendChild(sectionTitle('УПРАВЛЕНИЕ'));
+    this.body.appendChild(sectionTitle(t('language')));
+    const langCard = cardEl();
+    langCard.appendChild(
+      segmentedRow(
+        t('language'),
+        LANG_OPTIONS.map((o) => ({ id: o.id, label: o.label })),
+        this.currentLang(),
+        (id) => {
+          setLang(id as Lang);
+          this.render();
+        },
+      ),
+    );
+    this.body.appendChild(langCard);
 
+    this.body.appendChild(sectionTitle(t('controls')));
     const ctrl = cardEl();
     ctrl.appendChild(
       segmentedRow(
-        'Схема прицеливания',
+        t('aimScheme'),
         [
-          { id: 'slingshot', label: 'РОГАТКА' },
-          { id: 'pointer', label: 'УКАЗКА' },
+          { id: 'slingshot', label: t('aimSlingshot') },
+          { id: 'pointer', label: t('aimPointer') },
         ],
         s.aimScheme,
         (id) => {
@@ -77,68 +92,57 @@ export class SettingsScreen {
       ),
     );
     ctrl.appendChild(
-      sliderRow('Дальность предпросмотра', 0, 3, 1, s.predictionBounces, (v) => `${v} отск.`, (v) => {
+      sliderRow(t('prediction'), 0, 3, 1, s.predictionBounces, (v) => `${v}`, (v) => {
         this.store.set('predictionBounces', v);
       }),
     );
     this.body.appendChild(ctrl);
 
-    this.body.appendChild(sectionTitle('ВИДЕО'));
-
+    this.body.appendChild(sectionTitle(t('video')));
     const video = cardEl();
     video.appendChild(
-      toggleRow('Safe Visuals (вспышки ≤ 3 Гц)', s.safeVisuals, () => {
+      toggleRow(t('safeVisuals'), s.safeVisuals, () => {
         this.store.set('safeVisuals', !this.store.current.safeVisuals);
         this.render();
       }),
     );
     video.appendChild(
-      toggleRow('Outdoor Mode (высокий контраст)', s.outdoorMode, () => {
+      toggleRow(t('outdoor'), s.outdoorMode, () => {
         this.store.set('outdoorMode', !this.store.current.outdoorMode);
         this.render();
       }),
     );
     this.body.appendChild(video);
 
-    this.body.appendChild(sectionTitle('ЗВУК'));
-
+    this.body.appendChild(sectionTitle(t('sound')));
     const sound = cardEl();
-    sound.appendChild(
-      sliderRow('Мастер', 0, 100, 5, s.masterVolume, (v) => `${v}`, (v) => {
-        this.store.set('masterVolume', v);
-      }),
-    );
-    sound.appendChild(
-      sliderRow('Музыка', 0, 100, 5, s.musicVolume, (v) => `${v}`, (v) => {
-        this.store.set('musicVolume', v);
-      }),
-    );
-    sound.appendChild(
-      sliderRow('Эффекты', 0, 100, 5, s.sfxVolume, (v) => `${v}`, (v) => {
-        this.store.set('sfxVolume', v);
-      }),
-    );
-    sound.appendChild(
-      numField('Компенсация Bluetooth, мс', s.btOffsetMs, 0, 250, 5, (v) => {
-        this.store.set('btOffsetMs', v);
-        getSharedAudio()?.setBtOffsetMs(v);
-      }),
-    );
+    sound.appendChild(sliderRow(t('master'), 0, 100, 5, s.masterVolume, (v) => `${v}`, (v) => {
+      this.store.set('masterVolume', v);
+    }));
+    sound.appendChild(sliderRow(t('musicVol'), 0, 100, 5, s.musicVolume, (v) => `${v}`, (v) => {
+      this.store.set('musicVolume', v);
+    }));
+    sound.appendChild(sliderRow(t('sfxVol'), 0, 100, 5, s.sfxVolume, (v) => `${v}`, (v) => {
+      this.store.set('sfxVolume', v);
+    }));
+    sound.appendChild(numField(t('btOffset'), s.btOffsetMs, 0, 250, 5, (v) => {
+      this.store.set('btOffsetMs', v);
+      getSharedAudio()?.setBtOffsetMs(v);
+    }));
     this.body.appendChild(sound);
 
-    const musicBtn = btn('ВЫБОР МУЗЫКИ', () => {
+    const musicBtn = btn(t('musicPick'), () => {
       this.setVisible(false);
       this.music.setVisible(true);
     }, { width: '100%' });
     musicBtn.style.marginTop = '10px';
     this.body.appendChild(musicBtn);
 
-    this.body.appendChild(sectionTitle('ДОСТУП'));
+    this.body.appendChild(sectionTitle(t('access')));
+    const access = cardEl(t('unlockCode'));
 
-    const access = cardEl('КОДОВАЯ ФРАЗА');
     const input = document.createElement('input');
     input.type = 'password';
-    input.placeholder = 'код разработчика';
     input.style.cssText = [
       'width:100%', 'box-sizing:border-box', 'padding:9px 11px', 'border-radius:8px',
       'background:rgba(0,10,14,0.9)', 'border:1px solid rgba(0,243,255,0.22)',
@@ -150,9 +154,9 @@ export class SettingsScreen {
     msg.style.cssText =
       'margin-top:7px;min-height:11px;font:8px/1.3 ui-monospace,monospace;letter-spacing:0.04em';
 
-    const open = btn('ОТКРЫТЬ', () => {
+    const open = btn(t('unlockOpen'), () => {
       const ok = this.actions.tryUnlock(input.value);
-      msg.textContent = ok ? 'Доступ открыт · в хабе появилась АДМИНКА' : 'Код не подошёл';
+      msg.textContent = ok ? t('unlockOk') : t('unlockBad');
       msg.style.color = ok ? 'rgba(0,255,156,0.8)' : 'rgba(255,0,85,0.8)';
       if (ok) this.actions.onUnlocked();
       input.value = '';
@@ -164,26 +168,34 @@ export class SettingsScreen {
     access.appendChild(msg);
     this.body.appendChild(access);
 
-    this.body.appendChild(sectionTitle('ПРОЧЕЕ'));
-
+    this.body.appendChild(sectionTitle(t('other')));
     const misc = cardEl();
     misc.appendChild(
-      sliderRow('Виброотклик', 0, 100, 5, s.haptics, (v) => `${v}%`, (v) => {
+      sliderRow(t('haptics'), 0, 100, 5, s.haptics, (v) => `${v}%`, (v) => {
         this.store.set('haptics', v);
       }),
     );
     this.body.appendChild(misc);
 
-    const reset = btn('СБРОСИТЬ ПРОГРЕСС', () => {
+    const reset = btn(t('resetProgress'), () => {
       this.actions.onResetProgress();
     }, { danger: true, width: '100%' });
     reset.style.marginTop = '10px';
     this.body.appendChild(reset);
 
     const note = document.createElement('div');
-    note.textContent = 'Сброс обнуляет рекорды и Биты, настройки и музыка остаются.';
+    note.textContent = t('resetHint');
     note.style.cssText =
       'margin-top:9px;color:rgba(191,239,245,0.3);font:8px/1.5 ui-monospace,monospace';
     this.body.appendChild(note);
+  }
+
+  private currentLang(): string {
+    try {
+      const raw = localStorage.getItem('vb.lang.v1');
+      return raw === 'en' ? 'en' : 'ru';
+    } catch {
+      return 'ru';
+    }
   }
 }
