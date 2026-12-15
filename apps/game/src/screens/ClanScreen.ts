@@ -16,8 +16,8 @@ const TABS: Array<{ id: Tab; label: string }> = [
 ];
 
 /**
- * Экран клана: шапка с эмблемой, вкладки и студия эмблемы. Эмблема
- * рисуется тем же движком, что и облик героя, — формы, узоры, свечение.
+ * Экран клана. Эмблему может менять только глава и заместитель —
+ * кнопка скрыта для остальных, а ClanSystem.saveEmblem проверяет роль.
  */
 export class ClanScreen {
   private readonly root: HTMLDivElement;
@@ -33,7 +33,6 @@ export class ClanScreen {
   private readonly onLeave: () => void;
 
   private tab: Tab = 'overview';
-  private message = '';
 
   constructor(
     host: HTMLElement,
@@ -100,15 +99,19 @@ export class ClanScreen {
   }
 
   private say(text: string): void {
-    this.message = text;
     this.status.textContent = text;
+  }
+
+  private canEditEmblem(): boolean {
+    const me = this.clan.memberOf('you');
+    if (me === null) return false;
+    return me.role === 'leader' || me.role === 'officer';
   }
 
   private render(): void {
     const d = this.clan.data;
     if (d === null) return;
 
-    // — Шапка —
     this.head.textContent = '';
 
     const back = document.createElement('button');
@@ -139,24 +142,25 @@ export class ClanScreen {
     title.appendChild(nm);
     title.appendChild(sub);
 
-    const emblemBtn = document.createElement('button');
-    emblemBtn.textContent = 'ЭМБЛЕМА';
-    emblemBtn.style.cssText = [
-      'padding:8px 10px', 'border-radius:7px', 'background:transparent',
-      'border:1px solid rgba(180,75,255,0.6)', 'color:#B44BFF',
-      'font:700 8px/1 ui-monospace,monospace', 'letter-spacing:0.08em', 'cursor:pointer',
-    ].join(';');
-    emblemBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.studio.setVisible(true);
-    });
-
     this.head.appendChild(back);
     this.head.appendChild(this.emblemHost);
     this.head.appendChild(title);
-    this.head.appendChild(emblemBtn);
 
-    // — Вкладки —
+    if (this.canEditEmblem()) {
+      const emblemBtn = document.createElement('button');
+      emblemBtn.textContent = 'ЭМБЛЕМА';
+      emblemBtn.style.cssText = [
+        'padding:8px 10px', 'border-radius:7px', 'background:transparent',
+        'border:1px solid rgba(180,75,255,0.6)', 'color:#B44BFF',
+        'font:700 8px/1 ui-monospace,monospace', 'letter-spacing:0.08em', 'cursor:pointer',
+      ].join(';');
+      emblemBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.studio.setVisible(true);
+      });
+      this.head.appendChild(emblemBtn);
+    }
+
     this.body.textContent = '';
 
     const tabs = document.createElement('div');
@@ -281,7 +285,7 @@ export class ClanScreen {
       top.style.cssText = 'display:flex;align-items:baseline;gap:8px';
 
       const nm = document.createElement('div');
-      nm.textContent = `${m.name}`;
+      nm.textContent = m.name;
       nm.style.cssText =
         'flex:1;color:#BFEFF5;font:700 10px/1.3 ui-monospace,monospace;letter-spacing:0.05em';
 
@@ -300,7 +304,7 @@ export class ClanScreen {
         'margin-top:4px;color:rgba(191,239,245,0.5);font:8px/1.3 ui-monospace,monospace';
       c.appendChild(info);
 
-      if (m.id !== 'you' && m.bot) {
+      if (m.id !== 'you' && m.bot && this.canEditEmblem()) {
         const row = document.createElement('div');
         row.style.cssText = 'display:flex;gap:6px;margin-top:7px';
 
@@ -313,9 +317,7 @@ export class ClanScreen {
         ].join(';');
         promote.addEventListener('click', (e) => {
           e.stopPropagation();
-          this.say(
-            this.clan.setRole(m.id, m.role === 'officer' ? 'member' : 'officer'),
-          );
+          this.say(this.clan.setRole(m.id, m.role === 'officer' ? 'member' : 'officer'));
           this.render();
         });
 
@@ -513,7 +515,7 @@ export class ClanScreen {
       const c = this.card();
 
       const nm = document.createElement('div');
-      nm.textContent = `${p.name}`;
+      nm.textContent = p.name;
       nm.style.cssText = [
         `color:${equipped ? '#B44BFF' : owned ? '#00F3FF' : 'rgba(191,239,245,0.6)'}`,
         'font:700 9px/1.3 ui-monospace,monospace;letter-spacing:0.05em',
