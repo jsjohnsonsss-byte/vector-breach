@@ -64,16 +64,19 @@ function writeJson(key: string, value: unknown): void {
   }
 }
 
-/** Локальный «сервер»: аккаунт, единый рекорд на игрока, таблица. */
+function packOr<T>(value: unknown, fallback: T): T {
+  return value === null || value === undefined ? fallback : (value as T);
+}
+
 export class LocalApi implements ApiClient {
   private readonly contentVersion: number;
   private cachedAccount: AccountProfile | null = null;
 
   constructor() {
-    const ev = typeof enemiesJson.version === 'number' ? enemiesJson.version : 1;
-    const bv = typeof balanceJson.version === 'number' ? balanceJson.version : 1;
-    const cv = typeof cardsJson.version === 'number' ? cardsJson.version : 1;
-    const mv = typeof modesJson.version === 'number' ? modesJson.version : 1;
+    const ev = packOr<{ version?: number }>(enemiesJson, { version: 1 }).version ?? 1;
+    const bv = packOr<{ version?: number }>(balanceJson, { version: 1 }).version ?? 1;
+    const cv = packOr<{ version?: number }>(cardsJson, { version: 1 }).version ?? 1;
+    const mv = packOr<{ version?: number }>(modesJson, { version: 1 }).version ?? 1;
     this.contentVersion = ev * 100000 + bv * 1000 + cv * 10 + mv;
   }
 
@@ -82,28 +85,28 @@ export class LocalApi implements ApiClient {
       version: this.contentVersion,
       etag: `local-${this.contentVersion}`,
       packs: [
-        { name: 'enemies', version: enemiesJson.version },
-        { name: 'balance', version: balanceJson.version },
-        { name: 'cards', version: cardsJson.version },
-        { name: 'modes', version: modesJson.version },
+        { name: 'enemies', version: packOr<{ version?: number }>(enemiesJson, { version: 1 }).version ?? 1 },
+        { name: 'balance', version: packOr<{ version?: number }>(balanceJson, { version: 1 }).version ?? 1 },
+        { name: 'cards', version: packOr<{ version?: number }>(cardsJson, { version: 1 }).version ?? 1 },
+        { name: 'modes', version: packOr<{ version?: number }>(modesJson, { version: 1 }).version ?? 1 },
       ],
     });
   }
 
   getEnemyPack(): Promise<unknown> {
-    return Promise.resolve(enemiesJson as unknown);
+    return Promise.resolve(packOr(enemiesJson, { version: 1, enemies: [] }));
   }
 
   getBalance(): Promise<unknown> {
-    return Promise.resolve(balanceJson as unknown);
+    return Promise.resolve(packOr(balanceJson, { version: 1 }));
   }
 
   getCardPack(): Promise<unknown> {
-    return Promise.resolve(cardsJson as unknown);
+    return Promise.resolve(packOr(cardsJson, { version: 1, cards: [] }));
   }
 
   getModePack(): Promise<unknown> {
-    return Promise.resolve(modesJson as unknown);
+    return Promise.resolve(packOr(modesJson, { version: 1, modes: [] }));
   }
 
   getAccount(): Promise<AccountProfile> {
@@ -130,15 +133,9 @@ export class LocalApi implements ApiClient {
     return Promise.resolve(this.cachedAccount);
   }
 
-  /**
-   * Запись результата. На игрока и сид держится одна строка: она
-   * перезаписывается только если новый результат лучше прежнего.
-   */
   submitRun(payload: SubmitPayload): Promise<SubmitResult> {
     const acc = readJson<StoredAccount | null>(ACCOUNT_KEY, null);
-    if (acc === null) {
-      return Promise.resolve({ accepted: false, rank: 0, reason: 'аккаунт не найден' });
-    }
+    if (acc === null) return Promise.resolve({ accepted: false, rank: 0, reason: 'аккаунт не найден' });
 
     acc.runs++;
     if (payload.score > acc.bestScore) {
@@ -149,8 +146,7 @@ export class LocalApi implements ApiClient {
     this.cachedAccount = this.toProfile(acc);
 
     const board = readJson<StoredBoardEntry[]>(BOARD_KEY, []);
-    const nick =
-      acc.nickname.length > 0 ? acc.nickname : `ОПЕРАТОР-${acc.id.slice(0, 4).toUpperCase()}`;
+    const nick = acc.nickname.length > 0 ? acc.nickname : `ОПЕРАТОР-${acc.id.slice(0, 4).toUpperCase()}`;
 
     let existing: StoredBoardEntry | null = null;
     for (const e of board) {
@@ -166,15 +162,7 @@ export class LocalApi implements ApiClient {
       (payload.score === existing.score && payload.sector > existing.sector);
 
     if (existing === null) {
-      board.push({
-        seed: payload.seed,
-        id: acc.id,
-        nickname: nick,
-        score: payload.score,
-        sector: payload.sector,
-        at: Date.now(),
-        verified: payload.verified,
-      });
+      board.push({ seed: payload.seed, id: acc.id, nickname: nick, score: payload.score, sector: payload.sector, at: Date.now(), verified: payload.verified });
     } else if (better) {
       existing.nickname = nick;
       existing.score = payload.score;
@@ -194,11 +182,7 @@ export class LocalApi implements ApiClient {
       }
     }
 
-    return Promise.resolve({
-      accepted: true,
-      rank,
-      reason: better ? 'обновлено' : 'предыдущий результат лучше',
-    });
+    return Promise.resolve({ accepted: true, rank, reason: better ? 'обновлено' : 'предыдущий результат лучше' });
   }
 
   getLeaderboard(seed: number): Promise<LeaderboardEntry[]> {
@@ -208,15 +192,7 @@ export class LocalApi implements ApiClient {
 
     const out: LeaderboardEntry[] = [];
     for (const e of sorted) {
-      out.push({
-        id: e.id,
-        nickname: e.nickname,
-        score: e.score,
-        sector: e.sector,
-        at: e.at,
-        verified: e.verified,
-        ref: false,
-      });
+      out.push({ id: e.id, nickname: e.nickname, score: e.score, sector: e.sector, at: e.at, verified: e.verified, ref: false });
     }
     return Promise.resolve(out);
   }
