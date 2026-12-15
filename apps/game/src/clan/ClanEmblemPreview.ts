@@ -11,6 +11,9 @@ export {
   drawEmblem,
 } from './EmblemCanvas';
 
+/** Полная эмблема: тип-синоним, чтобы студия и пьедестал не зависели от деталей. */
+export type EmblemNormalized = ClanEmblem;
+
 /** Предпросмотр эмблемы: тонкая обёртка над EmblemCanvas. */
 export class ClanEmblemPreview {
   private readonly canvas: EmblemCanvas;
