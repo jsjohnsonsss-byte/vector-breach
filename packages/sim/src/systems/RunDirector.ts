@@ -2,16 +2,15 @@ import { fromInt } from '../math/Fx';
 import { FACTION_ENEMY, KIND_PROJECTILE } from '../core/EntityStore';
 import { crushPlayer } from './DamageSystem';
 import { rollOffers } from '../cards/CardSystem';
-import { contentRegistry } from '../content/ContentRegistry';
 import {
-  modeById,
-  MODE_BOSS_RUSH,
-  MODE_HORDE,
-  MODE_PUZZLE,
-  MODE_SANDBOX,
-  MODE_SPRINT,
-} from '../modes/ModeTypes';
-import { updateMode } from '../modes/ModeDirector';
+  allowCardPick,
+  allowCompression,
+  retargetSector,
+  ruleFor,
+  sectorCleared,
+  sectorTimeout,
+  updateMode,
+} from '../modes/ModeDirector';
 import { generateObstacles } from '../levels/LevelGen';
 import type { World } from '../core/World';
 
@@ -30,33 +29,48 @@ export function updateSectorTimer(w: World): void {
   updateMode(w);
   if (d.runOver || d.victory) return;
 
-  // Песочница, Орда и Лабиринт не имеют таймера сжатия.
-  if (d.mode === MODE_HORDE || d.mode === MODE_PUZZLE || d.mode === MODE_SANDBOX) return;
+  if (!allowCompression(w)) return;
 
   if (d.sectorCleared) {
     if (d.sectorClearTicks > 0) d.sectorClearTicks--;
-    if (d.sectorClearTicks === 0) openCardPick(w);
+    if (d.sectorClearTicks === 0) finishSector(w);
     return;
   }
 
   if (d.sectorTicks > 0) d.sectorTicks--;
   if (d.sectorTicks === 0) {
-    if (d.mode === MODE_SPRINT) {
+    const out = sectorTimeout(w);
+    if (out === 'victory') {
       d.victory = true;
       d.runOver = true;
+      return;
+    }
+    if (out === 'advance') {
+      finishSector(w);
       return;
     }
     d.compressing = true;
   }
 }
 
-function openCardPick(w: World): void {
+/** Зачистка сектора: спросить правило, что делать дальше. */
+export function finishSector(w: World): void {
   const d = w.run;
-  const def = modeById(d.mode);
+  const out = sectorCleared(w);
 
-  if (def.id === MODE_SPRINT || def.id === MODE_PUZZLE) {
+  if (out === 'victory') {
     d.victory = true;
     d.runOver = true;
+    return;
+  }
+
+  if (out !== 'advance') {
+    d.sectorClearTicks = 0;
+    return;
+  }
+
+  if (!allowCardPick(w)) {
+    advanceSector(w);
     return;
   }
 
@@ -70,6 +84,7 @@ function openCardPick(w: World): void {
 export function updateCompression(w: World): void {
   const d = w.run;
   if (!d.compressing || d.runOver || d.sandbox) return;
+  if (!allowCompression(w)) return;
 
   w.wallInsetQ += COMPRESS_SPEED_Q;
   if (w.wallInsetQ > MAX_INSET_Q) w.wallInsetQ = MAX_INSET_Q;
@@ -122,10 +137,10 @@ export function checkCrush(w: World): void {
   }
 }
 
+/** Переход к следующему сектору. Все решения — за правилом режима. */
 export function advanceSector(w: World): void {
   const d = w.run;
   const st = w.store;
-  const def = modeById(d.mode);
 
   for (let i = 0; i < st.capacity; i++) {
     if (st.alive[i] === 0) continue;
@@ -133,26 +148,7 @@ export function advanceSector(w: World): void {
     st.kill(i);
   }
 
-  if (d.mode === MODE_BOSS_RUSH) {
-    if (d.sectorIndex < 10) {
-      d.sectorIndex = 10;
-    } else {
-      d.victory = true;
-      d.runOver = true;
-      d.score += 1000;
-      return;
-    }
-  } else {
-    const next = d.sectorIndex + 1;
-    if (def.sectorCap > 0 && next > def.sectorCap) {
-      d.victory = true;
-      d.runOver = true;
-      d.score += 500;
-      return;
-    }
-    d.sectorIndex = next;
-  }
-
+  d.sectorIndex++;
   if (d.sectorIndex > d.endlessDepth) d.endlessDepth = d.sectorIndex;
 
   d.sectorKills = 0;
@@ -160,19 +156,9 @@ export function advanceSector(w: World): void {
   d.bossRingQ = 0;
   d.gravTicks = 0;
   d.freezeTicks = 0;
-
   d.holeTicks = 0;
   d.holeRadiusQ = 0;
   d.holeCooldown = 90;
-
-  const bossSector = d.sectorIndex % 5 === 0;
-  const step = contentRegistry.targetStepFor(d.mode);
-  d.sectorTargetKills = bossSector ? 1 : d.sectorTargetKills + step;
-
-  if (def.sectorSeconds > 0) d.sectorTicks = def.sectorSeconds * 120;
-  else if (bossSector) d.sectorTicks = contentRegistry.bossSectorTicks();
-  else d.sectorTicks = contentRegistry.sectorTicksFor(d.mode);
-
   d.sectorCleared = false;
   d.sectorClearTicks = 0;
   d.compressing = false;
@@ -181,5 +167,10 @@ export function advanceSector(w: World): void {
 
   w.wallInsetQ = 0;
 
+  retargetSector(w);
   generateObstacles(w);
+}
+
+export function modeRuleId(w: World): number {
+  return ruleFor(w.run.mode).id;
 }
