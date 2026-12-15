@@ -12,6 +12,8 @@ export interface HubActions {
   onModes: () => void;
   onTutorial: () => void;
   onProfile: () => void;
+  onCosmetics: () => void;
+  onCodex: () => void;
   onChat: () => void;
   onClan: () => void;
   onRating: () => void;
@@ -21,7 +23,7 @@ export interface HubActions {
 }
 
 /**
- * Главное меню. Витрина героя, прогресс, сложность, кнопки и разделы.
+ * Главное меню: витрина героя, прогресс, сложность, кнопки и разделы.
  * При появлении на 350 мс глохнет к касаниям, чтобы тап, закрывший
  * предыдущий экран, не попал в кнопку меню.
  */
@@ -133,6 +135,8 @@ export class HubScreen {
 
     const items: Array<{ label: string; action: () => void }> = [
       { label: 'ПРОФИЛЬ', action: actions.onProfile },
+      { label: 'КОСМЕТИКА', action: actions.onCosmetics },
+      { label: 'КОДЕКС', action: actions.onCodex },
       { label: 'РЕЙТИНГ', action: actions.onRating },
       { label: 'КЛАН', action: actions.onClan },
       { label: 'ЧАТ', action: actions.onChat },
@@ -213,15 +217,13 @@ export class HubScreen {
       return;
     }
 
-    // Защита от проскока касания: тап «В МЕНЮ» не попадёт в кнопку.
     guardElement(this.root, 350);
   }
 
   refresh(data: SaveData): void {
     const title = titleName(data.meta.title);
     const diff = DIFFICULTIES.find((x) => x.id === this.diff);
-    const lib = getTrackLibrary();
-    const track = lib.resolveFor(this.diff);
+    const track = getTrackLibrary().resolveFor(this.diff);
 
     this.hero.setPalette(paletteHex(data.meta.palette));
 
