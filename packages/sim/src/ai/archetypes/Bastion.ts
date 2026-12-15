@@ -1,25 +1,45 @@
 import { fromFloat, fromInt, mul } from '../../math/Fx';
 import { dot, length, normInto } from '../../math/VecFx';
-import { wrapAngle } from '../../core/EntityStore';
+import { cosQ, sinQ } from '../../math/TrigTable';
+import { ANGLE_TURN, wrapAngle } from '../../core/EntityStore';
 import type { World } from '../../core/World';
 
-/** Бастион (Глава 4.2): оранжевый квадрат с непробиваемым щитом. */
 export const BASTION_RADIUS = 26;
 export const BASTION_HP = 220;
 export const BASTION_SPEED_Q = fromFloat(180 / 120);
-/** Щит отключён импульсом: 1.0 секунда. */
 export const BASTION_SHIELD_DOWN_TICKS = 120;
-/** Сектор щита 140°: половина 70°, косинус ≈ 0.342 → в Q10 350. */
 export const BASTION_SHIELD_COS_Q = 350;
 
-const dir = new Float64Array(2);
-const RAD_TO_Q10 = 368640 / (Math.PI * 2);
-
 /**
- * Медленно идёт на игрока, держа щит в его сторону. Прямой удар в щит
- * отбрасывает игрока и не наносит урона; заход со спины или отключение
- * щита импульсом делают его уязвимым.
+ * Скорость разворота щита: 90° в секунду. При 120 тиках это 0.75°
+ * за тик, то есть 768 единиц Q10-градусов. Раньше щит поворачивался
+ * мгновенно, и зайти со спины было невозможно.
  */
+export const BASTION_TURN_Q = 768;
+
+const dir = new Float64Array(2);
+const RAD_TO_Q10 = ANGLE_TURN / (Math.PI * 2);
+
+/** Поворот к цели не быстрее maxStep по кратчайшей дуге. */
+function turnToward(cur: number, target: number, maxStep: number): number {
+  let delta = target - cur;
+
+  while (delta > ANGLE_TURN / 2) delta -= ANGLE_TURN;
+  while (delta < -ANGLE_TURN / 2) delta += ANGLE_TURN;
+
+  if (delta > maxStep) delta = maxStep;
+  else if (delta < -maxStep) delta = -maxStep;
+
+  return wrapAngle(cur + delta);
+}
+
+/** Направление щита из текущего угла: детерминированно, через таблицу. */
+function aimFromAngle(angle: number, out: Float64Array): void {
+  const turn = Math.round(angle / 90) & 4095;
+  out[0] = cosQ(turn);
+  out[1] = sinQ(turn);
+}
+
 export function updateBastion(w: World, i: number, player: number): void {
   const st = w.store;
 
@@ -31,24 +51,29 @@ export function updateBastion(w: World, i: number, player: number): void {
     return;
   }
 
-  // Щит всегда развёрнут в сторону игрока.
-  normInto(dir, 0, st.x[player] - st.x[i], st.y[player] - st.y[i]);
+  const dx = st.x[player] - st.x[i];
+  const dy = st.y[player] - st.y[i];
+
+  // Щит доворачивается постепенно — со спины теперь можно попасть.
+  const target = Math.round(Math.atan2(dy, dx) * RAD_TO_Q10);
+  st.angle[i] = turnToward(st.angle[i], target, BASTION_TURN_Q);
+
+  aimFromAngle(st.angle[i], dir);
   st.aimDX[i] = dir[0];
   st.aimDY[i] = dir[1];
 
-  const dist = length(st.x[player] - st.x[i], st.y[player] - st.y[i]);
+  const dist = length(dx, dy);
   if (dist > fromInt(60)) {
+    normInto(dir, 0, dx, dy);
     st.vx[i] = mul(dir[0], BASTION_SPEED_Q);
     st.vy[i] = mul(dir[1], BASTION_SPEED_Q);
   } else {
     st.vx[i] = 0;
     st.vy[i] = 0;
   }
-
-  st.angle[i] = wrapAngle(Math.round(Math.atan2(dir[1], dir[0]) * RAD_TO_Q10));
 }
 
-/** Проверка, прикрыт ли Bastion со стороны игрока (щит активен). */
+/** Прикрыт ли Бастион со стороны игрока: щит активен и смотрит на него. */
 export function isShieldFacing(w: World, i: number, px: number, py: number): boolean {
   const st = w.store;
   if (st.aiTimer[i] > 0) return false;
