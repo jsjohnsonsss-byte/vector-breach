@@ -1,7 +1,8 @@
 import { getNoiseBuffer } from './dsp/Noise';
 import { pluck } from './dsp/Envelope';
 import { semitoneFreq } from './dsp/Pentatonic';
-import { DEFAULT_TRACK, stepOn, type TrackDef } from './Track';
+import { stepOn, type TrackDef } from './Track';
+import { DEFAULT_TRACK } from './Presets';
 
 const STEPS_PER_BAR = 16;
 const LOOP_STEPS = STEPS_PER_BAR * 8;
