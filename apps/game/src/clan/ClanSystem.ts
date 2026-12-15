@@ -1,4 +1,5 @@
 import type { SaveStore } from '../save/SaveStore';
+import { bossOfDay } from '@vb/sim';
 import { PERKS, perkById } from './ClanPerks';
 import type {
   ClanBoss,
@@ -161,11 +162,15 @@ function makeMonthly(month: number): ClanQuest {
   };
 }
 
-function makeBoss(week: number, members: number, level: number): ClanBoss {
-  const hp = 4000 + members * 600 + level * 300;
+function makeBoss(_week: number, members: number, level: number): ClanBoss {
+  const day = dayNow();
+  const def = bossOfDay(day);
+  const base = 4000 + members * 600 + level * 300;
+  const hp = Math.round((base * def.hpMulQ) / 1024);
+
   return {
-    week,
-    name: BOSS_NAMES[week % BOSS_NAMES.length],
+    week: day,
+    name: def.name,
     hp,
     maxHp: hp,
     contributions: [],
@@ -173,6 +178,7 @@ function makeBoss(week: number, members: number, level: number): ClanBoss {
     attemptsMax: BOSS_ATTEMPTS,
   };
 }
+
 
 function makeShop(week: number): ClanShopItem[] {
   const rnd = lcg(week * 104729 + 7);
@@ -503,13 +509,17 @@ export class ClanSystem {
       this.log('запущена новая операция месяца');
     }
 
-    if (d.day !== day) {
+        if (d.day !== day) {
       d.day = day;
       d.quests = d.quests.filter((q) => q.kind !== 'daily');
       for (const q of makeDaily(day)) d.quests.push(q);
+
+      // Новый день — новый страж: здоровье, попытки и вклад сбрасываются.
+      d.boss = makeBoss(day, d.members.length, d.level);
+
       applyBotDay(d, day);
       changed = true;
-      this.log('обновлены задачи дня, участники внесли вклад');
+      this.log('новый страж занял арену, задачи дня обновлены');
     }
 
     if (changed) this.persist();
