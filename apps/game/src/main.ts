@@ -1,7 +1,16 @@
 import {
-  World, ReplayRecorder, runSelfCheck, startBossFight, GhostWorld,
-  MODE_DAILY, MODE_MUTATOR, MODE_SANDBOX,
-  dailySeed, mutatorOfDay, stageFirstLevel,
+  World,
+  ReplayRecorder,
+  runSelfCheck,
+  startBossFight,
+  GhostWorld,
+  MODE_DAILY,
+  MODE_MUTATOR,
+  MODE_SANDBOX,
+  dailySeed,
+  mutatorCount,
+  mutatorOfDay,
+  stageFirstLevel,
 } from '@vb/sim';
 import type { RunReplay } from '@vb/sim';
 import { AudioEngine } from '@vb/audio';
@@ -51,6 +60,8 @@ import { ClanCreateScreen } from './screens/ClanCreateScreen';
 import { TreeScreen } from './screens/TreeScreen';
 import { ModeSelectScreen } from './screens/ModeSelectScreen';
 import { StageSelectScreen } from './screens/StageSelectScreen';
+import { CodexScreen } from './screens/CodexScreen';
+import { PrologueScreen } from './screens/PrologueScreen';
 import { AdminScreen } from './admin/AdminScreen';
 import { AdminAccess } from './admin/AdminAccess';
 import { AdminStore } from './admin/AdminStore';
@@ -70,6 +81,8 @@ import { ClanSystem } from './clan/ClanSystem';
 import { TreeStore } from './progression/TreeStore';
 import { ModeStore } from './modes/ModeStore';
 import { DailyStore } from './modes/DailyStore';
+import { CodexStore } from './codex/CodexStore';
+import { CodexWatcher } from './codex/CodexWatcher';
 import { ProgressEngine } from './meta/ProgressEngine';
 import { paletteHex } from './meta/cosmetics';
 import { ChatStub } from './chat/ChatStub';
@@ -85,6 +98,7 @@ type ScreenId =
   | 'profile'
   | 'achievements'
   | 'cosmetics'
+  | 'codex'
   | 'chat'
   | 'account'
   | 'rating'
@@ -130,6 +144,7 @@ function boot(): void {
   const tree = new TreeStore(save);
   const modeStore = new ModeStore();
   const dailyStore = new DailyStore();
+  const codexStore = new CodexStore();
 
   const adminAccess = new AdminAccess(save);
   const adminStore = new AdminStore(save);
@@ -164,6 +179,7 @@ function boot(): void {
   const contentPanel = new ContentPanel(host);
   const toast = new AchievementToast(host);
   const backdrop = new MatrixBackdrop(host);
+  const codexWatcher = new CodexWatcher(host, codexStore);
   const bossHud = new BossHud(host, { onFinish: () => finishBossFight() });
 
   let currentMode = 0;
@@ -265,6 +281,13 @@ function boot(): void {
     showHub();
   });
 
+  const prologue = new PrologueScreen(host, () => {
+    const flags = save.data.flags as unknown as Record<string, unknown>;
+    flags.prologueSeen = true;
+    save.commit();
+    showHub();
+  });
+
   function setDifficulty(diff: number): void {
     currentDiff = diff;
     hub.setDifficulty(diff);
@@ -277,6 +300,8 @@ function boot(): void {
     onModes: () => showModes(),
     onTutorial: () => startRun(0, currentDiff, true, 1),
     onProfile: () => showProfile(),
+    onCosmetics: () => showCosmetics(),
+    onCodex: () => showCodex(),
     onChat: () => showChat(),
     onClan: () => showClan(),
     onRating: () => showRating(),
@@ -306,8 +331,17 @@ function boot(): void {
   const achievementsScreen = new AchievementsScreen(host, save, () => showProfile());
 
   const cosmeticsScreen = new CosmeticsScreen(host, save, {
-    onBack: () => showProfile(),
+    onBack: () => showHub(),
     onPaletteChanged: (hex) => setPlayerPalette(hex),
+  });
+
+  const codexScreen = new CodexScreen(host, codexStore, {
+    onBack: () => showHub(),
+    onReward: (bits) => {
+      save.data.totals.bits += bits;
+      save.commit();
+      hub.refresh(save.data);
+    },
   });
 
   const chatScreen = new ChatScreen(host, chat, () => showHub());
@@ -373,6 +407,7 @@ function boot(): void {
     profileScreen.setVisible(false);
     achievementsScreen.setVisible(false);
     cosmeticsScreen.setVisible(false);
+    codexScreen.setVisible(false);
     chatScreen.setVisible(false);
     accountScreen.setVisible(false);
     ratingScreen.setVisible(false);
@@ -382,6 +417,7 @@ function boot(): void {
     clanScreen.setVisible(false);
     clanCreateScreen.setVisible(false);
     adminScreen.setVisible(false);
+    prologue.setVisible(false);
     death.setVisible(false);
     cardPick.hide();
     terminal.hide();
@@ -396,6 +432,7 @@ function boot(): void {
   function startRun(mode: number, diff: number, forceTutorial: boolean, startLevel: number): void {
     bossMode = false;
     bossHud.setVisible(false);
+    codexWatcher.hide();
 
     currentMode = mode;
     currentDiff = diff;
@@ -403,7 +440,7 @@ function boot(): void {
     const isDaily = mode === MODE_DAILY || mode === MODE_MUTATOR;
     currentSeed = isDaily ? dailySeed() : RUN_SEED;
 
-    const mutatorId = mode === MODE_MUTATOR ? mutatorOfDay(12) : undefined;
+    const mutatorId = mode === MODE_MUTATOR ? mutatorOfDay(mutatorCount()) : undefined;
 
     world = new World({
       runSeed: currentSeed,
@@ -445,6 +482,7 @@ function boot(): void {
     if (!clanSystem.inClan) return;
 
     hideAll();
+    codexWatcher.hide();
     screen = 'run';
     bossMode = true;
     ghost = null;
@@ -505,7 +543,6 @@ function boot(): void {
 
     modeStore.record(currentMode, currentDiff, r.score, r.sectorIndex, r.endlessDepth, win);
 
-    // Суточные режимы: попытка списывается в момент записи результата.
     if (currentMode === MODE_DAILY || currentMode === MODE_MUTATOR) {
       dailyStore.record(r.score);
     }
@@ -534,6 +571,7 @@ function boot(): void {
   function showHub(): void {
     tutorial.stop();
     overlayShown = false;
+    codexWatcher.hide();
     hideAll();
     screen = 'hub';
 
@@ -543,6 +581,13 @@ function boot(): void {
 
     audio.setMode('hub');
     audio.ui();
+  }
+
+  function showPrologue(): void {
+    hideAll();
+    screen = 'hub';
+    backdrop.setVisible(true);
+    prologue.setVisible(true);
   }
 
   function showSettings(): void {
@@ -596,6 +641,13 @@ function boot(): void {
     audio.ui();
   }
 
+  function showCodex(): void {
+    hideAll();
+    screen = 'codex';
+    codexScreen.setVisible(true);
+    audio.ui();
+  }
+
   function showChat(): void {
     hideAll();
     screen = 'chat';
@@ -638,7 +690,11 @@ function boot(): void {
   }
 
   setDifficulty(currentDiff);
-  showHub();
+
+  const flags = save.data.flags as unknown as Record<string, unknown>;
+  if (flags.prologueSeen === true) showHub();
+  else showPrologue();
+
   pushVolumes();
 
   const snap: DiagnosticsSnapshot = {
@@ -671,6 +727,10 @@ function boot(): void {
       if (ghost !== null) ghost.sync(world.tick);
 
       audioBridge.tick(world, rawMs);
+
+      // Кодекс: новые образцы и подсказка, как их бить.
+      codexWatcher.poll(world, rawMs);
+      codexWatcher.tickToast(rawMs);
 
       if (bossMode) {
         bossHud.update(world, rawMs);
