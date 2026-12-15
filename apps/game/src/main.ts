@@ -64,6 +64,7 @@ import { StageSelectScreen } from './screens/StageSelectScreen';
 import { CodexScreen } from './screens/CodexScreen';
 import { PrologueScreen } from './screens/PrologueScreen';
 import { BossesScreen } from './screens/BossesScreen';
+import { EndingScreen } from './screens/EndingScreen';
 import { AdminScreen } from './admin/AdminScreen';
 import { AdminAccess } from './admin/AdminAccess';
 import { AdminStore } from './admin/AdminStore';
@@ -110,7 +111,8 @@ type ScreenId =
   | 'tree'
   | 'modes'
   | 'stages'
-  | 'admin';
+  | 'admin'
+  | 'ending';
 
 function boot(): void {
   const canvas = document.getElementById('stage') as HTMLCanvasElement | null;
@@ -135,7 +137,6 @@ function boot(): void {
   const bridge = new AndroidBridge();
   bridge.install();
 
-  // Глушит сквозные касания при смене экранов.
   installGlobalGuard();
 
   const simReport = runSelfCheck();
@@ -244,6 +245,7 @@ function boot(): void {
   let overlayShown = false;
   let volAcc = 0;
   let bossMode = false;
+  let endingShown = false;
 
   const menuButton = new RunMenuButton(host, () => showHub());
 
@@ -292,6 +294,8 @@ function boot(): void {
     save.commit();
     showHub();
   });
+
+  const ending = new EndingScreen(host, () => showHub());
 
   function setDifficulty(diff: number): void {
     currentDiff = diff;
@@ -344,8 +348,7 @@ function boot(): void {
   const codexScreen = new CodexScreen(host, codexStore, {
     onBack: () => showHub(),
     onReward: (bits) => {
-      save.data.totals.bits += bits;
-      save.commit();
+      save.addBits(bits);
       hub.refresh(save.data);
     },
   });
@@ -431,6 +434,7 @@ function boot(): void {
     clanCreateScreen.setVisible(false);
     adminScreen.setVisible(false);
     prologue.setVisible(false);
+    ending.setVisible(false);
     death.setVisible(false);
     cardPick.hide();
     terminal.hide();
@@ -475,6 +479,7 @@ function boot(): void {
     clock.reset();
     deathCommitted = false;
     overlayShown = false;
+    endingShown = false;
     recorder.begin(currentSeed);
 
     hideAll();
@@ -486,7 +491,6 @@ function boot(): void {
     audioBridge.reset(world);
     pushVolumes();
 
-    // Обучение запускается только по явной кнопке «ОБУЧЕНИЕ».
     if (forceTutorial) tutorial.begin(world);
     else tutorial.stop();
 
@@ -583,6 +587,26 @@ function boot(): void {
         );
       });
     }, 80);
+  }
+
+  /** Финал кампании: один раз за сохранение, с титулом. */
+  function maybeShowEnding(): void {
+    if (endingShown) return;
+    if (!world.run.victory) return;
+    if (currentMode !== 0) return;
+
+    endingShown = true;
+    save.data.flags.endingSeen = true;
+    save.data.meta.title = 'eternal';
+    save.commit();
+
+    hideAll();
+    screen = 'ending';
+    backdrop.setVisible(true);
+    ending.setVisible(true);
+
+    audio.setMode('hub');
+    audio.sector();
   }
 
   function showHub(): void {
@@ -751,7 +775,6 @@ function boot(): void {
 
       audioBridge.tick(world, rawMs);
 
-      // Кодекс: новые образцы и подсказка, как их бить.
       codexWatcher.poll(world, rawMs);
       codexWatcher.tickToast(rawMs);
 
@@ -768,7 +791,6 @@ function boot(): void {
           terminal.show(world);
         }
 
-        // Прогресс пишется всегда, включая забег внутри обучения.
         const over = r.dead || r.victory;
         if (over && !deathCommitted) {
           deathCommitted = true;
@@ -776,6 +798,8 @@ function boot(): void {
         } else if (!over) {
           deathCommitted = false;
         }
+
+        if (r.victory) maybeShowEnding();
       }
     }
 
@@ -977,6 +1001,8 @@ function boot(): void {
       diag.toggle();
     } else if (screen === 'stages') {
       showModes();
+    } else if (screen === 'ending') {
+      showHub();
     } else {
       showHub();
     }
