@@ -14,6 +14,7 @@ export interface HubActions {
   onProfile: () => void;
   onCosmetics: () => void;
   onCodex: () => void;
+  onBosses: () => void;
   onChat: () => void;
   onClan: () => void;
   onRating: () => void;
@@ -23,9 +24,9 @@ export interface HubActions {
 }
 
 /**
- * Главное меню: витрина героя, прогресс, сложность, кнопки и разделы.
- * При появлении на 350 мс глохнет к касаниям, чтобы тап, закрывший
- * предыдущий экран, не попал в кнопку меню.
+ * Главное меню: витрина героя, прогресс, сложность, крупные кнопки
+ * и сетка разделов в три колонки. При появлении на 400 мс глохнет
+ * к касаниям, чтобы тап с предыдущего экрана не попал в кнопку.
  */
 export class HubScreen {
   private readonly root: HTMLDivElement;
@@ -49,10 +50,11 @@ export class HubScreen {
       'position:fixed', 'inset:0', 'display:none', 'flex-direction:column',
       'background:radial-gradient(circle at 50% 26%, rgba(0,36,48,0.6), rgba(5,5,8,0.96) 72%)',
       'z-index:9990', 'font-family:ui-monospace,monospace',
-      'padding:calc(12px + env(safe-area-inset-top)) 16px calc(12px + env(safe-area-inset-bottom))',
+      'padding:calc(12px + env(safe-area-inset-top)) 14px calc(12px + env(safe-area-inset-bottom))',
       'box-sizing:border-box', 'pointer-events:auto', 'overflow-y:auto',
     ].join(';');
 
+    // — Заголовок —
     const brand = document.createElement('div');
     brand.style.cssText = 'text-align:center;margin-bottom:4px';
 
@@ -72,6 +74,7 @@ export class HubScreen {
     brand.appendChild(title);
     brand.appendChild(sub);
 
+    // — Витрина героя —
     const stage = document.createElement('div');
     stage.style.cssText = [
       'position:relative', 'margin:6px auto 8px', 'width:100%', 'max-width:260px',
@@ -88,6 +91,7 @@ export class HubScreen {
     stage.appendChild(glow);
     this.hero = new HeroPreview(stage, 148);
 
+    // — Карточка оператора —
     this.info = document.createElement('div');
     this.info.style.cssText = [
       'padding:10px 12px', 'margin-bottom:10px', 'border-radius:11px',
@@ -97,6 +101,7 @@ export class HubScreen {
       'white-space:pre-line', 'letter-spacing:0.04em', 'text-align:center',
     ].join(';');
 
+    // — Сложность —
     const diffRow = document.createElement('div');
     diffRow.style.cssText =
       'display:flex;gap:4px;margin-bottom:5px;flex-wrap:wrap;justify-content:center';
@@ -124,19 +129,22 @@ export class HubScreen {
     this.diffHint.style.cssText =
       'text-align:center;margin-bottom:10px;color:rgba(191,239,245,0.3);font:8px/1.4 ui-monospace,monospace';
 
+    // — Главные кнопки —
     const play = btn('ИГРАТЬ', actions.onPlay, { primary: true, width: '100%' });
     play.style.marginBottom = '6px';
 
     const modes = btn('РЕЖИМЫ', actions.onModes, { width: '100%' });
     modes.style.marginBottom = '9px';
 
+    // — Сетка разделов —
     const grid = document.createElement('div');
-    grid.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:5px';
+    grid.style.cssText = 'display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px';
 
     const items: Array<{ label: string; action: () => void }> = [
       { label: 'ПРОФИЛЬ', action: actions.onProfile },
       { label: 'КОСМЕТИКА', action: actions.onCosmetics },
       { label: 'КОДЕКС', action: actions.onCodex },
+      { label: 'СТРАЖИ', action: actions.onBosses },
       { label: 'РЕЙТИНГ', action: actions.onRating },
       { label: 'КЛАН', action: actions.onClan },
       { label: 'ЧАТ', action: actions.onChat },
@@ -146,8 +154,9 @@ export class HubScreen {
 
     for (const it of items) {
       const b = btn(it.label, it.action, { width: '100%' });
-      b.style.padding = '11px 8px';
-      b.style.fontSize = '10px';
+      b.style.padding = '11px 4px';
+      b.style.fontSize = '9px';
+      b.style.letterSpacing = '0.06em';
       grid.appendChild(b);
     }
 
@@ -217,7 +226,7 @@ export class HubScreen {
       return;
     }
 
-    guardElement(this.root, 350);
+    guardElement(this.root, 400);
   }
 
   refresh(data: SaveData): void {
