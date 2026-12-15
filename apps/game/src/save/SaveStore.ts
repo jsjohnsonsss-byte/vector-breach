@@ -20,9 +20,7 @@ export interface SaveFlags {
 export interface SaveMeta {
   title: string;
   palette: string;
-  /** Забранные достижения: id вида «family_tier». */
   achievements: string[];
-  /** Уже показанные уведомления, чтобы не дублировать тосты. */
   notified: string[];
 }
 
@@ -34,11 +32,11 @@ export interface SaveProgress {
 export interface SaveAdmin {
   role: 'locked' | 'dev';
   unlockedAt: number;
-  /** JSON правок админки: контент, баланс, карты, режимы, музыка. */
-  overrides: string;
+  /** Объект правок админки. Типизируется на стороне AdminStore. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  overrides: any;
 }
 
-/** Числовые метрики для достижений и профиля. */
 export interface SaveStats {
   runs: number;
   kills: number;
@@ -91,7 +89,7 @@ function fresh(): SaveData {
     flags: { tutorialSeen: false, prologueSeen: false, endingSeen: false },
     meta: { title: 'init', palette: 'cyan', achievements: [], notified: [] },
     progress: { level: 1, xp: 0 },
-    admin: { role: 'locked', unlockedAt: 0, overrides: '' },
+    admin: { role: 'locked', unlockedAt: 0, overrides: null },
   };
 }
 
@@ -118,17 +116,12 @@ function strList(v: unknown): string[] {
   return out;
 }
 
-/**
- * Миграция любого сохранения к текущей схеме. Каждый блок поднимает
- * версию и заполняет только отсутствующие поля — данные не теряются.
- */
 function migrate(raw: unknown): { data: SaveData; from: number } {
   const base = fresh();
   if (!isObj(raw)) return { data: base, from: 0 };
 
   const from = Math.max(1, num(raw['schema'], 1));
 
-  // v1 → v2: появились meta, progress, admin.
   if (from < 2) {
     base.meta.title = str(raw['title'], 'init');
     base.meta.palette = str(raw['palette'], 'cyan');
@@ -138,16 +131,13 @@ function migrate(raw: unknown): { data: SaveData; from: number } {
     base.admin.unlockedAt = num(raw['adminUnlockedAt'], 0);
   }
 
-  // v2 → v3: появились deaths и version.
   if (from < 3) base.version = Math.max(1, num(raw['version'], 1));
 
-  // v3 → v4: появились stats, meta.achievements, admin.overrides.
   if (from < 4) {
     base.meta.achievements = strList(raw['achievements']);
-    base.admin.overrides = str(raw['overrides'], '');
+    if (raw['overrides'] !== undefined) base.admin.overrides = raw['overrides'];
   }
 
-  // Поля, общие для всех версий.
   if (isObj(raw['best'])) {
     const b = raw['best'];
     base.best.score = num(b['score'], 0);
@@ -192,7 +182,7 @@ function migrate(raw: unknown): { data: SaveData; from: number } {
     const a = raw['admin'];
     base.admin.role = str(a['role'], 'locked') === 'dev' ? 'dev' : 'locked';
     base.admin.unlockedAt = num(a['unlockedAt'], 0);
-    base.admin.overrides = str(a['overrides'], '');
+    if (a['overrides'] !== undefined) base.admin.overrides = a['overrides'];
   }
 
   if (isObj(raw['stats'])) {
@@ -209,7 +199,6 @@ function migrate(raw: unknown): { data: SaveData; from: number } {
     base.stats.treeLevels = num(s['treeLevels'], 0);
     base.stats.bitsEarned = num(s['bitsEarned'], base.totals.bits);
   } else {
-    // Первый переход на схему с метриками: восстанавливаем из totals.
     base.stats.runs = base.totals.runs;
     base.stats.kills = base.totals.kills;
     base.stats.parries = base.totals.parries;
@@ -223,7 +212,6 @@ function migrate(raw: unknown): { data: SaveData; from: number } {
   return { data: base, from };
 }
 
-/** Локальное сохранение с миграциями и резервной копией. */
 export class SaveStore {
   data: SaveData;
   readonly report: SaveReport;
@@ -264,11 +252,10 @@ export class SaveStore {
       if (prev !== null && prev !== text) localStorage.setItem(BAK, prev);
       localStorage.setItem(KEY, text);
     } catch {
-      // приватный режим — играем без сохранения
+      // приватный режим
     }
   }
 
-  /** Фиксация итога забега. Курс Кэш → Биты: 40 к 1. */
   recordRun(r: RunResult): void {
     const d = this.data;
     const bits = Math.max(0, Math.floor(r.cash / CASH_PER_BIT));
@@ -313,26 +300,21 @@ export class SaveStore {
     return true;
   }
 
-  /** Точечное обновление метрик без перезаписи остальных полей. */
   syncStats(patch: Partial<SaveStats>): void {
     const s = this.data.stats;
+    const keys = Object.keys(patch) as Array<keyof SaveStats>;
 
-    if (typeof patch.runs === 'number') s.runs = Math.max(s.runs, patch.runs);
-    if (typeof patch.kills === 'number') s.kills = Math.max(s.kills, patch.kills);
-    if (typeof patch.parries === 'number') s.parries = Math.max(s.parries, patch.parries);
-    if (typeof patch.deaths === 'number') s.deaths = Math.max(s.deaths, patch.deaths);
-    if (typeof patch.bestSector === 'number') s.bestSector = Math.max(s.bestSector, patch.bestSector);
-    if (typeof patch.bestScore === 'number') s.bestScore = Math.max(s.bestScore, patch.bestScore);
-    if (typeof patch.peakOverdrive === 'number') s.peakOverdrive = Math.max(s.peakOverdrive, patch.peakOverdrive);
-    if (typeof patch.codexFound === 'number') s.codexFound = Math.max(s.codexFound, patch.codexFound);
-    if (typeof patch.clanLevel === 'number') s.clanLevel = Math.max(s.clanLevel, patch.clanLevel);
-    if (typeof patch.treeLevels === 'number') s.treeLevels = Math.max(s.treeLevels, patch.treeLevels);
-    if (typeof patch.bitsEarned === 'number') s.bitsEarned = Math.max(s.bitsEarned, patch.bitsEarned);
+    for (const k of keys) {
+      const v = patch[k];
+      if (typeof v !== 'number' || !Number.isFinite(v)) continue;
+
+      const cur = s[k];
+      s[k] = v > cur ? v : cur;
+    }
 
     this.commit();
   }
 
-  /** Сброс прогресса с сохранением настроек, облика и доступа. */
   resetProgress(): void {
     const settings = this.data.settings;
     const admin = this.data.admin;
