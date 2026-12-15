@@ -39,6 +39,13 @@ export function moveEntity(w: World, i: number): void {
   st.angle[i] = wrapAngle(st.angle[i] + st.spin[i]);
 }
 
+/** Отметка удара о ребро: возраст и точка касания. */
+export function markWallHit(w: World, side: number, x: number, y: number): void {
+  w.wallFlash[side] = WALL_FLASH_TICKS;
+  w.wallHitX[side] = x;
+  w.wallHitY[side] = y;
+}
+
 function bounceWalls(w: World, i: number): void {
   const st = w.store;
   const r = st.radius[i];
@@ -69,20 +76,20 @@ function bounceWalls(w: World, i: number): void {
   if (st.x[i] < minX) {
     st.x[i] = minX + (minX - st.x[i]);
     st.vx[i] = -st.vx[i];
-    if (isPlayer) w.wallFlash[0] = WALL_FLASH_TICKS;
+    if (isPlayer) markWallHit(w, 0, minX, st.y[i]);
   } else if (st.x[i] > maxX) {
     st.x[i] = maxX - (st.x[i] - maxX);
     st.vx[i] = -st.vx[i];
-    if (isPlayer) w.wallFlash[2] = WALL_FLASH_TICKS;
+    if (isPlayer) markWallHit(w, 2, maxX, st.y[i]);
   }
   if (st.y[i] < minY) {
     st.y[i] = minY + (minY - st.y[i]);
     st.vy[i] = -st.vy[i];
-    if (isPlayer) w.wallFlash[1] = WALL_FLASH_TICKS;
+    if (isPlayer) markWallHit(w, 1, st.x[i], minY);
   } else if (st.y[i] > maxY) {
     st.y[i] = maxY - (st.y[i] - maxY);
     st.vy[i] = -st.vy[i];
-    if (isPlayer) w.wallFlash[3] = WALL_FLASH_TICKS;
+    if (isPlayer) markWallHit(w, 3, st.x[i], maxY);
   }
 
   if (st.x[i] < minX) st.x[i] = minX;
@@ -168,22 +175,25 @@ export function dashStep(w: World): void {
     st.y[i] += mul(vy, tHit);
     remQ -= tHit;
 
+    const hitX = st.x[i];
+    const hitY = st.y[i];
+
     if (side === 1) {
       st.y[i] = minY;
       d.dashDY = -d.dashDY;
-      w.wallFlash[1] = WALL_FLASH_TICKS;
+      markWallHit(w, 1, hitX, minY);
     } else if (side === 2) {
       st.x[i] = maxX;
       d.dashDX = -d.dashDX;
-      w.wallFlash[2] = WALL_FLASH_TICKS;
+      markWallHit(w, 2, maxX, hitY);
     } else if (side === 3) {
       st.y[i] = maxY;
       d.dashDY = -d.dashDY;
-      w.wallFlash[3] = WALL_FLASH_TICKS;
+      markWallHit(w, 3, hitX, maxY);
     } else {
       st.x[i] = minX;
       d.dashDX = -d.dashDX;
-      w.wallFlash[0] = WALL_FLASH_TICKS;
+      markWallHit(w, 0, minX, hitY);
     }
 
     vx = mul(d.dashDX, speedQ);
