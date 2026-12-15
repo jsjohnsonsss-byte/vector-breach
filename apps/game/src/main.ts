@@ -365,9 +365,13 @@ function boot(): void {
     () => showHub(),
   );
 
-  const treeScreen = new TreeScreen(host, tree, () => showProfile(), () => {
-    hub.refresh(save.data);
-  });
+    const treeScreen = new TreeScreen(
+    host,
+    tree,
+    save,
+    () => showProfile(),
+    () => hub.refresh(save.data),
+  );
 
   const modesScreen = new ModeSelectScreen(host, modeStore, dailyStore, {
     onBack: () => showHub(),
