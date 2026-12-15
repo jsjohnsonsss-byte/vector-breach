@@ -11,8 +11,8 @@ function hoursToNext(): number {
 }
 
 /**
- * Стражи суток: сегодняшний вынесен крупно с предвестником и
- * слабостью, ниже роспись всех тридцати по порядку ротации.
+ * Стражи суток: сегодняшний вынесен крупно, ниже — роспись всех
+ * тридцати. Текст переносится по словам, за границы не уходит.
  */
 export class BossesScreen {
   private readonly root: HTMLDivElement;
@@ -22,6 +22,8 @@ export class BossesScreen {
     const shell = screenShell('СТРАЖИ РЕШЁТКИ', onBack, 'РОТАЦИЯ 30 СУТОК');
     this.root = shell.root;
     this.body = shell.body;
+
+    this.body.style.overflowX = 'hidden';
     host.appendChild(this.root);
   }
 
@@ -37,20 +39,21 @@ export class BossesScreen {
     const today = bossOfDay(day);
     const order = bossOrder(day);
 
-    // — Сегодняшний страж —
     const hero = document.createElement('div');
     hero.style.cssText = [
-      'padding:16px 14px', 'margin-bottom:14px', 'border-radius:12px',
+      'box-sizing:border-box', 'width:100%', 'padding:16px 14px',
+      'margin-bottom:14px', 'border-radius:12px',
       'border:1px solid rgba(255,0,85,0.55)',
       'background:radial-gradient(circle at 50% 0%, rgba(60,0,18,0.85), rgba(8,2,6,0.95) 70%)',
       'box-shadow:0 0 28px rgba(255,0,85,0.14)',
+      'overflow:hidden',
     ].join(';');
 
     const label = document.createElement('div');
     label.textContent = `СУТКИ ${order} / 30   ·   ДО СМЕНЫ ${hoursToNext()} Ч`;
     label.style.cssText = [
-      'color:rgba(255,0,85,0.65)',
-      'font:700 8px/1 ui-monospace,monospace', 'letter-spacing:0.22em',
+      'color:rgba(255,0,85,0.65)', 'font:700 8px/1 ui-monospace,monospace',
+      'letter-spacing:0.22em', 'overflow-wrap:anywhere',
     ].join(';');
 
     const name = document.createElement('div');
@@ -59,6 +62,7 @@ export class BossesScreen {
       'margin-top:9px', 'color:#FF0055',
       'font:700 21px/1.15 ui-monospace,monospace', 'letter-spacing:0.1em',
       'text-shadow:0 0 18px rgba(255,0,85,0.6)',
+      'white-space:normal', 'overflow-wrap:anywhere', 'word-break:break-word',
     ].join(';');
 
     const omen = document.createElement('div');
@@ -67,6 +71,8 @@ export class BossesScreen {
       'margin-top:11px', 'color:rgba(191,239,245,0.8)',
       'font:11px/1.65 ui-monospace,monospace',
       'padding-left:10px', 'border-left:1px solid rgba(255,0,85,0.4)',
+      'white-space:normal', 'overflow-wrap:anywhere', 'word-break:break-word',
+      'max-width:100%',
     ].join(';');
 
     const whisper = document.createElement('div');
@@ -74,6 +80,8 @@ export class BossesScreen {
     whisper.style.cssText = [
       'margin-top:12px', 'color:rgba(0,243,255,0.85)',
       'font:9px/1.5 ui-monospace,monospace', 'letter-spacing:0.04em',
+      'white-space:normal', 'overflow-wrap:anywhere', 'word-break:break-word',
+      'max-width:100%',
     ].join(';');
 
     const power = document.createElement('div');
@@ -94,13 +102,14 @@ export class BossesScreen {
     note.textContent =
       'Страж ждёт в разделе клана. Четыре попытки в сутки, урон записывается в общий вклад.';
     note.style.cssText = [
-      'margin-bottom:14px', 'padding:8px 10px', 'border-radius:8px',
+      'box-sizing:border-box', 'width:100%', 'margin-bottom:14px',
+      'padding:9px 11px', 'border-radius:8px',
       'background:rgba(0,0,0,0.4)', 'border:1px solid rgba(0,243,255,0.14)',
       'color:rgba(191,239,245,0.45)', 'font:9px/1.5 ui-monospace,monospace',
+      'overflow-wrap:anywhere',
     ].join(';');
     this.body.appendChild(note);
 
-    // — Роспись ротации —
     const caption = document.createElement('div');
     caption.textContent = 'РОСПИСЬ РОТАЦИИ';
     caption.style.cssText = [
@@ -116,36 +125,39 @@ export class BossesScreen {
 
       const row = document.createElement('div');
       row.style.cssText = [
-        'display:flex', 'align-items:center', 'gap:9px',
+        'display:flex', 'align-items:flex-start', 'gap:9px',
+        'box-sizing:border-box', 'width:100%',
         'padding:8px 10px', 'margin-bottom:4px', 'border-radius:7px',
         `border:1px solid ${isToday ? 'rgba(255,0,85,0.7)' : 'rgba(191,239,245,0.08)'}`,
         `background:${isToday ? 'rgba(40,0,14,0.6)' : 'rgba(0,0,0,0.3)'}`,
+        'overflow:hidden',
       ].join(';');
 
       const idx = document.createElement('div');
       idx.textContent = String(i + 1).padStart(2, '0');
       idx.style.cssText = [
-        'min-width:20px',
+        'min-width:20px', 'flex-shrink:0',
         `color:${isToday ? '#FF0055' : 'rgba(191,239,245,0.28)'}`,
         'font:700 8px/1 ui-monospace,monospace',
       ].join(';');
 
       const info = document.createElement('div');
-      info.style.cssText = 'flex:1;min-width:0';
+      info.style.cssText = 'flex:1;min-width:0;overflow:hidden';
 
       const nm = document.createElement('div');
       nm.textContent = def.name;
       nm.style.cssText = [
         `color:${isToday ? '#FF0055' : 'rgba(191,239,245,0.72)'}`,
         'font:700 9px/1.3 ui-monospace,monospace', 'letter-spacing:0.05em',
+        'white-space:normal', 'overflow-wrap:anywhere', 'word-break:break-word',
       ].join(';');
 
       const om = document.createElement('div');
       om.textContent = def.omen;
       om.style.cssText = [
-        'margin-top:2px', 'color:rgba(191,239,245,0.3)',
-        'font:8px/1.35 ui-monospace,monospace',
-        'overflow:hidden', 'text-overflow:ellipsis', 'white-space:nowrap',
+        'margin-top:3px', 'color:rgba(191,239,245,0.3)',
+        'font:8px/1.4 ui-monospace,monospace',
+        'white-space:normal', 'overflow-wrap:anywhere', 'word-break:break-word',
       ].join(';');
 
       info.appendChild(nm);
@@ -154,9 +166,9 @@ export class BossesScreen {
       const when = document.createElement('div');
       when.textContent = isToday ? 'СЕГОДНЯ' : daysAhead === 1 ? 'ЗАВТРА' : `+${daysAhead} дн`;
       when.style.cssText = [
+        'flex-shrink:0', 'white-space:nowrap',
         `color:${isToday ? '#FF0055' : 'rgba(191,239,245,0.28)'}`,
         'font:700 7px/1 ui-monospace,monospace', 'letter-spacing:0.06em',
-        'white-space:nowrap',
       ].join(';');
 
       row.appendChild(idx);
