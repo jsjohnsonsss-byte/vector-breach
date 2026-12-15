@@ -18,16 +18,13 @@ export interface HubActions {
   onBosses: () => void;
   onChat: () => void;
   onClan: () => void;
+  onAuction: () => void;
   onRating: () => void;
   onSettings: () => void;
   onAdmin: () => void;
   onDifficulty: (diff: number) => void;
 }
 
-/**
- * Главное меню: витрина героя, прогресс, стрик возврата, сложность
- * и разделы. При появлении гасит HUD боя и блокирует касания на 400 мс.
- */
 export class HubScreen {
   private readonly root: HTMLDivElement;
   private readonly hero: HeroPreview;
@@ -153,6 +150,7 @@ export class HubScreen {
       { label: 'СТРАЖИ', action: actions.onBosses },
       { label: 'РЕЙТИНГ', action: actions.onRating },
       { label: 'КЛАН', action: actions.onClan },
+      { label: 'АУКЦИОН', action: actions.onAuction },
       { label: 'ЧАТ', action: actions.onChat },
       { label: 'ОБУЧЕНИЕ', action: actions.onTutorial },
       { label: 'НАСТРОЙКИ', action: actions.onSettings },
@@ -264,8 +262,7 @@ export class HubScreen {
       ];
 
       for (const q of r.quests) {
-        const mark = q.done ? '✓' : '·';
-        lines.push(`${mark} ${q.label}  ${q.progress}/${q.target}  (+${q.reward})`);
+        lines.push(`${q.done ? '✓' : '·'} ${q.label}  ${q.progress}/${q.target}  (+${q.reward})`);
       }
 
       this.returnBox.textContent = lines.join('\n');
