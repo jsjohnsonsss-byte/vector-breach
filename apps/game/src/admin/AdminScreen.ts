@@ -8,9 +8,10 @@ import { StatsEditor } from './StatsEditor';
 import { MusicStudio } from './MusicStudio';
 import { MatrixEditor } from './MatrixEditor';
 import { ModesEditor } from './ModesEditor';
+import { PlayerAdminEditor } from './PlayerAdminEditor';
 import { actionButton, panel } from './ui';
 
-type Tab = 'enemies' | 'balance' | 'modes' | 'cards' | 'stats' | 'music' | 'matrix' | 'data';
+type Tab = 'enemies' | 'balance' | 'modes' | 'cards' | 'stats' | 'music' | 'matrix' | 'player' | 'data';
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'enemies', label: 'ВРАГИ' },
@@ -20,6 +21,7 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'stats', label: 'НАВЫКИ' },
   { id: 'music', label: 'МУЗЫКА' },
   { id: 'matrix', label: 'ФОН' },
+  { id: 'player', label: 'ИГРОК' },
   { id: 'data', label: 'ДАННЫЕ' },
 ];
 
@@ -37,6 +39,7 @@ export class AdminScreen {
   private readonly musicTab: MusicStudio;
   private readonly matrixTab: MatrixEditor;
   private readonly modesTab: ModesEditor;
+  private readonly playerTab: PlayerAdminEditor;
 
   private tab: Tab = 'enemies';
 
@@ -54,6 +57,7 @@ export class AdminScreen {
     this.musicTab = new MusicStudio();
     this.matrixTab = new MatrixEditor();
     this.modesTab = new ModesEditor();
+    this.playerTab = new PlayerAdminEditor();
 
     void audio;
 
@@ -107,7 +111,7 @@ export class AdminScreen {
       b.textContent = t.label;
       b.dataset.tab = t.id;
       b.style.cssText = [
-        'flex:1 0 22%', 'padding:8px 4px', 'border-radius:6px', 'cursor:pointer',
+        'flex:1 0 20%', 'padding:8px 4px', 'border-radius:6px', 'cursor:pointer',
         'background:transparent', 'border:1px solid rgba(0,243,255,0.22)',
         'color:rgba(191,239,245,0.6)',
         'font:700 8px/1 ui-monospace,monospace', 'letter-spacing:0.06em',
@@ -204,6 +208,7 @@ export class AdminScreen {
     else if (this.tab === 'stats') this.statsTab.mount(this.body);
     else if (this.tab === 'music') this.musicTab.mount(this.body);
     else if (this.tab === 'matrix') this.matrixTab.mount(this.body);
+    else if (this.tab === 'player') this.playerTab.mount(this.body);
     else this.body.appendChild(this.dataTab);
   }
 }
