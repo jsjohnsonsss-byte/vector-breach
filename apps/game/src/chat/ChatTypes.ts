@@ -1,4 +1,4 @@
-export type ChannelId = 'global' | 'daily' | 'clan';
+export type ChannelId = 'global' | 'daily' | 'clan' | 'dm';
 
 export interface ChatMessage {
   id: number;
