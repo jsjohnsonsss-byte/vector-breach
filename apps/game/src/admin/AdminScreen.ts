@@ -50,7 +50,7 @@ export class AdminScreen {
     this.enemyTab = new EnemyEditor(store);
     this.balanceTab = new BalanceEditor(store);
     this.cardsTab = new CardsEditor(store);
-    this.statsTab = new StatsEditor(store, tree);
+    this.statsTab = new StatsEditor(tree);
     this.musicTab = new MusicStudio();
     this.matrixTab = new MatrixEditor();
     this.modesTab = new ModesEditor();
