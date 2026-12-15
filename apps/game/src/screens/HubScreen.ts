@@ -1,6 +1,7 @@
 import { DIFFICULTIES } from '@vb/sim';
 import { getTrackLibrary } from '@vb/audio';
 import type { SaveData } from '../save/SaveStore';
+import { readReturnSummary } from '../meta/ReturnLoop';
 import { titleName, paletteHex } from '../meta/cosmetics';
 import { HeroPreview } from '../ui/HeroPreview';
 import { CreditsScreen } from '../ui/CreditsScreen';
@@ -24,14 +25,14 @@ export interface HubActions {
 }
 
 /**
- * Главное меню: витрина героя, прогресс, сложность, крупные кнопки
- * и сетка разделов в три колонки. При появлении на 400 мс глохнет
- * к касаниям, чтобы тап с предыдущего экрана не попал в кнопку.
+ * Главное меню: витрина героя, прогресс, стрик возврата, сложность
+ * и разделы. При появлении гасит HUD боя и блокирует касания на 400 мс.
  */
 export class HubScreen {
   private readonly root: HTMLDivElement;
   private readonly hero: HeroPreview;
   private readonly info: HTMLDivElement;
+  private readonly returnBox: HTMLDivElement;
   private readonly adminBtn: HTMLButtonElement;
   private readonly credits: CreditsScreen;
   private readonly diffChips: HTMLButtonElement[] = [];
@@ -52,9 +53,9 @@ export class HubScreen {
       'z-index:9990', 'font-family:ui-monospace,monospace',
       'padding:calc(12px + env(safe-area-inset-top)) 14px calc(12px + env(safe-area-inset-bottom))',
       'box-sizing:border-box', 'pointer-events:auto', 'overflow-y:auto',
+      'overflow-x:hidden',
     ].join(';');
 
-    // — Заголовок —
     const brand = document.createElement('div');
     brand.style.cssText = 'text-align:center;margin-bottom:4px';
 
@@ -74,7 +75,6 @@ export class HubScreen {
     brand.appendChild(title);
     brand.appendChild(sub);
 
-    // — Витрина героя —
     const stage = document.createElement('div');
     stage.style.cssText = [
       'position:relative', 'margin:6px auto 8px', 'width:100%', 'max-width:260px',
@@ -91,17 +91,25 @@ export class HubScreen {
     stage.appendChild(glow);
     this.hero = new HeroPreview(stage, 148);
 
-    // — Карточка оператора —
     this.info = document.createElement('div');
     this.info.style.cssText = [
-      'padding:10px 12px', 'margin-bottom:10px', 'border-radius:11px',
+      'padding:10px 12px', 'margin-bottom:8px', 'border-radius:11px',
       'border:1px solid rgba(0,243,255,0.2)',
       'background:linear-gradient(160deg, rgba(0,40,52,0.5), rgba(0,0,0,0.55))',
       'color:#9fe9f2', 'font:10px/1.6 ui-monospace,monospace',
       'white-space:pre-line', 'letter-spacing:0.04em', 'text-align:center',
     ].join(';');
 
-    // — Сложность —
+    this.returnBox = document.createElement('div');
+    this.returnBox.style.cssText = [
+      'padding:9px 11px', 'margin-bottom:10px', 'border-radius:10px',
+      'border:1px solid rgba(255,179,0,0.25)',
+      'background:rgba(24,14,0,0.42)',
+      'color:#BFEFF5', 'font:9px/1.55 ui-monospace,monospace',
+      'white-space:pre-line', 'letter-spacing:0.03em',
+    ].join(';');
+    this.returnBox.style.display = 'none';
+
     const diffRow = document.createElement('div');
     diffRow.style.cssText =
       'display:flex;gap:4px;margin-bottom:5px;flex-wrap:wrap;justify-content:center';
@@ -129,14 +137,12 @@ export class HubScreen {
     this.diffHint.style.cssText =
       'text-align:center;margin-bottom:10px;color:rgba(191,239,245,0.3);font:8px/1.4 ui-monospace,monospace';
 
-    // — Главные кнопки —
     const play = btn('ИГРАТЬ', actions.onPlay, { primary: true, width: '100%' });
     play.style.marginBottom = '6px';
 
     const modes = btn('РЕЖИМЫ', actions.onModes, { width: '100%' });
     modes.style.marginBottom = '9px';
 
-    // — Сетка разделов —
     const grid = document.createElement('div');
     grid.style.cssText = 'display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px';
 
@@ -161,8 +167,7 @@ export class HubScreen {
     }
 
     this.adminBtn = btn('АДМИНКА', () => this.onAdminRef(), {
-      width: '100%',
-      accent: 'rgba(255,179,0,0.75)',
+      width: '100%', accent: 'rgba(255,179,0,0.75)',
     });
     this.adminBtn.style.marginTop = '6px';
     this.adminBtn.style.borderColor = 'rgba(255,179,0,0.6)';
@@ -183,6 +188,7 @@ export class HubScreen {
     this.root.appendChild(brand);
     this.root.appendChild(stage);
     this.root.appendChild(this.info);
+    this.root.appendChild(this.returnBox);
     this.root.appendChild(diffRow);
     this.root.appendChild(this.diffHint);
     this.root.appendChild(play);
@@ -226,6 +232,11 @@ export class HubScreen {
       return;
     }
 
+    const huds = document.querySelectorAll<HTMLElement>('[data-hud="run"]');
+    huds.forEach((el) => {
+      el.style.display = 'none';
+    });
+
     guardElement(this.root, 400);
   }
 
@@ -241,6 +252,25 @@ export class HubScreen {
       `${title}\n` +
       `РЕКОРД ${data.best.score}   ·   СЕКТОР ${data.best.sector}\n` +
       `СЛОЖНОСТЬ ${diff === undefined ? '—' : diff.name}   ·   ${track.name}`;
+
+    const r = readReturnSummary();
+
+    if (r.streak === 0 && r.quests.length === 0) {
+      this.returnBox.style.display = 'none';
+    } else {
+      const lines: string[] = [
+        `СТРИК ${r.streak}   ·   ЛУЧШИЙ ${r.best}   ·   ЗАВТРА +${r.nextReward} БИТ`,
+        'ЗАДАНИЯ ДНЯ',
+      ];
+
+      for (const q of r.quests) {
+        const mark = q.done ? '✓' : '·';
+        lines.push(`${mark} ${q.label}  ${q.progress}/${q.target}  (+${q.reward})`);
+      }
+
+      this.returnBox.textContent = lines.join('\n');
+      this.returnBox.style.display = 'block';
+    }
 
     this.adminBtn.style.display = data.admin.role === 'dev' ? 'block' : 'none';
   }
