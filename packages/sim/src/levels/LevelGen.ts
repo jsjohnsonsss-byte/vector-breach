@@ -10,6 +10,9 @@ export class ObstacleField {
   rectCount = 0;
   readonly rects = new Float64Array(MAX_RECTS * 4);
   readonly rectFlash = new Int32Array(MAX_RECTS);
+  /** Точка удара по плите — для локальной волны в рендере. */
+  readonly rectHitX = new Int32Array(MAX_RECTS);
+  readonly rectHitY = new Int32Array(MAX_RECTS);
   hazardCount = 0;
   readonly hazards = new Float64Array(MAX_HAZARDS * 3);
 
@@ -37,11 +40,6 @@ function overlaps(
   );
 }
 
-/**
- * Автогенерация препятствий из потока ГПСЧ №7.
- * Порог появления зависит от сложности: на «Госте» арена остаётся
- * чистой заметно дольше, на «Чёрном льду» объекты приходят раньше.
- */
 export function generateObstacles(w: World): void {
   const f = w.obstacles;
   f.clear();
@@ -65,7 +63,6 @@ export function generateObstacles(w: World): void {
 
   const extra = Math.floor((level - rectFrom) / 3) + 1;
   const wantRects = Math.min(MAX_RECTS, extra);
-
   const hazardsWanted =
     level >= hazardFrom ? Math.min(MAX_HAZARDS, diff + Math.floor((level - hazardFrom) / 2)) : 0;
 
@@ -104,6 +101,8 @@ export function generateObstacles(w: World): void {
       f.rects[o + 1] = py;
       f.rects[o + 2] = rw;
       f.rects[o + 3] = rh;
+      f.rectHitX[f.rectCount] = px;
+      f.rectHitY[f.rectCount] = py;
       f.rectCount++;
       break;
     }
