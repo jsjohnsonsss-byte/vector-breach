@@ -1,4 +1,4 @@
-import { ATTRIBUTES, BOOSTS, attrCost, boostCost, percentOf } from '@vb/sim';
+import { ATTRIBUTES, BOOSTS, attrCost, boostCost } from '@vb/sim';
 import type { TreeStore } from '../progression/TreeStore';
 import type { SaveStore } from '../save/SaveStore';
 import { screenShell } from '../ui/kit';
@@ -10,8 +10,8 @@ interface Column {
 }
 
 /**
- * Дерево развития: десять вертикальных колонок-ветвей, внутри — узлы
- * сверху вниз. Связи рисуются линиями, купленные узлы светятся.
+ * Дерево развития: атрибуты сверху, ниже десять колонок-ветвей по
+ * десять узлов. Связи — вертикальные линии, купленные светятся.
  */
 export class TreeScreen {
   private readonly root: HTMLDivElement;
@@ -19,9 +19,7 @@ export class TreeScreen {
   private readonly status: HTMLDivElement;
   private readonly tree: TreeStore;
   private readonly save: SaveStore;
-  private readonly onBack: () => void;
   private readonly onChanged: () => void;
-  private statusText = '';
 
   constructor(
     host: HTMLElement,
@@ -32,7 +30,6 @@ export class TreeScreen {
   ) {
     this.tree = tree;
     this.save = save;
-    this.onBack = onBack;
     this.onChanged = onChanged;
 
     const shell = screenShell('ДЕРЕВО РАЗВИТИЯ', onBack, 'СВАЙП ВЛЕВО-ВПРАВО');
@@ -42,7 +39,7 @@ export class TreeScreen {
     this.status = document.createElement('div');
     this.status.style.cssText = [
       'flex-shrink:0', 'padding:0 15px 8px',
-      'color:rgba(191,239,245,0.6)', 'font:9px/1.4 ui-monospace,monospace',
+      'color:rgba(0,255,156,0.8)', 'font:9px/1.4 ui-monospace,monospace',
       'min-height:12px',
     ].join(';');
 
@@ -52,13 +49,12 @@ export class TreeScreen {
   setVisible(visible: boolean): void {
     this.root.style.display = visible ? 'flex' : 'none';
     if (visible) {
-      this.statusText = '';
+      this.status.textContent = '';
       this.render();
     }
   }
 
   private say(text: string): void {
-    this.statusText = text;
     this.status.textContent = text;
   }
 
@@ -86,7 +82,6 @@ export class TreeScreen {
     const bits = this.save.data.totals.bits;
     const total = this.tree.totalBoostLevels();
 
-    // — Шапка —
     const head = document.createElement('div');
     head.style.cssText = [
       'display:flex', 'gap:8px', 'margin-bottom:11px',
@@ -108,8 +103,7 @@ export class TreeScreen {
     head.appendChild(l2);
     this.body.appendChild(head);
 
-    // — Атрибуты —
-    this.body.appendChild(this.sectionTitle('АТРИБУТЫ · по очку за уровень аккаунта'));
+    this.body.appendChild(this.sectionTitle('АТРИБУТЫ'));
 
     const attrRow = document.createElement('div');
     attrRow.style.cssText = 'display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap';
@@ -164,8 +158,7 @@ export class TreeScreen {
 
     this.body.appendChild(attrRow);
 
-    // — Ветви —
-    this.body.appendChild(this.sectionTitle('ВЕТВИ · свайп по колонкам'));
+    this.body.appendChild(this.sectionTitle('ВЕТВИ'));
 
     const scroller = document.createElement('div');
     scroller.style.cssText = [
@@ -173,15 +166,12 @@ export class TreeScreen {
       '-webkit-overflow-scrolling:touch', 'scroll-snap-type:x proximity',
     ].join(';');
 
-    for (const col of this.columns()) {
-      scroller.appendChild(this.column(col, bits));
-    }
-
+    for (const col of this.columns()) scroller.appendChild(this.column(col, bits));
     this.body.appendChild(scroller);
 
     const note = document.createElement('div');
     note.textContent =
-      'Узел открывается после предыдущего. Каждый уровень даёт процент к своему бонусу, потолки не дают сломать баланс.';
+      'Узел открывается после предыдущего. Каждый уровень даёт процент к бонусу, потолки защищают баланс.';
     note.style.cssText =
       'margin-top:8px;color:rgba(191,239,245,0.3);font:8px/1.5 ui-monospace,monospace';
     this.body.appendChild(note);
@@ -192,11 +182,11 @@ export class TreeScreen {
     wrap.style.cssText = [
       'flex:0 0 118px', 'scroll-snap-align:start',
       'padding:8px 7px', 'border-radius:9px',
-      'border:1px solid rgba(0,243,255,0.14)',
-      'background:rgba(0,0,0,0.35)',
+      'border:1px solid rgba(0,243,255,0.14)', 'background:rgba(0,0,0,0.35)',
     ].join(';');
 
-    const bought = col.cards.filter((c) => this.tree.levelOf(c.id) > 0).length;
+    let bought = 0;
+    for (const c of col.cards) if (this.tree.levelOf(c.id) > 0) bought++;
 
     const name = document.createElement('div');
     name.textContent = col.name;
@@ -237,11 +227,7 @@ export class TreeScreen {
       node.style.cssText = [
         'width:100%', 'padding:6px 5px', 'border-radius:6px', 'text-align:center',
         'background:transparent', 'cursor:pointer',
-        `border:1px solid ${
-          level > 0 ? 'rgba(0,243,255,0.8)'
-            : unlocked ? 'rgba(0,243,255,0.34)'
-              : 'rgba(191,239,245,0.1)'
-        }`,
+        `border:1px solid ${level > 0 ? 'rgba(0,243,255,0.8)' : unlocked ? 'rgba(0,243,255,0.34)' : 'rgba(191,239,245,0.1)'}`,
         level > 0 ? 'box-shadow:0 0 10px rgba(0,243,255,0.16) inset' : '',
       ].join(';');
 
@@ -297,5 +283,3 @@ export class TreeScreen {
     return el;
   }
 }
-
-void percentOf;
