@@ -72,6 +72,7 @@ import { AndroidBridge } from './platform/AndroidBridge';
 import { FixedClock } from './game/FixedClock';
 import { InputSampler } from './game/InputSampler';
 import { InputQuantizer } from './game/InputQuantizer';
+import { installGlobalGuard } from './ui/InputLock';
 import { AudioBridge } from './game/AudioBridge';
 import { LocalApi } from './net/LocalApi';
 import { ConfigService } from './net/ConfigService';
@@ -131,6 +132,8 @@ function boot(): void {
   const grid = new BackgroundGrid(14);
   const bridge = new AndroidBridge();
   bridge.install();
+    // Глушит сквозные касания при смене экранов.
+  installGlobalGuard();
 
   const simReport = runSelfCheck();
   new SimCheckPanel(host, simReport);
@@ -745,11 +748,11 @@ function boot(): void {
           terminal.show(world);
         }
 
-        const over = r.dead || r.victory;
+                const over = r.dead || r.victory;
         if (over && !deathCommitted) {
           deathCommitted = true;
-          if (!tutorial.active) commitRunResult();
-          else recorder.stop();
+          // Прогресс пишется всегда, включая забег внутри обучения.
+          commitRunResult();
         } else if (!over) {
           deathCommitted = false;
         }
