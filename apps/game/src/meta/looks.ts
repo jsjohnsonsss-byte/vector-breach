@@ -1,5 +1,7 @@
 const KEY = 'vb.looks.v1';
 
+export const ALPHA_MIN = 15;
+
 export interface LookOption {
   id: string;
   name: string;
@@ -53,7 +55,7 @@ export const DEFAULT_LOOKS: Looks = {
   aura: 'ring',
   core: 'dot',
   hue: 0,
-  alpha: 100,
+  alpha: ALPHA_MIN,
 };
 
 export const LOOKS_TOTAL = SIGILS.length + AURAS.length + CORES.length;
@@ -68,19 +70,13 @@ function valid(list: LookOption[], id: unknown, def: string): string {
   return def;
 }
 
-/**
- * Сдвиг оттенка: принимает градусы (числом или строкой) и возвращает
- * цвет 0xRRGGBB. Нужен и рендереру, и HUD: они передают hue как есть,
- * поэтому строка здесь тоже допустима.
- */
+/** Градусы (числом или строкой) → цвет 0xRRGGBB. */
 export function hueToRgb(hue: number | string): number {
   const deg = typeof hue === 'number' ? hue : Number(hue);
   const safe = Number.isFinite(deg) ? deg : 0;
   const h = (((safe % 360) + 360) % 360) / 60;
 
-  const sector = Math.floor(h);
-  const f = h - sector;
-
+  const sector = Math.floor(h) % 6;
   const s = 1;
   const l = 0.56;
   const c = (1 - Math.abs(2 * l - 1)) * s;
@@ -91,14 +87,25 @@ export function hueToRgb(hue: number | string): number {
   let g = 0;
   let b = 0;
 
-  if (sector === 0) { r = c; g = x; }
-  else if (sector === 1) { r = x; g = c; }
-  else if (sector === 2) { g = c; b = x; }
-  else if (sector === 3) { g = x; b = c; }
-  else if (sector === 4) { r = x; b = c; }
-  else { r = c; b = x; }
-
-  void f;
+  if (sector === 0) {
+    r = c;
+    g = x;
+  } else if (sector === 1) {
+    r = x;
+    g = c;
+  } else if (sector === 2) {
+    g = c;
+    b = x;
+  } else if (sector === 3) {
+    g = x;
+    b = c;
+  } else if (sector === 4) {
+    r = x;
+    b = c;
+  } else {
+    r = c;
+    b = x;
+  }
 
   const rr = Math.max(0, Math.min(255, Math.round((r + m) * 255)));
   const gg = Math.max(0, Math.min(255, Math.round((g + m) * 255)));
@@ -125,7 +132,11 @@ export function getLooks(): Looks {
       aura: valid(AURAS, parsed.aura, DEFAULT_LOOKS.aura),
       core: valid(CORES, parsed.core, DEFAULT_LOOKS.core),
       hue: clamp(typeof parsed.hue === 'number' ? parsed.hue : 0, 0, 360),
-      alpha: clamp(typeof parsed.alpha === 'number' ? parsed.alpha : 100, 10, 100),
+      alpha: clamp(
+        typeof parsed.alpha === 'number' ? parsed.alpha : ALPHA_MIN,
+        ALPHA_MIN,
+        100,
+      ),
     };
     return current;
   } catch {
@@ -141,7 +152,7 @@ export function setLooks(patch: Partial<Looks>): Looks {
     aura: patch.aura !== undefined ? valid(AURAS, patch.aura, base.aura) : base.aura,
     core: patch.core !== undefined ? valid(CORES, patch.core, base.core) : base.core,
     hue: patch.hue !== undefined ? clamp(patch.hue, 0, 360) : base.hue,
-    alpha: patch.alpha !== undefined ? clamp(patch.alpha, 10, 100) : base.alpha,
+    alpha: patch.alpha !== undefined ? clamp(patch.alpha, ALPHA_MIN, 100) : base.alpha,
   };
 
   current = next;
