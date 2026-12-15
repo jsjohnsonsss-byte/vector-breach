@@ -1,10 +1,6 @@
 import { DEFAULT_BALANCE, DEFAULT_ENEMIES } from './DefaultContent';
-import type {
-  BalanceNumbers,
-  CardOverride,
-  EnemyStats,
-  ModeParams,
-} from './ContentTypes';
+import type { BalanceNumbers, CardOverride, EnemyStats } from './ContentTypes';
+import type { ModeParams } from '../modes/ModeParams';
 
 const FORGE_KEY = 'vb.npc.forge.v1';
 
@@ -36,10 +32,8 @@ function storage(): Storage | null {
 }
 
 /**
- * Единственный источник контента в рантайме. Стартует с встроенных
- * значений, затем накладывает правки мастерской НПС и админки.
- * Все числа боя читаются отсюда, поэтому кнопка «применить» меняет
- * игру без пересборки.
+ * Единственный источник контента в рантайме. Числа боя отдаются
+ * методами (со скобками), потому что системы вызывают их как функции.
  */
 export class ContentRegistry {
   balance: BalanceNumbers = DEFAULT_BALANCE;
@@ -58,8 +52,6 @@ export class ContentRegistry {
     this.applyEnemies(DEFAULT_ENEMIES);
     this.loadForge();
   }
-
-  // — Враги —
 
   applyEnemies(list: EnemyStats[]): void {
     this.all = list.slice();
@@ -86,7 +78,6 @@ export class ContentRegistry {
     this.balanceVersion++;
   }
 
-  /** Правки карт модулей: сохраняются и применяются к пулу. */
   applyCards(list: CardOverride[]): void {
     this.cards = Array.isArray(list) ? list.slice() : [];
     this.cardVersion++;
@@ -153,30 +144,29 @@ export class ContentRegistry {
     return e === null ? 0 : e.cost;
   }
 
-  // — Числа боя —
+  // — Числа боя: методы, а не геттеры —
 
-  /** Урон рывка в Q10. */
-  get dashDamage(): number {
+  dashDamage(): number {
     return this.balance.dashDamageBase * 1024;
   }
 
-  get parryDamageQ(): number {
+  parryDamageQ(): number {
     return this.balance.parryDamage * 1024;
   }
 
-  get pulseRadiusQ(): number {
+  pulseRadiusQ(): number {
     return this.balance.pulseRadius * 1024;
   }
 
-  get pulseCooldownTicks(): number {
+  pulseCooldownTicks(): number {
     return Math.max(1, Math.round((this.balance.pulseCooldownMs / 1000) * 120));
   }
 
-  get deathLockTicks(): number {
+  deathLockTicks(): number {
     return Math.max(1, Math.round((this.balance.deathLockMs / 1000) * 120));
   }
 
-  get overdriveMaxQ(): number {
+  overdriveMaxQ(): number {
     return Math.round(this.balance.overdriveMax * 1024);
   }
 
@@ -303,7 +293,7 @@ export function rerollPrice(): number {
   return contentRegistry.balance.rerollPrice;
 }
 
-/** Пауза перед возможностью рестарта после смерти, в тиках. */
+/** Пауза перед рестартом после смерти, в тиках. */
 export function deathLockTicks(): number {
-  return Math.max(1, Math.round((contentRegistry.balance.deathLockMs / 1000) * 120));
+  return contentRegistry.deathLockTicks();
 }
