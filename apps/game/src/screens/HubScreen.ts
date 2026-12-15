@@ -2,6 +2,7 @@ import { DIFFICULTIES } from '@vb/sim';
 import { getTrackLibrary } from '@vb/audio';
 import type { SaveData } from '../save/SaveStore';
 import { readReturnSummary } from '../meta/ReturnLoop';
+import { xpForLevel } from '../meta/ProgressEngine';
 import { titleName, paletteHex } from '../meta/cosmetics';
 import { HeroPreview } from '../ui/HeroPreview';
 import { CreditsScreen } from '../ui/CreditsScreen';
@@ -25,10 +26,30 @@ export interface HubActions {
   onDifficulty: (diff: number) => void;
 }
 
+function readClanCp(): number {
+  try {
+    const raw = localStorage.getItem('vb.clan.v1');
+    if (raw === null) return 0;
+
+    const parsed = JSON.parse(raw) as { cp?: unknown };
+    return typeof parsed.cp === 'number' ? Math.round(parsed.cp) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Главное меню: кошелёк и опыт над витриной, сам герой, сводка, стрик,
+ * сложность и разделы. При появлении гасит HUD боя и блокирует касания.
+ */
 export class HubScreen {
   private readonly root: HTMLDivElement;
   private readonly hero: HeroPreview;
   private readonly info: HTMLDivElement;
+  private readonly walletBits: HTMLDivElement;
+  private readonly walletLevel: HTMLDivElement;
+  private readonly walletFill: HTMLDivElement;
+  private readonly walletHint: HTMLDivElement;
   private readonly returnBox: HTMLDivElement;
   private readonly adminBtn: HTMLButtonElement;
   private readonly credits: CreditsScreen;
@@ -72,9 +93,48 @@ export class HubScreen {
     brand.appendChild(title);
     brand.appendChild(sub);
 
+    // — Кошелёк и опыт —
+    const wallet = document.createElement('div');
+    wallet.style.cssText = [
+      'padding:7px 11px', 'margin-bottom:8px', 'border-radius:10px',
+      'border:1px solid rgba(0,243,255,0.18)', 'background:rgba(0,0,0,0.45)',
+    ].join(';');
+
+    const wrow = document.createElement('div');
+    wrow.style.cssText = 'display:flex;align-items:baseline;gap:8px';
+
+    this.walletBits = document.createElement('div');
+    this.walletBits.style.cssText =
+      'flex:1;color:#FFB300;font:700 11px/1 ui-monospace,monospace;letter-spacing:0.06em';
+
+    this.walletLevel = document.createElement('div');
+    this.walletLevel.style.cssText =
+      'color:rgba(191,239,245,0.65);font:9px/1 ui-monospace,monospace;letter-spacing:0.08em';
+
+    wrow.appendChild(this.walletBits);
+    wrow.appendChild(this.walletLevel);
+
+    const wbar = document.createElement('div');
+    wbar.style.cssText =
+      'margin-top:6px;height:4px;border-radius:2px;background:rgba(191,239,245,0.12);overflow:hidden';
+
+    this.walletFill = document.createElement('div');
+    this.walletFill.style.cssText =
+      'height:100%;width:0%;background:#00F3FF;transition:width 160ms linear';
+    wbar.appendChild(this.walletFill);
+
+    this.walletHint = document.createElement('div');
+    this.walletHint.style.cssText =
+      'margin-top:4px;color:rgba(191,239,245,0.35);font:7px/1.3 ui-monospace,monospace';
+
+    wallet.appendChild(wrow);
+    wallet.appendChild(wbar);
+    wallet.appendChild(this.walletHint);
+
+    // — Витрина героя —
     const stage = document.createElement('div');
     stage.style.cssText = [
-      'position:relative', 'margin:6px auto 8px', 'width:100%', 'max-width:260px',
+      'position:relative', 'margin:2px auto 6px', 'width:100%', 'max-width:260px',
       'display:flex', 'justify-content:center',
     ].join(';');
 
@@ -184,6 +244,7 @@ export class HubScreen {
       'margin-top:9px;text-align:center;color:rgba(0,243,255,0.35);font:7px/1.4 ui-monospace,monospace;letter-spacing:0.12em';
 
     this.root.appendChild(brand);
+    this.root.appendChild(wallet);
     this.root.appendChild(stage);
     this.root.appendChild(this.info);
     this.root.appendChild(this.returnBox);
@@ -244,6 +305,19 @@ export class HubScreen {
     const track = getTrackLibrary().resolveFor(this.diff);
 
     this.hero.setPalette(paletteHex(data.meta.palette));
+
+    // Кошелёк и опыт
+    const level = Math.max(1, data.progress.level);
+    const xp = Math.max(0, data.progress.xp);
+    const need = xpForLevel(level);
+    const frac = need > 0 ? Math.min(1, xp / need) : 0;
+    const cp = readClanCp();
+
+    this.walletBits.textContent = `◆ БИТЫ ${data.totals.bits}`;
+    this.walletLevel.textContent = `УР. ${level}${cp > 0 ? `  ·  CP ${cp}` : ''}`;
+    this.walletFill.style.width = `${(frac * 100).toFixed(1)}%`;
+    this.walletHint.textContent =
+      `ОПЫТ ${Math.floor(xp)} / ${need}` + (cp > 0 ? '   ·   КЛАНОВЫЕ CP' : '');
 
     this.info.textContent =
       `УРОВЕНЬ ${data.progress.level}   ·   БИТЫ ${data.totals.bits}\n` +
