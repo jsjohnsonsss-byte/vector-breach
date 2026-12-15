@@ -1,6 +1,6 @@
 import type { World } from '@vb/sim';
 import type { SaveStore, SaveStats } from '../save/SaveStore';
-import { ACH_FAMILIES, entries, type AchEntry } from './AchievementData';
+import { ACH_FAMILIES, entries, familyById, type AchEntry } from './AchievementData';
 
 export type MetricsSource = SaveStats;
 
@@ -60,21 +60,18 @@ function readTreeLevels(): number {
   }
 }
 
-function xpForLevel(level: number): number {
+export function xpForLevel(level: number): number {
   return Math.round(80 * Math.pow(Math.max(1, level), 1.35));
 }
 
 /**
- * Прогресс аккаунта и достижения. Вызывается после каждого забега:
- * обновляет метрики, начисляет опыт, возвращает новые достижения для
- * показа всплывашкой. Забранные достижения не дублируются.
+ * Прогресс аккаунта и достижения. Вызывается после забега: обновляет
+ * метрики, начисляет опыт и возвращает новые достижения для тоста.
  */
 export class ProgressEngine {
   applyRun(world: World, save: SaveStore): AchNotice[] {
     const r = world.run;
     const d = save.data;
-
-    const peak = Math.max(1, r.bestOverdriveQ / 1024);
 
     save.syncStats({
       runs: d.totals.runs,
@@ -83,16 +80,15 @@ export class ProgressEngine {
       deaths: d.totals.deaths,
       bestSector: d.best.sector,
       bestScore: d.best.score,
-      peakOverdrive: peak,
+      peakOverdrive: Math.max(1, r.bestOverdriveQ / 1024),
       codexFound: readCodexCount(),
       clanLevel: readNumber(CLAN_KEY, 'level'),
       treeLevels: readTreeLevels(),
       bitsEarned: d.totals.bits,
     });
 
-    // Опыт: сектор, убийства и парирования.
-    const xp = r.score + r.parries * 4 + r.sectorIndex * 25;
-    d.progress.xp += Math.max(0, xp);
+    const xp = Math.max(0, r.score) + r.parryCount * 4 + r.sectorIndex * 25;
+    d.progress.xp += xp;
 
     let guard = 0;
     while (d.progress.xp >= xpForLevel(d.progress.level) && guard < 200) {
@@ -103,11 +99,11 @@ export class ProgressEngine {
 
     save.commit();
 
-    return this.collectNew(d, save);
+    return this.collectNew(save);
   }
 
-  /** Находит достигнутые, но ещё не объявленные достижения. */
-  private collectNew(d: SaveStore['data'], save: SaveStore): AchNotice[] {
+  private collectNew(save: SaveStore): AchNotice[] {
+    const d = save.data;
     const list = entries(d.stats, d.meta.achievements);
     const out: AchNotice[] = [];
 
@@ -116,23 +112,22 @@ export class ProgressEngine {
       if (d.meta.notified.indexOf(e.id) >= 0) continue;
 
       d.meta.notified.push(e.id);
-      out.push({ id: e.id, title: this.labelOf(e), reward: e.reward });
+
+      const fam = familyById(e.familyId);
+      out.push({
+        id: e.id,
+        title: fam === null ? e.id : `${fam.name} · ${e.tier}`,
+        reward: e.reward,
+      });
     }
 
     if (out.length > 0) save.commit();
     return out;
   }
 
-  private labelOf(e: AchEntry): string {
-    for (const fam of ACH_FAMILIES) {
-      if (fam.id !== e.familyId) continue;
-      return `${fam.name} · ${e.tier}`;
-    }
-    return e.id;
-  }
-
-  /** Список для экрана достижений. */
   list(save: SaveStore): AchEntry[] {
     return entries(save.data.stats, save.data.meta.achievements);
   }
 }
+
+void ACH_FAMILIES;
