@@ -1,60 +1,67 @@
-import { fromInt } from '../math/Fx';
-import { applyCardTexts } from '../cards/registry';
-import { KIND_BOSS, KIND_NPC } from '../core/EntityStore';
 import { DEFAULT_BALANCE, DEFAULT_ENEMIES } from './DefaultContent';
-import {
-  clampModeParams,
-  MODE_PARAM_DEFAULTS,
-  paramsById,
-  type ModeParams,
-} from '../modes/ModeParams';
-import type { BalanceNumbers, CardTextData, EnemyStats } from './ContentTypes';
+import type { BalanceNumbers, EnemyStats, ModeParams } from './ContentTypes';
 
-const TICKS = 120;
+const FORGE_KEY = 'vb.npc.forge.v1';
 
-type ModePatch = Partial<Omit<ModeParams, 'id' | 'key'>>;
+const MODE_PARAMS: Record<number, ModeParams> = {
+  0: { aggressionQ: 1024, cashMulQ: 1024 },
+  1: { aggressionQ: 1100, cashMulQ: 1024 },
+  2: { aggressionQ: 1200, cashMulQ: 900 },
+  3: { aggressionQ: 1300, cashMulQ: 1100 },
+  4: { aggressionQ: 900, cashMulQ: 800 },
+  5: { aggressionQ: 1100, cashMulQ: 1200 },
+  6: { aggressionQ: 1024, cashMulQ: 1024 },
+  7: { aggressionQ: 1024, cashMulQ: 1024 },
+  8: { aggressionQ: 1150, cashMulQ: 1100 },
+  9: { aggressionQ: 800, cashMulQ: 1024 },
+};
+
+function storage(): Storage | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    return localStorage;
+  } catch {
+    return null;
+  }
+}
 
 /**
- * Активный контент. База режимов приходит из пака, а оверрайды админа
- * лежат отдельно — загрузка пака больше не стирает правки.
+ * Единственный источник контента. Стартует с встроенных значений,
+ * затем накладывает правки из админки (NpcForge), сохранённые локально.
  */
 export class ContentRegistry {
   balance: BalanceNumbers = DEFAULT_BALANCE;
   enemyVersion = 0;
   balanceVersion = 0;
-  cardVersion = 0;
-  modeVersion = 0;
   errors: string[] = [];
 
+  private all: EnemyStats[] = [];
   private byKind: Array<EnemyStats | null> = [];
   private ordered: EnemyStats[] = [];
   private npcs: EnemyStats[] = [];
 
-  private modeBase: ModeParams[] = MODE_PARAM_DEFAULTS.map((p: ModeParams) => ({ ...p }));
-  private modeOverrides: Record<string, ModePatch> = {};
-
   constructor() {
     this.applyEnemies(DEFAULT_ENEMIES);
+    this.loadForge();
   }
 
   applyEnemies(list: EnemyStats[]): void {
-    const byKind: Array<EnemyStats | null> = new Array(10).fill(null);
-    const npcs: EnemyStats[] = [];
+    this.all = list.slice();
 
+    const byKind: Array<EnemyStats | null> = new Array(10).fill(null);
     for (const e of list) {
-      if (e.kind === KIND_NPC) {
-        npcs.push(e);
-        continue;
-      }
-      if (e.kind >= 0 && e.kind < byKind.length) byKind[e.kind] = e;
+      if (e.kind >= 0 && e.kind < byKind.length && byKind[e.kind] === null) byKind[e.kind] = e;
     }
 
     this.byKind = byKind;
-    this.npcs = npcs.slice().sort((a, b) => a.priority - b.priority);
-    this.ordered = list
-      .filter((e) => e.kind !== KIND_NPC)
-      .slice()
-      .sort((a, b) => a.priority - b.priority);
+    this.ordered = list.slice().sort((a, b) => a.priority - b.priority);
+
+    const npcs: EnemyStats[] = [];
+    for (const e of this.ordered) {
+      if (e.kind === 9 && e.enabled) npcs.push(e);
+    }
+    this.npcs = npcs;
+
     this.enemyVersion++;
   }
 
@@ -63,82 +70,22 @@ export class ContentRegistry {
     this.balanceVersion++;
   }
 
-  applyCards(list: CardTextData[]): void {
-    applyCardTexts(list);
-    this.cardVersion++;
-  }
-
-  /** Пак режимов обновляет только базу, правки админа остаются. */
-  applyModes(list: ModeParams[]): void {
-    const base: ModeParams[] = MODE_PARAM_DEFAULTS.map((p: ModeParams) => ({ ...p }));
-
-    for (const p of list) {
-      const idx = base.findIndex((b: ModeParams) => b.id === p.id);
-      if (idx < 0) continue;
-      base[idx] = clampModeParams({ ...base[idx], ...p });
-    }
-
-    this.modeBase = base;
-    this.modeVersion++;
-  }
-
-  setModeOverride(id: number, patch: ModePatch): void {
-    const key = String(id);
-    const cur: ModePatch = { ...(this.modeOverrides[key] ?? {}) };
-    const keys = Object.keys(patch) as Array<keyof ModePatch>;
-
-    for (const k of keys) {
-      const v = patch[k];
-      if (typeof v === 'number' && Number.isFinite(v)) cur[k] = v;
-    }
-
-    this.modeOverrides[key] = cur;
-    this.modeVersion++;
-  }
-
-  resetModeOverrides(): void {
-    this.modeOverrides = {};
-    this.modeVersion++;
-  }
-
-  modeOverridesSnapshot(): Record<string, ModePatch> {
-    const out: Record<string, ModePatch> = {};
-    const keys = Object.keys(this.modeOverrides);
-    for (const k of keys) out[k] = { ...this.modeOverrides[k] };
-    return out;
-  }
-
-  /** Итоговые параметры: база пака плюс правки админа. */
-  modeParams(id: number): ModeParams {
-    const base = paramsById(this.modeBase, id);
-    const ov: ModePatch = this.modeOverrides[String(id)] ?? {};
-    return clampModeParams({ ...base, ...ov });
-  }
-
-  modeParamsList(): ModeParams[] {
-    const out: ModeParams[] = [];
-    for (const b of this.modeBase) out.push(this.modeParams(b.id));
-    return out;
-  }
-
   enemy(kind: number): EnemyStats | null {
     if (kind < 0 || kind >= this.byKind.length) return null;
     return this.byKind[kind];
   }
 
-  npcAt(index: number): EnemyStats | null {
-    if (index < 0 || index >= this.npcs.length) return null;
-    return this.npcs[index];
-  }
-
-  npcCount(): number {
-    return this.npcs.length;
+  allEnemies(): EnemyStats[] {
+    return this.all;
   }
 
   npcList(): EnemyStats[] {
-    const out: EnemyStats[] = [];
-    for (const e of this.npcs) if (e.enabled) out.push(e);
-    return out;
+    return this.npcs;
+  }
+
+  npcAt(index: number): EnemyStats | null {
+    if (index < 0 || index >= this.npcs.length) return null;
+    return this.npcs[index];
   }
 
   npcIndexOf(def: EnemyStats): number {
@@ -152,8 +99,7 @@ export class ContentRegistry {
     const out: EnemyStats[] = [];
     for (const e of this.ordered) {
       if (!e.enabled) continue;
-      if (e.kind === KIND_BOSS) continue;
-      if (e.kind === KIND_NPC) continue;
+      if (e.kind === 7 || e.kind === 9) continue;
       if (e.every <= 0) continue;
       out.push(e);
     }
@@ -163,8 +109,7 @@ export class ContentRegistry {
   fallback(): EnemyStats | null {
     for (const e of this.ordered) {
       if (!e.enabled) continue;
-      if (e.kind === KIND_BOSS) continue;
-      if (e.kind === KIND_NPC) continue;
+      if (e.kind === 7 || e.kind === 9) continue;
       if (e.every !== 0) continue;
       return e;
     }
@@ -174,7 +119,6 @@ export class ContentRegistry {
   count(): number {
     let n = 0;
     for (const e of this.ordered) if (e.enabled) n++;
-    for (const e of this.npcs) if (e.enabled) n++;
     return n;
   }
 
@@ -183,118 +127,113 @@ export class ContentRegistry {
     return e === null ? 0 : e.cost;
   }
 
-  spawnIntervalFor(mode: number): number {
-    return Math.max(20, this.modeParams(mode).spawnIntervalTicks);
+  modeParams(mode: number): ModeParams {
+    const p = MODE_PARAMS[mode];
+    return p === undefined ? MODE_PARAMS[0] : p;
   }
 
-  waveSizeFor(mode: number): number {
-    return Math.max(1, this.modeParams(mode).waveSize);
+  waveSizeFor(_mode: number): number {
+    return 3;
   }
 
-  maxAliveFor(mode: number): number {
-    return Math.max(1, this.modeParams(mode).maxAlive);
+  maxAliveFor(_mode: number): number {
+    return 5;
   }
 
-  aggressionFor(mode: number): number {
-    return this.modeParams(mode).aggressionQ;
+  spawnIntervalFor(_mode: number): number {
+    return 90;
   }
 
-  cashMulFor(mode: number): number {
-    return this.modeParams(mode).cashMulQ;
+  targetBaseFor(_mode: number): number {
+    return this.balance.sectorBaseKills;
   }
 
-  chargesFor(mode: number): number {
-    return Math.max(1, this.modeParams(mode).charges);
+  targetStepFor(_mode: number): number {
+    return this.balance.sectorKillStep;
   }
 
-  sectorTicksFor(mode: number): number {
-    const sec = this.modeParams(mode).sectorSeconds;
-    return sec > 0 ? Math.round(sec * TICKS) : this.sectorTicks();
+  chargesFor(_mode: number): number {
+    return 3;
   }
 
-  targetBaseFor(mode: number): number {
-    return Math.max(1, this.modeParams(mode).targetBase);
-  }
-
-  targetStepFor(mode: number): number {
-    return Math.max(0, this.modeParams(mode).targetStep);
-  }
-
-  sectorTicks(): number {
-    return Math.round(this.balance.sectorDurationSec * TICKS);
-  }
-
-  bossSectorTicks(): number {
-    return Math.round(this.balance.bossSectorDurationSec * TICKS);
-  }
-
-  baseKills(): number {
-    return Math.round(this.balance.sectorBaseKills);
-  }
-
-  killStep(): number {
-    return Math.round(this.balance.sectorKillStep);
-  }
-
-  dashDamage(): number {
-    return Math.round(this.balance.dashDamageBase);
-  }
-
-  parryDamageQ(): number {
-    return fromInt(Math.round(this.balance.parryDamage));
-  }
-
-  pulseRadiusQ(): number {
-    return fromInt(Math.round(this.balance.pulseRadius));
-  }
-
-  pulseCooldownTicks(): number {
-    return Math.round((this.balance.pulseCooldownMs / 1000) * TICKS);
-  }
-
-  deathLockTicks(): number {
-    return Math.round((this.balance.deathLockMs / 1000) * TICKS);
-  }
-
-  overdriveMaxQ(): number {
-    return fromInt(Math.round(this.balance.overdriveMax));
-  }
-
-  cashPerBit(): number {
-    return Math.max(1, Math.round(this.balance.cashPerBit));
+  sectorTicksFor(_mode: number): number {
+    return Math.round(this.balance.sectorDurationSec * 120);
   }
 
   terminalPrice(): number {
-    return Math.round(this.balance.terminalPrice);
+    return this.balance.terminalPrice;
   }
 
   rerollPrice(): number {
-    return Math.round(this.balance.rerollPrice);
+    return this.balance.rerollPrice;
+  }
+
+  // — Правки из админки —
+
+  upsertEnemy(def: EnemyStats): void {
+    const list = this.all.slice();
+    let found = false;
+
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === def.id) {
+        list[i] = def;
+        found = true;
+        break;
+      }
+    }
+
+    if (!found) list.push(def);
+
+    this.applyEnemies(list);
+    this.saveForge();
+  }
+
+  removeEnemy(id: string): void {
+    this.applyEnemies(this.all.filter((e) => e.id !== id));
+    this.saveForge();
+  }
+
+  exportEnemies(): EnemyStats[] {
+    return this.all.slice();
+  }
+
+  private saveForge(): void {
+    const s = storage();
+    if (s === null) return;
+
+    try {
+      s.setItem(FORGE_KEY, JSON.stringify(this.all));
+    } catch {
+      // приватный режим
+    }
+  }
+
+  private loadForge(): void {
+    const s = storage();
+    if (s === null) return;
+
+    try {
+      const raw = s.getItem(FORGE_KEY);
+      if (raw === null) return;
+
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed) || parsed.length === 0) return;
+
+      const list: EnemyStats[] = [];
+      for (const item of parsed) {
+        if (typeof item !== 'object' || item === null) continue;
+
+        const rec = item as Record<string, unknown>;
+        if (typeof rec['id'] !== 'string' || typeof rec['kind'] !== 'number') continue;
+
+        list.push(rec as unknown as EnemyStats);
+      }
+
+      if (list.length > 0) this.applyEnemies(list);
+    } catch {
+      // повреждённые правки игнорируются
+    }
   }
 }
 
 export const contentRegistry = new ContentRegistry();
-
-export function sectorTicks(): number {
-  return contentRegistry.sectorTicks();
-}
-
-export function bossSectorTicks(): number {
-  return contentRegistry.bossSectorTicks();
-}
-
-export function deathLockTicks(): number {
-  return contentRegistry.deathLockTicks();
-}
-
-export function terminalPrice(): number {
-  return contentRegistry.terminalPrice();
-}
-
-export function rerollPrice(): number {
-  return contentRegistry.rerollPrice();
-}
-
-export function cashPerBit(): number {
-  return contentRegistry.cashPerBit();
-}
