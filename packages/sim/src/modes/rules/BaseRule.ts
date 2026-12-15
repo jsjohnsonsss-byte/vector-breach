@@ -3,10 +3,6 @@ import type { World } from '../../core/World';
 export type SectorOutcome = 'advance' | 'victory' | 'wait';
 export type EndOutcome = 'none' | 'victory' | 'defeat';
 
-/**
- * Профиль появления врагов на текущем секторе. Считается правилом
- * режима, поэтому каждый режим имеет собственную кривую плотности.
- */
 export interface SpawnProfile {
   waveSize: number;
   maxAlive: number;
@@ -25,10 +21,6 @@ export function baseProfile(
   return { waveSize, maxAlive, intervalTicks, hpMulQ, forcedKind };
 }
 
-/**
- * Правило режима. Все решения о секторе, спавне и конце забега
- * принимаются здесь, а системы только исполняют.
- */
 export class BaseRule {
   readonly id: number;
 
@@ -72,7 +64,11 @@ export class BaseRule {
     return false;
   }
 
-  /** Открывается ли терминал после указанного сектора. */
+  /** Номер следующего сектора после зачистки. Босс-раш перепрыгивает. */
+  nextSector(w: World): number {
+    return w.run.sectorIndex + 1;
+  }
+
   terminalAfter(_finishedSector: number): boolean {
     return false;
   }
@@ -101,7 +97,12 @@ export class BaseRule {
     return 'none';
   }
 
+  /**
+   * Что идёт в цель сектора: на босс-секторе — только босс,
+   * в обычном секторе — все, кроме босса.
+   */
   countsForTarget(w: World, kind: number): boolean {
-    return kind !== 7 || !this.isBossSector(w);
+    if (this.isBossSector(w)) return kind === 7;
+    return kind !== 7;
   }
 }
