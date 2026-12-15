@@ -8,8 +8,7 @@ export interface LookOption {
   level: number;
 }
 
-export const SIGILS: LookOption[] = [
-
+/** Простые сигилы раньше, эффектные позже. */
 export const SIGILS: LookOption[] = [
   { id: 'none', name: 'БЕЗ СИГИЛА', level: 0 },
   { id: 'diamond', name: 'РОМБ', level: 2 },
@@ -43,6 +42,7 @@ export const CORES: LookOption[] = [
   { id: 'cross', name: 'КРЕСТ', level: 13 },
   { id: 'hex', name: 'ШЕСТИУГОЛЬНИК', level: 18 },
 ];
+
 export interface Looks {
   sigil: string;
   aura: string;
@@ -133,11 +133,7 @@ export function getLooks(): Looks {
       aura: valid(AURAS, parsed.aura, DEFAULT_LOOKS.aura),
       core: valid(CORES, parsed.core, DEFAULT_LOOKS.core),
       hue: clamp(typeof parsed.hue === 'number' ? parsed.hue : 0, 0, 360),
-      alpha: clamp(
-        typeof parsed.alpha === 'number' ? parsed.alpha : ALPHA_MIN,
-        ALPHA_MIN,
-        100,
-      ),
+      alpha: clamp(typeof parsed.alpha === 'number' ? parsed.alpha : ALPHA_MIN, ALPHA_MIN, 100),
     };
     return current;
   } catch {
