@@ -1,3 +1,5 @@
+import { tickReturn } from '../meta/ReturnLoop';
+
 const KEY = 'vb.save.v1';
 const BAK = 'vb.save.v1.bak';
 const SCHEMA = 4;
@@ -32,7 +34,6 @@ export interface SaveProgress {
 export interface SaveAdmin {
   role: 'locked' | 'dev';
   unlockedAt: number;
-  /** Объект правок админки. Типизируется на стороне AdminStore. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   overrides: any;
 }
@@ -226,6 +227,9 @@ export class SaveStore {
     };
 
     if (this.report.migrated) this.commit();
+
+    // Стрик и задания обновляются сразу при запуске.
+    tickReturn(this);
   }
 
   private read(): { data: SaveData; from: number } {
@@ -282,10 +286,13 @@ export class SaveStore {
 
     d.version++;
     this.commit();
+
+    tickReturn(this);
   }
 
   addBits(n: number): void {
     if (!Number.isFinite(n) || n === 0) return;
+
     this.data.totals.bits = Math.max(0, this.data.totals.bits + Math.round(n));
     this.data.stats.bitsEarned = Math.max(this.data.stats.bitsEarned, this.data.totals.bits);
     this.commit();
