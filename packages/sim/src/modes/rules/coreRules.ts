@@ -6,19 +6,55 @@ import {
   MODE_ENDLESS,
   MODE_MUTATOR,
 } from '../ModeTypes';
+import {
+  bossEveryOf,
+  campaignSectorsOf,
+  defaultBossEvery,
+  modeOverride,
+} from '../ModeAdmin';
 import { CHECKPOINT_STEP } from '../ModeDirector';
 import type { World } from '../../core/World';
 
-/** Кампания: десять секторов, всплески и элиты, терминалы на 5 и 8. */
+/**
+ * Кампания. Цель считается без учёта боссовых секторов: на боссе она
+ * равна 1 (босс засчитывается), после босса растёт как обычно.
+ */
 export class CampaignRule extends BaseRule {
   constructor() {
     super(MODE_CAMPAIGN);
   }
 
+  private bossEvery(): number {
+    return bossEveryOf(this.id, defaultBossEvery(this.id));
+  }
+
+  override targetFor(w: World, sector: number, base: number, step: number): number {
+    const every = this.bossEvery();
+    if (every > 0 && sector % every === 0) return 1;
+
+    const skipped = every > 0 ? Math.floor((sector - 1) / every) : 0;
+    return base + (sector - 1 - skipped) * step;
+  }
+
+  override isBossSector(w: World): boolean {
+    const every = this.bossEvery();
+    return every > 0 && w.run.sectorIndex % every === 0;
+  }
+
+  override terminalAfter(finished: number): boolean {
+    const ov = modeOverride(this.id);
+    if (ov.terminalEvery !== undefined) {
+      return ov.terminalEvery > 0 && finished % ov.terminalEvery === 0;
+    }
+    return finished === 5 || finished === 8;
+  }
+
   override spawnProfile(w: World, wave: number, alive: number, interval: number): SpawnProfile {
     const s = w.run.sectorIndex;
-    const surge = s % 3 === 0 && s % 5 !== 0 ? 1 : 0;
-    const elite = s % 4 === 0 && s % 5 !== 0;
+    const every = this.bossEvery();
+    const isBoss = every > 0 && s % every === 0;
+    const surge = !isBoss && s % 3 === 0 ? 1 : 0;
+    const elite = !isBoss && s % 4 === 0;
 
     return baseProfile(
       wave + Math.floor(s / 4) + surge,
@@ -28,23 +64,21 @@ export class CampaignRule extends BaseRule {
     );
   }
 
-  override isBossSector(w: World): boolean {
-    return w.run.sectorIndex % 5 === 0;
-  }
-
-  override terminalAfter(finished: number): boolean {
-    return finished === 5 || finished === 8;
-  }
-
-  override onSectorCleared(_w: World): SectorOutcome {
+  override onSectorCleared(w: World): SectorOutcome {
+    const total = campaignSectorsOf(this.id);
+    if (total > 0 && w.run.sectorIndex >= total) return 'victory';
     return 'advance';
   }
 }
 
-/** Этапы: бесконечная лестница, терминал каждые десять секторов. */
+/** Этапы: бесконечная лестница, победа только если админ задал предел. */
 export class StagesRule extends BaseRule {
   constructor() {
     super(MODE_ENDLESS);
+  }
+
+  private bossEvery(): number {
+    return bossEveryOf(this.id, defaultBossEvery(this.id));
   }
 
   override onStart(w: World): void {
@@ -53,23 +87,38 @@ export class StagesRule extends BaseRule {
     d.endlessDepth = d.sectorIndex;
   }
 
-  override spawnProfile(w: World, _wave: number, _alive: number, interval: number): SpawnProfile {
-    const s = w.run.sectorIndex;
+  override targetFor(w: World, sector: number, base: number, step: number): number {
+    const every = this.bossEvery();
+    if (every > 0 && sector % every === 0) return 1;
 
-    return baseProfile(
-      2 + Math.floor(s / 3) + (s % 3 === 0 ? 1 : 0),
-      2 + Math.floor(s / 2),
-      Math.max(40, interval - s * 4),
-      s % 3 === 0 ? 1741 : 1024,
-    );
+    const skipped = every > 0 ? Math.floor((sector - 1) / every) : 0;
+    return base + (sector - 1 - skipped) * step;
   }
 
   override isBossSector(w: World): boolean {
-    return w.run.sectorIndex % 5 === 0;
+    const every = this.bossEvery();
+    return every > 0 && w.run.sectorIndex % every === 0;
   }
 
   override terminalAfter(finished: number): boolean {
+    const ov = modeOverride(this.id);
+    if (ov.terminalEvery !== undefined) {
+      return ov.terminalEvery > 0 && finished % ov.terminalEvery === 0;
+    }
     return finished % 10 === 0;
+  }
+
+  override spawnProfile(w: World, _wave: number, _alive: number, interval: number): SpawnProfile {
+    const s = w.run.sectorIndex;
+    const every = this.bossEvery();
+    const isBoss = every > 0 && s % every === 0;
+
+    return baseProfile(
+      2 + Math.floor(s / 3) + (!isBoss && s % 3 === 0 ? 1 : 0),
+      2 + Math.floor(s / 2),
+      Math.max(40, interval - s * 4),
+      !isBoss && s % 3 === 0 ? 1741 : 1024,
+    );
   }
 
   override onTick(w: World): void {
@@ -86,12 +135,13 @@ export class StagesRule extends BaseRule {
     }
   }
 
-  override onSectorCleared(_w: World): SectorOutcome {
+  override onSectorCleared(w: World): SectorOutcome {
+    const total = campaignSectorsOf(this.id);
+    if (total > 0 && w.run.sectorIndex >= total) return 'victory';
     return 'advance';
   }
 }
 
-/** Дуэль: плотность кампании плюс призрак лучшего забега. */
 export class DuelRule extends CampaignRule {
   constructor() {
     super();
@@ -99,7 +149,6 @@ export class DuelRule extends CampaignRule {
   }
 }
 
-/** Взлом дня: правила кампании, сид общий для всех. */
 export class DailyRule extends CampaignRule {
   constructor() {
     super();
@@ -107,7 +156,6 @@ export class DailyRule extends CampaignRule {
   }
 }
 
-/** Аномалия дня: кампания с мутатором, плотнее и быстрее на 10%. */
 export class MutatorRule extends CampaignRule {
   constructor() {
     super();
