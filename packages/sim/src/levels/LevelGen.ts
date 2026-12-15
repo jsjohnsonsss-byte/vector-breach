@@ -10,7 +10,6 @@ export class ObstacleField {
   rectCount = 0;
   readonly rects = new Float64Array(MAX_RECTS * 4);
   readonly rectFlash = new Int32Array(MAX_RECTS);
-  /** Точка удара по плите — для локальной волны в рендере. */
   readonly rectHitX = new Int32Array(MAX_RECTS);
   readonly rectHitY = new Int32Array(MAX_RECTS);
   hazardCount = 0;
@@ -40,6 +39,10 @@ function overlaps(
   );
 }
 
+/**
+ * Генерация препятствий. Сложность теперь действительно меняет карту:
+ * выше сложность — раньше появляются плиты и ловушки, их больше.
+ */
 export function generateObstacles(w: World): void {
   const f = w.obstacles;
   f.clear();
@@ -48,10 +51,11 @@ export function generateObstacles(w: World): void {
   if (d.mode === MODE_PUZZLE || d.mode === MODE_SPRINT) return;
 
   const level = d.sectorIndex;
-  const diff = d.difficulty;
+  const diff = Math.max(0, Math.min(4, d.difficulty));
 
-  const rectFrom = 6 + diff * 2;
-  const hazardFrom = rectFrom + 3;
+  // Плиты: на штатной сложности с 3-го сектора, на высокой — с 1-го.
+  const rectFrom = Math.max(1, 4 - diff);
+  const hazardFrom = Math.max(1, rectFrom + 2 - Math.floor(diff / 2));
 
   if (level < rectFrom) return;
 
@@ -61,16 +65,18 @@ export function generateObstacles(w: World): void {
   const cx = aw >> 1;
   const cy = ah >> 1;
 
-  const extra = Math.floor((level - rectFrom) / 3) + 1;
+  const extra = Math.floor((level - rectFrom) / 2) + 1 + diff;
   const wantRects = Math.min(MAX_RECTS, extra);
   const hazardsWanted =
-    level >= hazardFrom ? Math.min(MAX_HAZARDS, diff + Math.floor((level - hazardFrom) / 2)) : 0;
+    level >= hazardFrom
+      ? Math.min(MAX_HAZARDS, 1 + Math.floor(diff / 2) + Math.floor((level - hazardFrom) / 2))
+      : 0;
 
   const marginQ = 60 * Q;
   const keepoutQ = 300 * Q;
 
   for (let i = 0; i < wantRects; i++) {
-    for (let attempt = 0; attempt < 24; attempt++) {
+    for (let attempt = 0; attempt < 28; attempt++) {
       const ang = rng.nextFloat01() * Math.PI * 2;
       const dist = 380 * Q + rng.nextFloat01() * 300 * Q;
       const px = cx + Math.round(Math.cos(ang) * dist);
@@ -78,7 +84,6 @@ export function generateObstacles(w: World): void {
 
       const rw = (90 + Math.floor(rng.nextFloat01() * 120)) * Q;
       const rh = (90 + Math.floor(rng.nextFloat01() * 120)) * Q;
-
       const halfW = rw >> 1;
       const halfH = rh >> 1;
 
@@ -109,7 +114,7 @@ export function generateObstacles(w: World): void {
   }
 
   for (let i = 0; i < hazardsWanted; i++) {
-    for (let attempt = 0; attempt < 24; attempt++) {
+    for (let attempt = 0; attempt < 28; attempt++) {
       const px = marginQ + rng.rangeQ(0, aw - marginQ * 2);
       const py = marginQ + rng.rangeQ(0, ah - marginQ * 2);
       const hr = (34 + Math.floor(rng.nextFloat01() * 28)) * Q;
