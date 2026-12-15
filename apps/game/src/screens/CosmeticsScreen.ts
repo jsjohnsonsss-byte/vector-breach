@@ -1,6 +1,7 @@
 import type { SaveStore } from '../save/SaveStore';
 import { PALETTES, TITLES, paletteById } from '../meta/cosmetics';
 import {
+  ALPHA_MIN,
   AURAS,
   CORES,
   LOOKS_TOTAL,
@@ -18,8 +19,8 @@ export interface CosmeticsActions {
 }
 
 /**
- * Косметика с живым предпросмотром: герой вверху обновляется на любое
- * изменение. Палитра, сигил, ореол и ядро — 30 элементов по уровню.
+ * Косметика с живым предпросмотром: герой сверху обновляется на любое
+ * изменение. Дефолтная яркость облика — 15%, минимум ползунка — 15%.
  */
 export class CosmeticsScreen {
   private readonly root: HTMLDivElement;
@@ -38,14 +39,10 @@ export class CosmeticsScreen {
     this.body = shell.body;
     host.appendChild(this.root);
 
-    // Предпросмотр вне прокрутки: всегда виден.
     this.previewHost = document.createElement('div');
     this.previewHost.style.cssText = [
-      'position:relative',
-      'flex-shrink:0',
-      'padding:6px 12px 2px',
-      'border-bottom:1px solid rgba(0,243,255,0.1)',
-      'overflow:hidden',
+      'position:relative', 'flex-shrink:0', 'padding:6px 12px 2px',
+      'border-bottom:1px solid rgba(0,243,255,0.1)', 'overflow:hidden',
     ].join(';');
 
     const glow = document.createElement('div');
@@ -72,7 +69,6 @@ export class CosmeticsScreen {
     }
   }
 
-  /** Перерисовать только героя — без полной перестройки экрана. */
   private touchPreview(): void {
     this.preview?.setPalette(paletteById(this.save.data.meta.palette).hex);
   }
@@ -81,6 +77,7 @@ export class CosmeticsScreen {
     this.body.textContent = '';
     const level = this.save.data.progress.level;
     const d = this.save.data;
+    const looks = getLooks();
 
     const counter = document.createElement('div');
     counter.textContent = `ЭЛЕМЕНТОВ ОБЛИКА: ${LOOKS_TOTAL} · УРОВЕНЬ ${level}`;
@@ -90,6 +87,7 @@ export class CosmeticsScreen {
 
     this.body.appendChild(sectionTitle('ТИТУЛ'));
     const titleCard = cardEl();
+
     for (const t of TITLES) {
       const unlocked = t.unlocked(d);
       const active = d.meta.title === t.id;
@@ -134,6 +132,7 @@ export class CosmeticsScreen {
 
     this.body.appendChild(sectionTitle('ПАЛИТРА · видно сразу'));
     const palCard = cardEl();
+
     for (const p of PALETTES) {
       const unlocked = p.unlocked(d);
       const active = d.meta.palette === p.id;
@@ -146,8 +145,7 @@ export class CosmeticsScreen {
       const swatch = document.createElement('div');
       swatch.style.cssText = [
         'width:16px', 'height:16px', 'border-radius:4px',
-        `background:${hexCss}`,
-        `box-shadow:0 0 10px ${hexCss}`,
+        `background:${hexCss}`, `box-shadow:0 0 10px ${hexCss}`,
         active ? 'outline:1px solid #fff' : '',
       ].join(';');
 
@@ -187,8 +185,6 @@ export class CosmeticsScreen {
       palCard.appendChild(row);
     }
     this.body.appendChild(palCard);
-
-    const looks = getLooks();
 
     this.body.appendChild(sectionTitle(`СИГИЛ · ${SIGILS.length}`));
     const sigCard = cardEl();
@@ -235,7 +231,7 @@ export class CosmeticsScreen {
       }),
     );
     tune.appendChild(
-      sliderRow('Яркость', 0, 100, 5, looks.alpha, (v) => `${v}%`, (v) => {
+      sliderRow('Яркость', ALPHA_MIN, 100, 5, looks.alpha, (v) => `${v}%`, (v) => {
         setLooks({ ...getLooks(), alpha: v });
         this.render();
       }),
@@ -251,7 +247,8 @@ export class CosmeticsScreen {
     this.body.appendChild(reset);
 
     const note = document.createElement('div');
-    note.textContent = `палитра: ${paletteById(d.meta.palette).name} · элементы открываются по уровню аккаунта`;
+    note.textContent =
+      `палитра: ${paletteById(d.meta.palette).name} · яркость по умолчанию ${ALPHA_MIN}% · элементы открываются по уровню`;
     note.style.cssText =
       'margin-top:10px;color:rgba(191,239,245,0.3);font:8px/1.5 ui-monospace,monospace';
     this.body.appendChild(note);
