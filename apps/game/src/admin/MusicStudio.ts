@@ -1,32 +1,38 @@
-import type { AudioEngine, LayerId } from '@vb/audio';
-import { cloneTrack, stepOn, type TrackDef } from '@vb/audio';
-import { DEFAULT_TRACK } from '@vb/audio';
-import { card, numberField, panel, title } from './ui';
+import {
+  PRESETS,
+  getSharedAudio,
+  getTrackLibrary,
+  sanitizeTrack,
+  stepOn,
+  cloneTrack,
+  type TrackDef,
+  type Wave,
+} from '@vb/audio';
+import { btn, cardEl, numField, sectionTitle, sliderRow, toggleRow } from './ui';
 
-const KEY = 'vb.music.v1';
+const WAVES: Wave[] = ['sine', 'triangle', 'square', 'sawtooth'];
 
-const WAVES: OscillatorType[] = ['sine', 'triangle', 'square', 'sawtooth'];
+const GRIDS: Array<{ key: keyof TrackDef; label: string }> = [
+  { key: 'kickMask', label: 'БОЧКА' },
+  { key: 'hatMask', label: 'ХЭТ' },
+  { key: 'openHatMask', label: 'ОТКРЫТЫЙ ХЭТ' },
+  { key: 'clapMask', label: 'КЛЭП' },
+  { key: 'arpMask', label: 'АРПЕДЖИО' },
+];
 
-function loadTrack(): TrackDef {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (raw === null) return cloneTrack(DEFAULT_TRACK);
-    const p = JSON.parse(raw) as Partial<TrackDef>;
-    return { ...cloneTrack(DEFAULT_TRACK), ...p };
-  } catch {
-    return cloneTrack(DEFAULT_TRACK);
-  }
-}
-
+/**
+ * Студия: полный конструктор трека. Все поля редактируются, звучит
+ * сразу, сохраняется в библиотеку и назначается на сложность.
+ */
 export class MusicStudio {
   private readonly root: HTMLDivElement;
   private track: TrackDef;
-  private readonly audio: AudioEngine;
+  private status = '';
+  private statusColor = 'rgba(191,239,245,0.4)';
 
-  constructor(audio: AudioEngine) {
-    this.audio = audio;
-    this.track = loadTrack();
-    this.audio.setTrack(this.track);
+  constructor() {
+    const lib = getTrackLibrary();
+    this.track = lib.find(lib.assignedId(lib.activeDifficulty)) ?? cloneTrack(PRESETS[0]);
     this.root = document.createElement('div');
   }
 
@@ -35,249 +41,243 @@ export class MusicStudio {
     this.render();
   }
 
-  private persist(): void {
-    try {
-      localStorage.setItem(KEY, JSON.stringify(this.track));
-    } catch {
-      // приватный режим
-    }
-    this.audio.setTrack(this.track);
+  private audio() {
+    return getSharedAudio();
+  }
+
+  private say(text: string, ok: boolean): void {
+    this.status = text;
+    this.statusColor = ok ? 'rgba(0,255,156,0.8)' : 'rgba(255,0,85,0.8)';
+    this.render();
+  }
+
+  private touch(): void {
+    this.track = sanitizeTrack(this.track);
   }
 
   private render(): void {
     this.root.textContent = '';
+    const lib = getTrackLibrary();
+    const t = this.track;
 
-    // Финальное прослушивание всего микса.
-    const full = document.createElement('button');
-    full.textContent = '▶ ПРОСЛУШАТЬ ВСЁ';
-    full.style.cssText = [
-      'width:100%', 'padding:13px', 'margin-bottom:12px', 'border-radius:9px',
-      'background:rgba(0,40,52,0.5)', 'border:1.5px solid rgba(0,255,156,0.75)',
-      'color:#00FF9C', 'font:700 12px/1 ui-monospace,monospace',
-      'letter-spacing:0.16em', 'cursor:pointer',
+    const head = cardEl('ТЕКУЩИЙ ТРЕК');
+    const nameRow = document.createElement('div');
+    nameRow.style.cssText = 'display:flex;gap:6px;align-items:center';
+
+    const nameInput = document.createElement('input');
+    nameInput.type = 'text';
+    nameInput.value = t.name;
+    nameInput.maxLength = 28;
+    nameInput.style.cssText = [
+      'flex:1', 'min-width:0', 'padding:8px 10px', 'border-radius:7px',
+      'background:rgba(0,10,14,0.9)', 'border:1px solid rgba(0,243,255,0.25)',
+      'color:#00F3FF', 'font:700 11px/1.2 ui-monospace,monospace', 'outline:none',
     ].join(';');
-    full.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
-      this.audio.previewAll();
+    nameInput.addEventListener('pointerdown', (e) => e.stopPropagation());
+    nameInput.addEventListener('input', () => {
+      this.track.name = nameInput.value.slice(0, 28);
     });
-    this.root.appendChild(full);
 
-    this.root.appendChild(panel('ТЕМП И ТОНАЛЬНОСТЬ'));
-    const base = card();
-    base.appendChild(title(this.track.name, '#00F3FF'));
+    const playFull = document.createElement('button');
+    playFull.textContent = '▶ ВСЁ';
+    playFull.style.cssText = [
+      'padding:8px 10px', 'border-radius:7px', 'background:transparent',
+      'border:1px solid rgba(0,255,156,0.6)', 'color:#00FF9C',
+      'font:700 9px/1 ui-monospace,monospace', 'cursor:pointer',
+    ].join(';');
+    playFull.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.audio()?.previewTrack(this.track);
+    });
 
-    base.appendChild(
-      numberField('BPM', this.track.bpm, 60, 180, 1, (v) => {
-        this.track.bpm = v;
-        this.persist();
+    nameRow.appendChild(nameInput);
+    nameRow.appendChild(playFull);
+    head.appendChild(nameRow);
+
+    const meta = document.createElement('div');
+    meta.textContent = `${t.custom ? 'СВОЯ СБОРКА' : 'ПРЕСЕТ'} · ${t.id}`;
+    meta.style.cssText =
+      'margin-top:6px;color:rgba(191,239,245,0.35);font:8px/1.2 ui-monospace,monospace';
+    head.appendChild(meta);
+    this.root.appendChild(head);
+
+    this.root.appendChild(sectionTitle('ТЕМП И ЛАД'));
+    const tempo = cardEl();
+    tempo.appendChild(numField('BPM', t.bpm, 40, 200, 1, (v) => { t.bpm = v; this.touch(); }));
+    tempo.appendChild(numField('Корень, полутоны', t.root, -24, 24, 1, (v) => { t.root = v; this.touch(); }));
+    tempo.appendChild(numField('Лад (0 пента, 1 фриг, 2 дор, 3 гарм)', t.scale, 0, 3, 1, (v) => { t.scale = v; this.touch(); }));
+    tempo.appendChild(numField('Свинг, %', t.swing, 0, 60, 2, (v) => { t.swing = v; this.touch(); }));
+    tempo.appendChild(numField('Расстройка, центы', t.detune, 0, 45, 1, (v) => { t.detune = v; this.touch(); }));
+    tempo.appendChild(numField('Затухание, ×10', Math.round(t.decay * 10), 3, 30, 1, (v) => { t.decay = v / 10; this.touch(); }));
+    tempo.appendChild(numField('Октава арпеджио', t.arpOctave, 1, 4, 1, (v) => { t.arpOctave = v; this.touch(); }));
+    tempo.appendChild(numField('Рисунок арпеджио 0…3', t.arpPattern, 0, 3, 1, (v) => { t.arpPattern = v; this.touch(); }));
+    tempo.appendChild(numField('Голос подложки 0…2', t.padVoicing, 0, 2, 1, (v) => { t.padVoicing = v; this.touch(); }));
+    tempo.appendChild(numField('Голос ведомой 0…2', t.leadMode, 0, 2, 1, (v) => { t.leadMode = v; this.touch(); }));
+    tempo.appendChild(numField('Дребезг хэтов, ×10', Math.round(t.hatDrive * 10), 2, 25, 1, (v) => { t.hatDrive = v / 10; this.touch(); }));
+    this.root.appendChild(tempo);
+
+    this.root.appendChild(sectionTitle('СЛОИ'));
+    this.root.appendChild(this.layer('БАС', t.bassGain, t.bassWave, t.bassCutoff, 'bass'));
+    this.root.appendChild(this.layer('АРПЕДЖИО', t.arpGain, t.arpWave, t.arpCutoff, 'arp'));
+    this.root.appendChild(this.layer('ПОДЛОЖКА', t.padGain, t.padWave, t.padCutoff, 'pad'));
+    this.root.appendChild(this.layer('ВЕДОМАЯ', t.leadGain, t.leadWave, t.leadCutoff, 'lead'));
+
+    const drums = cardEl('УДАРНЫЕ');
+    drums.appendChild(
+      sliderRow('Громкость', 0, 60, 1, Math.round(t.drumsGain * 100), (v) => `${v}%`, (v) => {
+        t.drumsGain = v / 100;
+        this.touch();
       }),
     );
-    base.appendChild(
-      numberField('Корень, полутонов', this.track.root, -12, 12, 1, (v) => {
-        this.track.root = v;
-        this.persist();
-      }),
-    );
-    base.appendChild(
-      numberField('Октава арпеджио', this.track.arpOctave, 1, 3, 1, (v) => {
-        this.track.arpOctave = v;
-        this.persist();
-      }),
-    );
-    base.appendChild(
-      numberField('Свинг, %', this.track.swing, 0, 60, 2, (v) => {
-        this.track.swing = v;
-        this.persist();
-      }),
-    );
-    base.appendChild(
-      numberField('Расстройка, центы', this.track.detune, 0, 40, 1, (v) => {
-        this.track.detune = v;
-        this.persist();
-      }),
-    );
-    base.appendChild(
-      numberField('Затухание, ×10', Math.round(this.track.decay * 10), 3, 30, 1, (v) => {
-        this.track.decay = v / 10;
-        this.persist();
-      }),
-    );
-    this.root.appendChild(base);
+    this.root.appendChild(drums);
 
-    this.root.appendChild(panel('СЛОИ И ТЕМБРЫ'));
-
-    const layers: Array<{
-      id: LayerId;
-      label: string;
-      gainVal: number;
-      gain: (v: number) => void;
-      waveVal: OscillatorType;
-      wave: (w: OscillatorType) => void;
-    }> = [
-      { id: 'bass', label: 'БАС', gainVal: this.track.bassGain, gain: (v) => (this.track.bassGain = v), waveVal: this.track.bassWave, wave: (w) => (this.track.bassWave = w) },
-      { id: 'drums', label: 'УДАРНЫЕ', gainVal: this.track.drumsGain, gain: (v) => (this.track.drumsGain = v), waveVal: 'square', wave: () => undefined },
-      { id: 'arp', label: 'АРПЕДЖИО', gainVal: this.track.arpGain, gain: (v) => (this.track.arpGain = v), waveVal: this.track.arpWave, wave: (w) => (this.track.arpWave = w) },
-      { id: 'pad', label: 'ПОДЛОЖКА', gainVal: this.track.padGain, gain: (v) => (this.track.padGain = v), waveVal: this.track.padWave, wave: (w) => (this.track.padWave = w) },
-      { id: 'lead', label: 'ВЕДОМАЯ', gainVal: this.track.leadGain, gain: (v) => (this.track.leadGain = v), waveVal: this.track.leadWave, wave: (w) => (this.track.leadWave = w) },
-    ];
-
-    for (const l of layers) {
-      const box = card();
-
-      const head = document.createElement('div');
-      head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px';
-      head.appendChild(title(l.label, '#00F3FF'));
-
-      const playBtn = document.createElement('button');
-      playBtn.textContent = '▶ СЛОЙ';
-      playBtn.style.cssText = [
-        'padding:6px 9px', 'border-radius:6px', 'background:transparent',
-        'border:1px solid rgba(0,255,156,0.6)', 'color:#00FF9C',
-        'font:700 8px/1 ui-monospace,monospace', 'letter-spacing:0.08em', 'cursor:pointer',
-      ].join(';');
-      playBtn.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
-        this.audio.preview(l.id);
-      });
-      head.appendChild(playBtn);
-
-      box.appendChild(head);
-      box.appendChild(this.slider('Громкость', l.gainVal, (v) => l.gain(v)));
-
-      if (l.id !== 'drums') {
-        const row = document.createElement('div');
-        row.style.cssText = 'display:flex;gap:5px;margin-top:8px;flex-wrap:wrap';
-
-        for (const w of WAVES) {
-          const active = l.waveVal === w;
-          const b = document.createElement('button');
-          b.textContent = w.toUpperCase();
-          b.style.cssText = [
-            'flex:1 0 22%', 'padding:6px 4px', 'border-radius:5px', 'cursor:pointer',
-            'background:transparent',
-            `border:1px solid ${active ? 'rgba(0,243,255,0.8)' : 'rgba(191,239,245,0.16)'}`,
-            `color:${active ? '#00F3FF' : 'rgba(191,239,245,0.5)'}`,
-            'font:700 7px/1 ui-monospace,monospace',
-          ].join(';');
-          b.addEventListener('pointerdown', (e) => {
-            e.stopPropagation();
-            l.wave(w);
-            this.persist();
-            this.render();
-          });
-          row.appendChild(b);
-        }
-
-        box.appendChild(row);
-      }
-
-      this.root.appendChild(box);
+    this.root.appendChild(sectionTitle('ШАГИ'));
+    for (const g of GRIDS) {
+      this.root.appendChild(this.grid(g.label, g.key));
     }
 
-    this.root.appendChild(panel('ЧАСТОТЫ СРЕЗА'));
-    const cut = card();
-    cut.appendChild(
-      numberField('Фильтр арпеджио, Гц', this.track.cutoff, 200, 8000, 50, (v) => {
-        this.track.cutoff = v;
-        this.persist();
-      }),
-    );
-    cut.appendChild(
-      numberField('Фильтр баса, Гц', this.track.bassCutoff, 100, 2000, 20, (v) => {
-        this.track.bassCutoff = v;
-        this.persist();
-      }),
-    );
-    cut.appendChild(
-      numberField('Фильтр ведомой, Гц', this.track.leadCutoff, 300, 8000, 50, (v) => {
-        this.track.leadCutoff = v;
-        this.persist();
-      }),
-    );
-    cut.appendChild(
-      numberField('Дребезг хэтов, ×10', Math.round(this.track.hatDrive * 10), 4, 20, 1, (v) => {
-        this.track.hatDrive = v / 10;
-        this.persist();
-      }),
-    );
-    this.root.appendChild(cut);
+    this.root.appendChild(sectionTitle('БИБЛИОТЕКА'));
 
-    this.root.appendChild(panel('ШАГИ · БОЧКА'));
-    this.root.appendChild(this.grid(this.track.kickMask, (m) => {
-      this.track.kickMask = m;
-      this.persist();
-    }));
+    const libCard = cardEl();
+    for (const p of PRESETS) {
+      libCard.appendChild(
+        this.libRow(p.name, p.id, false),
+      );
+    }
+    this.root.appendChild(libCard);
 
-    this.root.appendChild(panel('ШАГИ · ХЭТ'));
-    this.root.appendChild(this.grid(this.track.hatMask, (m) => {
-      this.track.hatMask = m;
-      this.persist();
-    }));
+    if (lib.customCount() > 0) {
+      const own = cardEl('ВАШИ СБОРКИ');
+      for (const c of lib.all().filter((x) => x.custom)) {
+        own.appendChild(this.libRow(c.name, c.id, true));
+      }
+      this.root.appendChild(own);
+    }
 
-    this.root.appendChild(panel('ШАГИ · АРПЕДЖИО'));
-    this.root.appendChild(this.grid(this.track.arpMask, (m) => {
-      this.track.arpMask = m;
-      this.persist();
-    }));
+    const actions = cardEl('ДЕЙСТВИЯ');
 
-    const reset = document.createElement('button');
-    reset.textContent = 'СБРОСИТЬ ТРЕК';
-    reset.style.cssText = [
-      'width:100%', 'margin-top:14px', 'padding:11px', 'border-radius:8px',
-      'background:transparent', 'border:1px solid rgba(255,0,85,0.5)',
-      'color:#FF0055', 'font:700 10px/1 ui-monospace,monospace',
-      'letter-spacing:0.12em', 'cursor:pointer',
+    const saveBtn = btn('СОХРАНИТЬ В БИБЛИОТЕКУ', () => {
+      const saved = lib.saveCustom(this.track);
+      this.track = saved;
+      this.say(`сохранено: ${saved.name}`, true);
+    }, { width: '100%' });
+    actions.appendChild(saveBtn);
+
+    const assignBtn = btn('НАЗНАЧИТЬ НА АКТИВНУЮ СЛОЖНОСТЬ', () => {
+      const saved = lib.saveCustom(this.track);
+      this.track = saved;
+      lib.assign(lib.activeDifficulty, saved.id);
+      this.audio()?.applyLibraryTrack(true);
+      this.say(`назначено на сложность ${lib.activeDifficulty}`, true);
+    }, { width: '100%' });
+    assignBtn.style.marginTop = '7px';
+    actions.appendChild(assignBtn);
+
+    if (this.track.custom) {
+      const del = btn('УДАЛИТЬ ИЗ БИБЛИОТЕКИ', () => {
+        const ok = lib.deleteCustom(this.track.id);
+        this.say(ok ? 'удалено' : 'нечего удалять', ok);
+        if (ok) this.track = cloneTrack(PRESETS[0]);
+      }, { danger: true, width: '100%' });
+      del.style.marginTop = '7px';
+      actions.appendChild(del);
+    }
+
+    this.root.appendChild(actions);
+
+    const status = document.createElement('div');
+    status.textContent = this.status;
+    status.style.cssText = [
+      'margin-top:10px', `color:${this.statusColor}`,
+      'font:9px/1.4 ui-monospace,monospace;min-height:12px',
     ].join(';');
-    reset.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
-      this.track = cloneTrack(DEFAULT_TRACK);
-      this.persist();
-      this.render();
-    });
-    this.root.appendChild(reset);
+    this.root.appendChild(status);
 
-    const note = document.createElement('div');
-    note.textContent = '«ПРОСЛУШАТЬ ВСЁ» играет два такта полного микса. «СЛОЙ» — только один слой.';
-    note.style.cssText =
-      'margin-top:10px;color:rgba(191,239,245,0.35);font:9px/1.4 ui-monospace,monospace';
-    this.root.appendChild(note);
+    void toggleField;
   }
 
-  private slider(label: string, value: number, set: (v: number) => void): HTMLDivElement {
+  private layer(
+    label: string,
+    gain: number,
+    wave: Wave,
+    cutoff: number,
+    id: 'bass' | 'arp' | 'pad' | 'lead',
+  ): HTMLDivElement {
+    const box = cardEl(label);
+    const t = this.track;
+
+    box.appendChild(
+      sliderRow('Громкость', 0, 45, 1, Math.round(gain * 100), (v) => `${v}%`, (v) => {
+        const g = v / 100;
+        if (id === 'bass') t.bassGain = g;
+        else if (id === 'arp') t.arpGain = g;
+        else if (id === 'pad') t.padGain = g;
+        else t.leadGain = g;
+        this.touch();
+      }),
+    );
+
+    box.appendChild(
+      numField('Срез, Гц', Math.round(cutoff), 60, 8000, 20, (v) => {
+        if (id === 'bass') t.bassCutoff = v;
+        else if (id === 'arp') t.arpCutoff = v;
+        else if (id === 'pad') t.padCutoff = v;
+        else t.leadCutoff = v;
+        this.touch();
+      }),
+    );
+
     const row = document.createElement('div');
-    row.style.cssText = 'display:flex;align-items:center;gap:9px;margin-top:8px';
+    row.style.cssText = 'display:flex;gap:5px;margin-top:7px;flex-wrap:wrap';
 
-    const cap = document.createElement('div');
-    cap.textContent = label;
-    cap.style.cssText = 'flex:1;color:rgba(191,239,245,0.6);font:10px/1 ui-monospace,monospace';
+    for (const w of WAVES) {
+      const active = wave === w;
+      const b = document.createElement('button');
+      b.textContent = w.toUpperCase();
+      b.style.cssText = [
+        'flex:1 0 22%', 'padding:6px 4px', 'border-radius:5px', 'cursor:pointer',
+        'background:transparent',
+        `border:1px solid ${active ? 'rgba(0,243,255,0.8)' : 'rgba(191,239,245,0.16)'}`,
+        `color:${active ? '#00F3FF' : 'rgba(191,239,245,0.5)'}`,
+        'font:700 7px/1 ui-monospace,monospace',
+      ].join(';');
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (id === 'bass') t.bassWave = w;
+        else if (id === 'arp') t.arpWave = w;
+        else if (id === 'pad') t.padWave = w;
+        else t.leadWave = w;
+        this.render();
+      });
+      row.appendChild(b);
+    }
 
-    const input = document.createElement('input');
-    input.type = 'range';
-    input.min = '0';
-    input.max = '50';
-    input.step = '1';
-    input.value = String(Math.round(value * 100));
-    input.style.cssText = 'flex:1.2;accent-color:#00F3FF;height:20px';
+    box.appendChild(row);
 
-    const val = document.createElement('div');
-    val.textContent = `${Math.round(value * 100)}%`;
-    val.style.cssText = 'min-width:40px;text-align:right;color:#00F3FF;font:10px/1 ui-monospace,monospace';
-
-    input.addEventListener('pointerdown', (e) => e.stopPropagation());
-    input.addEventListener('input', () => {
-      const v = Number(input.value) / 100;
-      val.textContent = `${Math.round(v * 100)}%`;
-      set(v);
-      this.persist();
+    const play = document.createElement('button');
+    play.textContent = '▶ СЛОЙ';
+    play.style.cssText = [
+      'width:100%', 'margin-top:7px', 'padding:7px', 'border-radius:6px',
+      'background:transparent', 'border:1px solid rgba(0,255,156,0.5)',
+      'color:#00FF9C', 'font:700 8px/1 ui-monospace,monospace', 'cursor:pointer',
+    ].join(';');
+    play.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const audio = this.audio();
+      if (audio === null) return;
+      audio.setTrack(this.track);
+      audio.preview(id);
     });
+    box.appendChild(play);
 
-    row.appendChild(cap);
-    row.appendChild(input);
-    row.appendChild(val);
-    return row;
+    return box;
   }
 
-  private grid(mask: number, set: (mask: number) => void): HTMLDivElement {
+  private grid(label: string, key: keyof TrackDef): HTMLDivElement {
+    const box = cardEl(label);
+    const t = this.track;
+    const mask = typeof t[key] === 'number' ? (t[key] as number) : 0;
+
     const wrap = document.createElement('div');
     wrap.style.cssText = 'display:grid;grid-template-columns:repeat(16,1fr);gap:2px';
 
@@ -292,14 +292,52 @@ export class MusicStudio {
         `color:${on ? '#00F3FF' : 'rgba(191,239,245,0.3)'}`,
         'font:8px/1 ui-monospace,monospace',
       ].join(';');
-      b.addEventListener('pointerdown', (e) => {
+      b.addEventListener('click', (e) => {
         e.stopPropagation();
-        set(mask ^ (1 << i));
+        const cur = typeof t[key] === 'number' ? (t[key] as number) : 0;
+        (t[key] as number) = cur ^ (1 << i);
         this.render();
       });
       wrap.appendChild(b);
     }
 
-    return wrap;
+    box.appendChild(wrap);
+    return box;
+  }
+
+  private libRow(name: string, id: string, custom: boolean): HTMLDivElement {
+    const row = document.createElement('div');
+    row.style.cssText = [
+      'display:flex', 'align-items:center', 'gap:8px',
+      'padding:7px 0', 'border-bottom:1px solid rgba(0,243,255,0.07)',
+    ].join(';');
+
+    const nm = document.createElement('div');
+    nm.textContent = name;
+    nm.style.cssText = [
+      'flex:1;min-width:0',
+      `color:${custom ? '#B44BFF' : '#BFEFF5'}`,
+      'font:700 9px/1.3 ui-monospace,monospace',
+    ].join(';');
+
+    const load = document.createElement('button');
+    load.textContent = 'ЗАГРУЗИТЬ';
+    load.style.cssText = [
+      'padding:6px 9px', 'border-radius:5px', 'background:transparent',
+      'border:1px solid rgba(0,243,255,0.5)', 'color:#00F3FF',
+      'font:700 8px/1 ui-monospace,monospace', 'cursor:pointer',
+    ].join(';');
+    load.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const lib = getTrackLibrary();
+      const found = lib.find(id);
+      if (found === null) return;
+      this.track = cloneTrack(found);
+      this.say(`загружено: ${found.name}`, true);
+    });
+
+    row.appendChild(nm);
+    row.appendChild(load);
+    return row;
   }
 }
