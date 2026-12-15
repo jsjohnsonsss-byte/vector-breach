@@ -1,58 +1,20 @@
 import { contentRegistry } from '../content/ContentRegistry';
 import type { EnemyStats } from '../content/ContentTypes';
 import {
-  BLK_CHARGE, BLK_CHASE, BLK_GRAVITY, BLK_ORBIT, BLK_SHOT,
-  BLK_SHIELD, BLK_SUMMON, BLK_TELEPORT,
+  BLK_CHARGE, BLK_CHASE, BLK_GRAVITY, BLK_ORBIT,
+  BLK_SHOT, BLK_SHIELD, BLK_SUMMON, BLK_TELEPORT,
 } from '../ai/blocks/BlockTypes';
 
 export interface CodexEntry {
   id: string;
   name: string;
   kind: number;
-  /** Чем опасен. */
   threat: string;
-  /** Как правильно бить. */
   tip: string;
-  /** Лор в духе решётки. */
   lore: string;
-  /** Награда Битами за первое открытие. */
   reward: number;
-  /** Стоимость в бюджете — порядок в списке. */
   cost: number;
 }
-
-const KIND_LORE: Record<number, { lore: string; tip: string; threat: string }> = {
-  2: {
-    lore: 'Осколок — откол от решётки, потерявший имя. Он не злится, он просто ищет, к кому примкнуть.',
-    tip: 'Гасит всё одним касанием рывка. Не трать отскоки — одного хватит.',
-    threat: 'прямой бросок с телеграфом',
-  },
-  3: {
-    lore: 'Призма помнит форму света до Взлома. Стреляет тем, что осталось от её памяти.',
-    tip: 'Держи парирование наготове: отражённый сгусток снимает её целиком.',
-    threat: 'плазменный сгусток раз в три секунды',
-  },
-  4: {
-    lore: 'Бастион вырезал из себя щит — и потерял способность видеть спину.',
-    tip: 'В лоб не бей. Заход рикошетом или тап-импульс, чтобы щит погас.',
-    threat: 'непробиваемый сектор 140°',
-  },
-  5: {
-    lore: 'Сингулярность — дыра, в которую решётка не смогла зарастить. Она тянет всё, включая прицел.',
-    tip: 'Проходи сквозь неё только рывком с двумя отскоками, либо отражённым снарядом.',
-    threat: 'искривляет прицел в радиусе 280',
-  },
-  6: {
-    lore: 'Два узла Ткача соединены тем, что было когда-то нитью данных.',
-    tip: 'Убей любой узел — второй рассыпется сам. Не стой на линии между ними.',
-    threat: 'смертельный луч между узлами',
-  },
-  7: {
-    lore: 'Сервер-Страж закрывает собой разлом. Он не против тебя, он против всего.',
-    tip: 'Кольца проходи рывком, веер парируй. Целься в паузы между залпами.',
-    threat: 'кольцевые лазеры и залпы веером',
-  },
-};
 
 const BLOCK_LORE: Record<number, { threat: string; tip: string }> = {
   [BLK_CHASE]: { threat: 'идёт напролом', tip: 'уводи в стену и бей на отскоке' },
@@ -65,61 +27,93 @@ const BLOCK_LORE: Record<number, { threat: string; tip: string }> = {
   [BLK_GRAVITY]: { threat: 'тянет к себе', tip: 'рывок разрывает хват, не стой в поле' },
 };
 
-function rewardFor(def: EnemyStats): number {
-  return Math.max(3, Math.round(def.cost / 4) + (def.kind === 7 ? 40 : 0));
+const FALLBACK_NPCS: WeightedDef[] = [];
+
+interface WeightedDef {
+  id: string;
+  name: string;
+  block: number;
+  cost: number;
+  lore: string;
 }
 
-/**
- * Кодекс собирается из загруженного пака врагов: наименования и блоки
- * берутся оттуда, а лор и подсказки — из таблиц выше.
- */
+const FALLBACK_LIST: WeightedDef[] = [
+  { id: 'npc_blade', name: 'КЛИНОК', block: BLK_CHARGE, cost: 30, lore: 'Он не умеет тормозить. Только выбирает линию.' },
+  { id: 'npc_graviton', name: 'ГРАВИТОН', block: BLK_GRAVITY, cost: 55, lore: 'Носит в себе точку, к которой всё падает.' },
+  { id: 'npc_shield', name: 'ЩИТ-СТРАЖ', block: BLK_SHIELD, cost: 50, lore: 'Закрылся от мира и злится, когда его трогают.' },
+  { id: 'npc_ram', name: 'ТАРАН', block: BLK_CHARGE, cost: 40, lore: 'Разгоняется один раз и не меняет решения.' },
+  { id: 'npc_double', name: 'ДУБЛЬ', block: BLK_SUMMON, cost: 45, lore: 'Один становится тремя. Потом пятью.' },
+  { id: 'npc_rift', name: 'РАЗЛОМ', block: BLK_TELEPORT, cost: 45, lore: 'Прыгает туда, где тебе неудобно.' },
+  { id: 'npc_orbit', name: 'ОРБИТА', block: BLK_ORBIT, cost: 40, lore: 'Кружит и ждёт, пока ты устанешь.' },
+  { id: 'npc_shooter', name: 'СТРЕЛОК', block: BLK_SHOT, cost: 35, lore: 'Стреляет ровно в тот момент, когда ты расслабился.' },
+  { id: 'npc_summoner', name: 'ПРИЗЫВАТЕЛЬ', block: BLK_SUMMON, cost: 50, lore: 'Его сила — в тех, кто рядом с ним.' },
+  { id: 'npc_teleport', name: 'ТЕЛЕПОРТ', block: BLK_TELEPORT, cost: 50, lore: 'Не любит стоять на месте. И тебе не советует.' },
+  { id: 'npc_plasma', name: 'ПЛАЗМА', block: BLK_SHOT, cost: 40, lore: 'Медленный залп, но широкий веер.' },
+  { id: 'npc_core', name: 'ЯДРО', block: BLK_GRAVITY, cost: 60, lore: 'Тянет, пока ты не окажешься слишком близко.' },
+];
+
+function rewardFor(cost: number, kind: number): number {
+  return Math.max(3, Math.round(cost / 4) + (kind === 7 ? 40 : 0));
+}
+
+function entryFromDef(def: EnemyStats): CodexEntry | null {
+  if (def.blocks.length === 0) return null;
+  const info = BLOCK_LORE[def.blocks[0].type];
+  if (info === undefined) return null;
+
+  return {
+    id: def.id,
+    name: def.name,
+    kind: def.kind,
+    threat: info.threat,
+    tip: info.tip,
+    lore: `Носитель оболочки «${def.name}» собран из ${def.blocks.length} контуров решётки. Он живёт только между тиками.`,
+    reward: rewardFor(def.cost, def.kind),
+    cost: def.cost,
+  };
+}
+
+function fallbackEntries(): CodexEntry[] {
+  const out: CodexEntry[] = [];
+  for (const f of FALLBACK_LIST) {
+    const info = BLOCK_LORE[f.block];
+    if (info === undefined) continue;
+    out.push({
+      id: f.id, name: f.name, kind: 9,
+      threat: info.threat, tip: info.tip, lore: f.lore,
+      reward: rewardFor(f.cost, 9), cost: f.cost,
+    });
+  }
+  return out;
+}
+
 export function buildCodex(): CodexEntry[] {
   const out: CodexEntry[] = [];
+  const npcs = contentRegistry.npcList();
 
-  for (const e of contentRegistry.npcList()) {
-    const threats: string[] = [];
-    const tips: string[] = [];
-
-    for (const b of e.blocks) {
-      const info = BLOCK_LORE[b.type];
-      if (info !== undefined) {
-        threats.push(info.threat);
-        tips.push(info.tip);
-        break;
-      }
+  if (npcs.length > 0) {
+    for (const def of npcs) {
+      const e = entryFromDef(def);
+      if (e !== null) out.push(e);
     }
-
-    out.push({
-      id: e.id,
-      name: e.name,
-      kind: e.kind,
-      threat: threats.length > 0 ? threats[0] : 'неизвестная угроза',
-      tip: tips.length > 0 ? tips[0] : 'присмотрись и найди слабое место',
-      lore: `Носитель оболочки «${e.name}» собран из ${e.blocks.length} контуров решётки. Он живёт только между тиками.`,
-      reward: rewardFor(e),
-      cost: e.cost,
-    });
+  } else {
+    out.push(...fallbackEntries());
   }
 
   for (let kind = 2; kind <= 7; kind++) {
     const def = contentRegistry.enemy(kind);
     if (def === null) continue;
-
-    const lore = KIND_LORE[kind];
-    if (lore === undefined) continue;
-
+    const info = BLOCK_LORE[BLK_CHASE];
     out.push({
-      id: def.id,
-      name: def.name,
-      kind,
-      threat: lore.threat,
-      tip: lore.tip,
-      lore: lore.lore,
-      reward: rewardFor(def),
-      cost: def.cost,
+      id: def.id, name: def.name, kind,
+      threat: info.threat, tip: info.tip,
+      lore: `Архетип «${def.name}» — один из базовых контуров решётки.`,
+      reward: rewardFor(def.cost, kind), cost: def.cost,
     });
   }
 
   out.sort((a, b) => a.cost - b.cost);
   return out;
 }
+
+void FALLBACK_NPCS;
