@@ -6,11 +6,23 @@ export interface NpcBlock {
   count: number;
 }
 
-/** Текст карты модуля для редактора и админки. */
+/** Текст карты модуля: id совпадает с номером карты в реестре. */
 export interface CardTextData {
+  id: number;
   name: string;
   short: string;
   description?: string;
+  enabled?: boolean;
+  perLevel?: number;
+}
+
+/** Правка карты из админки. */
+export interface CardOverride {
+  id: number;
+  enabled?: boolean;
+  perLevel?: number;
+  name?: string;
+  short?: string;
 }
 
 /** Описание любого противника: архетипа, НПС или босса. */
@@ -53,10 +65,13 @@ export interface BalanceNumbers {
   rerollPrice: number;
 }
 
-export interface CardOverride {
-  id: number;
-  enabled?: boolean;
-  perLevel?: number;
+/**
+ * Настройка режима внутри контента: только множители. Полный ModeParams
+ * живёт в modes/ModeParams, поэтому имена не пересекаются.
+ */
+export interface ModeTuning {
+  aggressionQ: number;
+  cashMulQ: number;
 }
 
 export interface EnemyPack {
