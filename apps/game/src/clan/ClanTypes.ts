@@ -1,22 +1,5 @@
 export type ClanRole = 'leader' | 'officer' | 'veteran' | 'member' | 'rookie';
 
-export type QuestKind = 'daily' | 'weekly' | 'monthly';
-
-export type QuestMetric = 'kills' | 'parries' | 'sectors' | 'runs' | 'bossDamage';
-
-/** Десять категорий клановых возможностей. */
-export type PerkCategory =
-  | 'frame'
-  | 'banner'
-  | 'tag'
-  | 'badge'
-  | 'hud'
-  | 'anthem'
-  | 'trail'
-  | 'aura'
-  | 'emote'
-  | 'theme';
-
 export interface ClanMember {
   id: string;
   name: string;
@@ -29,9 +12,9 @@ export interface ClanMember {
 
 export interface ClanQuest {
   id: string;
-  kind: QuestKind;
+  kind: 'daily' | 'weekly' | 'monthly';
   title: string;
-  metric: QuestMetric;
+  metric: 'kills' | 'parries' | 'runs' | 'sectors';
   target: number;
   progress: number;
   rewardCp: number;
@@ -40,7 +23,7 @@ export interface ClanQuest {
   period: number;
 }
 
-export interface ClanContribution {
+export interface ClanBossContribution {
   memberId: string;
   name: string;
   damage: number;
@@ -51,7 +34,7 @@ export interface ClanBoss {
   name: string;
   hp: number;
   maxHp: number;
-  contributions: ClanContribution[];
+  contributions: ClanBossContribution[];
   attemptsLeft: number;
   attemptsMax: number;
 }
@@ -60,7 +43,7 @@ export interface ClanShopItem {
   id: string;
   name: string;
   price: number;
-  kind: 'banner' | 'frame' | 'title';
+  kind: 'frame' | 'banner' | 'title';
   sold: boolean;
 }
 
@@ -70,12 +53,16 @@ export interface ClanLogEntry {
   text: string;
 }
 
+/**
+ * Эмблема клана. shape/pattern/hue/glow необязательны — старые
+ * сохранения читаются, студия подставляет значения по умолчанию.
+ */
 export interface ClanEmblem {
   seed: number;
-  hue: number;
-  rings: number;
-  spikes: number;
-  rotation: number;
+  shape?: string;
+  pattern?: string;
+  hue?: number;
+  glow?: number;
 }
 
 export interface ClanData {
@@ -97,16 +84,6 @@ export interface ClanData {
   month: number;
   nextLogId: number;
   lastScore: number;
-  /** Купленные клановые возможности. */
   perks: string[];
-  /** Надетые возможности: категория → id. */
   equipped: Record<string, string>;
 }
-
-export const ROLE_LABELS: Record<ClanRole, string> = {
-  leader: 'ЛИДЕР',
-  officer: 'ОФИЦЕР',
-  veteran: 'ВЕТЕРАН',
-  member: 'УЧАСТНИК',
-  rookie: 'НОВИЧОК',
-};
