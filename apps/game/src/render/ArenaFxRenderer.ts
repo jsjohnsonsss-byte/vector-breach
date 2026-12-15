@@ -6,8 +6,8 @@ import { fillSegment, strokePolyline } from './NeonStroke';
 
 const Q = 1024;
 const CORNER = 9;
+const WAVE_SEGMENTS = 18;
 
-/** Палитра арены по сложности: цвет и характер меняются, не только код. */
 interface Palette {
   r: number;
   g: number;
@@ -15,7 +15,6 @@ interface Palette {
   hazardR: number;
   hazardG: number;
   hazardB: number;
-  /** Скорость бегущих импульсов. */
   flow: number;
 }
 
@@ -27,10 +26,15 @@ function paletteFor(diff: number): Palette {
   return { r: 1.0, g: 0.2, b: 0.28, hazardR: 1.0, hazardG: 0.1, hazardB: 0.2, flow: 0.66 };
 }
 
+/**
+ * Арена: локальные волны от точки удара, дышащие плиты, вращающиеся
+ * ловушки. Удар подсвечивает не всё ребро, а участок вокруг касания.
+ */
 export class ArenaFxRenderer {
   private readonly seg = new Float64Array(4);
   private readonly diamond = new Float64Array(8);
-  private readonly ring = new Float64Array(40);
+  private readonly ring = new Float64Array(48);
+  private readonly wave = new Float64Array(WAVE_SEGMENTS * 2);
 
   constructor(private readonly proj: Projection) {}
 
@@ -52,7 +56,6 @@ export class ArenaFxRenderer {
     const baseG = hot ? 0.28 : closing ? 0.42 : pal.g;
     const baseB = hot ? 0.2 : closing ? 0.1 : pal.b;
 
-    // Верх=1, право=2, низ=3, лево=0 — индексы совпадают с симуляцией.
     const edges: Array<[number, number, number, number, number]> = [
       [x0, y0, x1, y0, 1],
       [x1, y0, x1, y1, 2],
@@ -62,31 +65,19 @@ export class ArenaFxRenderer {
 
     const s = this.seg;
 
-    for (const [ax, ay, bx, by, flashIdx] of edges) {
-      const flash = world.wallFlash[flashIdx] / WALL_FLASH_TICKS;
-
+    for (const [ax, ay, bx, by, side] of edges) {
       s[0] = ax; s[1] = ay; s[2] = bx; s[3] = by;
+
       strokePolyline(glow, core, s, 2, false, {
         r: baseR, g: baseG, b: baseB,
-        width: 2.0 + flash * 3.0,
-        glowWidth: 26 + flash * 26,
-        glowAlpha: 0.28 + 0.3 * pulse + flash * 0.5,
-        coreAlpha: 0.6,
+        width: 1.8,
+        glowWidth: 22,
+        glowAlpha: 0.22 + 0.24 * pulse,
+        coreAlpha: 0.55,
       });
 
-      if (flash > 0) {
-        s[0] = ax; s[1] = ay; s[2] = bx; s[3] = by;
-        strokePolyline(glow, core, s, 2, false, {
-          r: 1, g: 1, b: 1,
-          width: 1.6 + flash * 2.4,
-          glowWidth: 18 + flash * 30,
-          glowAlpha: 0.5 * flash,
-          coreAlpha: 0.95 * flash,
-        });
-      }
-
       for (let k = 0; k < 4; k++) {
-        const phase = (t * pal.flow + k / 4 + flashIdx * 0.11) % 1;
+        const phase = (t * pal.flow + k / 4 + side * 0.11) % 1;
         const len = 0.055 + 0.02 * Math.sin(t * 2 + k);
         const a0 = phase;
         const a1 = Math.min(1, phase + len);
@@ -95,9 +86,11 @@ export class ArenaFxRenderer {
         const p1x = ax + (bx - ax) * a1;
         const p1y = ay + (by - ay) * a1;
 
-        fillSegment(glow, p0x, p0y, p1x, p1y, 6, baseR, baseG, baseB, 0.28);
-        fillSegment(core, p0x, p0y, p1x, p1y, 1.8, 1, 1, 1, 0.75);
+        fillSegment(glow, p0x, p0y, p1x, p1y, 6, baseR, baseG, baseB, 0.26);
+        fillSegment(core, p0x, p0y, p1x, p1y, 1.6, 1, 1, 1, 0.6);
       }
+
+      this.drawHitWave(world, side, glow, core, pal, pulse);
     }
 
     const corners: Array<[number, number]> = [
@@ -113,11 +106,92 @@ export class ArenaFxRenderer {
       dm[6] = cx - sz; dm[7] = cy;
       strokePolyline(glow, core, dm, 4, true, {
         r: baseR, g: baseG, b: baseB,
-        width: 1.5, glowWidth: 16,
-        glowAlpha: 0.4 + 0.3 * pulse,
+        width: 1.4, glowWidth: 16,
+        glowAlpha: 0.36 + 0.28 * pulse,
         coreAlpha: 0.9,
       });
     }
+  }
+
+  /** Локальная волна от точки касания ребра. */
+  private drawHitWave(
+    world: World,
+    side: number,
+    glow: Batch,
+    core: Batch,
+    pal: Palette,
+    pulse: number,
+  ): void {
+    const age = world.wallFlash[side];
+    if (age <= 0) return;
+
+    const k = age / WALL_FLASH_TICKS;
+    const hx = this.proj.toScreenX(world.wallHitX[side]);
+    const hy = this.proj.toScreenY(world.wallHitY[side]);
+
+    const horizontal = side === 0 || side === 2;
+    const dirX = horizontal ? 0 : 1;
+    const dirY = horizontal ? 1 : 0;
+
+    const spread = 26 + (1 - k) * 130;
+    const alpha = k * 0.95;
+
+    for (let layer = 0; layer < 2; layer++) {
+      const len = spread * (layer === 0 ? 1 : 1.6);
+      const segs = WAVE_SEGMENTS;
+
+      for (let i = 0; i < segs; i++) {
+        const u = (i / (segs - 1)) * 2 - 1;
+        const taper = 1 - Math.abs(u) * 0.85;
+        const off = Math.sin(u * Math.PI * 0.5) * len;
+        const bulge = Math.cos(u * Math.PI * 0.5) * (layer === 0 ? 14 : 26) * (1 - k);
+
+        this.wave[i * 2] = hx + dirX * off + (horizontal ? 0 : bulge * 0);
+        this.wave[i * 2 + 1] = hy + dirY * off + (horizontal ? (side === 1 ? -bulge : bulge) : 0);
+
+        const a = alpha * taper * (layer === 0 ? 1 : 0.5);
+        if (i > 0) {
+          fillSegment(
+            glow,
+            this.wave[(i - 1) * 2],
+            this.wave[(i - 1) * 2 + 1],
+            this.wave[i * 2],
+            this.wave[i * 2 + 1],
+            layer === 0 ? 6 : 12,
+            pal.r, pal.g, pal.b,
+            a * 0.5,
+          );
+          fillSegment(
+            core,
+            this.wave[(i - 1) * 2],
+            this.wave[(i - 1) * 2 + 1],
+            this.wave[i * 2],
+            this.wave[i * 2 + 1],
+            layer === 0 ? 1.6 : 1,
+            1, 1, 1,
+            a,
+          );
+        }
+      }
+    }
+
+    const r = 8 + (1 - k) * 26;
+    const SIDES = 16;
+    for (let i = 0; i < SIDES; i++) {
+      const a = (i / SIDES) * Math.PI * 2;
+      this.ring[i * 2] = hx + Math.cos(a) * r;
+      this.ring[i * 2 + 1] = hy + Math.sin(a) * r;
+    }
+
+    strokePolyline(glow, core, this.ring, SIDES, true, {
+      r: 1, g: 1, b: 1,
+      width: 1.6,
+      glowWidth: 20,
+      glowAlpha: alpha * 0.6,
+      coreAlpha: alpha,
+    });
+
+    void pulse;
   }
 
   drawObstacles(world: World, fill: Batch, glow: Batch, core: Batch, t: number, pulse: number): void {
@@ -154,21 +228,21 @@ export class ArenaFxRenderer {
         s[0] = ax; s[1] = ay; s[2] = bx; s[3] = by;
         strokePolyline(glow, core, s, 2, false, {
           r: 0.45 + flash * 0.55, g: 0.95, b: 1.0,
-          width: 1.6 + flash * 2.2,
-          glowWidth: 14 + flash * 24,
-          glowAlpha: (0.28 + flash * 0.5) * breathe,
-          coreAlpha: 0.6 + flash * 0.35,
+          width: 1.4 + flash * 2.2,
+          glowWidth: 12 + flash * 24,
+          glowAlpha: (0.24 + flash * 0.5) * breathe,
+          coreAlpha: 0.55 + flash * 0.35,
         });
       }
 
       for (let g = 1; g < 3; g++) {
         const gy = top + (hpx * g) / 3;
-        fillSegment(glow, left + 3, gy, right - 3, gy, 1, 0.3, 0.7, 0.8, 0.12 + flash * 0.2);
+        fillSegment(glow, left + 3, gy, right - 3, gy, 1, 0.3, 0.7, 0.8, 0.1 + flash * 0.2);
       }
 
       const scan = (t * 0.32 + k * 0.19) % 1;
       const sy = top + hpx * scan;
-      fillSegment(core, left + 2, sy, right - 2, sy, 1.3, 0.6, 1, 1, 0.42 + flash * 0.4);
+      fillSegment(core, left + 2, sy, right - 2, sy, 1.2, 0.6, 1, 1, 0.34 + flash * 0.4);
 
       const sz = Math.min(wpx, hpx) * 0.15 * (0.85 + 0.3 * pulse);
       const dm = this.diamond;
@@ -178,10 +252,31 @@ export class ArenaFxRenderer {
       dm[6] = cx - sz; dm[7] = cy;
       strokePolyline(glow, core, dm, 4, true, {
         r: 0.7, g: 1, b: 1,
-        width: 1.2, glowWidth: 12,
-        glowAlpha: 0.4 * breathe + flash * 0.4,
-        coreAlpha: 0.85,
+        width: 1.1, glowWidth: 12,
+        glowAlpha: 0.34 * breathe + flash * 0.4,
+        coreAlpha: 0.82,
       });
+
+      if (flash > 0) {
+        const wx = this.proj.toScreenX(f.rectHitX[k]);
+        const wy = this.proj.toScreenY(f.rectHitY[k]);
+        const rr = 6 + (1 - flash) * 30;
+        const SIDES = 14;
+
+        for (let i = 0; i < SIDES; i++) {
+          const a = (i / SIDES) * Math.PI * 2;
+          this.ring[i * 2] = wx + Math.cos(a) * rr;
+          this.ring[i * 2 + 1] = wy + Math.sin(a) * rr;
+        }
+
+        strokePolyline(glow, core, this.ring, SIDES, true, {
+          r: 1, g: 1, b: 1,
+          width: 1.4,
+          glowWidth: 18,
+          glowAlpha: flash * 0.55,
+          coreAlpha: flash,
+        });
+      }
     }
 
     for (let k = 0; k < f.hazardCount; k++) {
@@ -201,9 +296,9 @@ export class ArenaFxRenderer {
 
       strokePolyline(glow, core, this.ring, SIDES, true, {
         r: pal.hazardR, g: pal.hazardG, b: pal.hazardB,
-        width: 1.8, glowWidth: 20,
-        glowAlpha: 0.28 + 0.32 * pulse,
-        coreAlpha: 0.8,
+        width: 1.7, glowWidth: 20,
+        glowAlpha: 0.24 + 0.3 * pulse,
+        coreAlpha: 0.78,
       });
 
       for (let i = 0; i < SIDES; i++) {
@@ -214,7 +309,7 @@ export class ArenaFxRenderer {
       strokePolyline(glow, glow, this.ring, SIDES, true, {
         r: pal.hazardR, g: pal.hazardG + 0.15, b: pal.hazardB + 0.1,
         width: 1.0, glowWidth: 10,
-        glowAlpha: 0.18, coreAlpha: 0.3,
+        glowAlpha: 0.16, coreAlpha: 0.28,
       });
     }
   }
