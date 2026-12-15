@@ -1,5 +1,5 @@
-import type { SaveStore } from '../save/SaveStore';
 import { bossOfDay } from '@vb/sim';
+import type { SaveStore } from '../save/SaveStore';
 import { PERKS, perkById } from './ClanPerks';
 import type {
   ClanBoss,
@@ -15,16 +15,11 @@ const KEY = 'vb.clan.v1';
 export const CLAN_MIN_LEVEL = 2;
 export const CLAN_CREATE_BITS = 0;
 export const CLAN_LEVEL_MAX = 30;
-export const CLAN_NAME_MIN = 3;
-export const CLAN_NAME_MAX = 16;
-export const CLAN_TAG_MIN = 2;
-export const CLAN_TAG_MAX = 5;
 
 const CXP_PER_LEVEL = 500;
 const BOSS_ATTEMPTS = 4;
 
 const BOT_NAMES = ['KERNEL', 'NOVA', 'VOID', 'PULSE', 'AXIOM'];
-const BOSS_NAMES = ['ЯДРО-01', 'КРИПТО-ГИДРА', 'ОРАКУЛ', 'ЧЕРВЬ-9', 'СТРАЖ-ПРАЙМ'];
 
 const QUEST_POOL: Array<{
   metric: ClanQuest['metric'];
@@ -162,6 +157,10 @@ function makeMonthly(month: number): ClanQuest {
   };
 }
 
+/**
+ * Страж суток: имя, предвестник и запас здоровья берутся из ростера
+ * на 30 дней. Поле week хранит номер суток — наружу не выходит.
+ */
 function makeBoss(_week: number, members: number, level: number): ClanBoss {
   const day = dayNow();
   const def = bossOfDay(day);
@@ -178,7 +177,6 @@ function makeBoss(_week: number, members: number, level: number): ClanBoss {
     attemptsMax: BOSS_ATTEMPTS,
   };
 }
-
 
 function makeShop(week: number): ClanShopItem[] {
   const rnd = lcg(week * 104729 + 7);
@@ -241,10 +239,10 @@ export class ClanSystem {
     const trimmed = name.trim();
     const tagUp = tag.trim().toUpperCase().replace(/[^A-Z0-9А-ЯЁ]/g, '');
 
-    if (trimmed.length < CLAN_NAME_MIN) return `название короче ${CLAN_NAME_MIN} символов`;
-    if (trimmed.length > CLAN_NAME_MAX) return `название длиннее ${CLAN_NAME_MAX} символов`;
-    if (tagUp.length < CLAN_TAG_MIN) return `тег короче ${CLAN_TAG_MIN} символов`;
-    if (tagUp.length > CLAN_TAG_MAX) return `тег длиннее ${CLAN_TAG_MAX} символов`;
+    if (trimmed.length < 3) return 'название короче 3 символов';
+    if (trimmed.length > 16) return 'название длиннее 16 символов';
+    if (tagUp.length < 2) return 'тег короче 2 символов';
+    if (tagUp.length > 5) return 'тег длиннее 5 символов';
     if (this.save.data.progress.level < CLAN_MIN_LEVEL) {
       return `нужен ${CLAN_MIN_LEVEL}-й уровень аккаунта`;
     }
@@ -327,8 +325,8 @@ export class ClanSystem {
   recordBossResult(damage: number): string {
     const d = this.data;
     if (d === null) return 'клана нет';
-    if (d.boss.hp <= 0) return 'босс уже уничтожен';
-    if (d.boss.attemptsLeft <= 0) return 'попытки на эту неделю исчерпаны';
+    if (d.boss.hp <= 0) return 'страж уже уничтожен';
+    if (d.boss.attemptsLeft <= 0) return 'попытки на эти сутки исчерпаны';
 
     const dmg = clamp(Math.round(damage), 0, 99999);
     if (dmg <= 0) return 'урона не было';
@@ -348,16 +346,10 @@ export class ClanSystem {
     }
     d.boss.contributions.sort((a, b) => b.damage - a.damage);
 
-    for (const q of d.quests) {
-      if (q.metric === 'bossDamage' && !q.claimed) {
-        q.progress = Math.min(q.target, q.progress + dmg);
-      }
-    }
-
     d.cxp += 40;
     d.level = clamp(1 + Math.floor(d.cxp / CXP_PER_LEVEL), 1, CLAN_LEVEL_MAX);
 
-    this.log(`вклад в босса: ${dmg} урона`);
+    this.log(`вклад в стража: ${dmg} урона`);
     this.persist();
     return `вклад ${dmg}`;
   }
@@ -407,8 +399,6 @@ export class ClanSystem {
 
     return 'товар не найден';
   }
-
-  // — Клановые возможности —
 
   perkOwned(id: string): boolean {
     const d = this.data;
@@ -493,12 +483,11 @@ export class ClanSystem {
 
     if (d.week !== week) {
       d.week = week;
-      d.boss = makeBoss(week, d.members.length, d.level);
       d.quests = d.quests.filter((q) => q.kind !== 'weekly');
       d.quests.push(makeWeekly(week));
       d.shop = makeShop(week);
       changed = true;
-      this.log('новая неделя: новый босс, рубеж и товары');
+      this.log('новая неделя: обновлены рубеж и товары');
     }
 
     if (d.month !== month) {
@@ -509,7 +498,7 @@ export class ClanSystem {
       this.log('запущена новая операция месяца');
     }
 
-        if (d.day !== day) {
+    if (d.day !== day) {
       d.day = day;
       d.quests = d.quests.filter((q) => q.kind !== 'daily');
       for (const q of makeDaily(day)) d.quests.push(q);
@@ -544,7 +533,9 @@ export class ClanSystem {
       if (typeof parsed.name !== 'string' || typeof parsed.tag !== 'string') return null;
       if (parsed.emblem === undefined || parsed.boss === undefined) return null;
 
-      const perks = Array.isArray(parsed.perks) ? parsed.perks.filter((x) => typeof x === 'string') : [];
+      const perks = Array.isArray(parsed.perks)
+        ? parsed.perks.filter((x) => typeof x === 'string')
+        : [];
       const equipped =
         typeof parsed.equipped === 'object' && parsed.equipped !== null
           ? (parsed.equipped as Record<string, string>)
@@ -565,7 +556,7 @@ export class ClanSystem {
         shop: Array.isArray(parsed.shop) ? parsed.shop : [],
         log: Array.isArray(parsed.log) ? parsed.log : [],
         week: typeof parsed.week === 'number' ? parsed.week : weekNow(),
-        day: typeof parsed.day === 'number' ? parsed.day : dayNow(),
+        day: typeof parsed.day === 'number' ? parsed.day : dayNow() - 1,
         month: typeof parsed.month === 'number' ? parsed.month : monthNow(),
         nextLogId: typeof parsed.nextLogId === 'number' ? parsed.nextLogId : 1,
         lastScore: typeof parsed.lastScore === 'number' ? parsed.lastScore : 0,
