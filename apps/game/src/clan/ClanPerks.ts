@@ -5,7 +5,6 @@ export interface ClanPerk {
   name: string;
   hint: string;
   category: PerkCategory;
-  /** Ступень нарастания: чем выше, тем круче. */
   tier: number;
   levelReq: number;
   price: number;
@@ -45,11 +44,14 @@ export function perksOf(category: PerkCategory): ClanPerk[] {
 }
 
 /**
- * Оттенок эмблемы по надетой возможности: каждая ступень сдвигает
- * цвет. Используется клановым свечением на витрине.
+ * Оттенок по надетым возможностям. Второй аргумент — запасной оттенок,
+ * если ничего не надето; поэтому вызовы с двумя аргументами допустимы.
  */
-export function equippedHue(equipped: Record<string, string> | null | undefined): number {
-  if (equipped === null || equipped === undefined) return 186;
+export function equippedHue(
+  equipped: Record<string, string> | null | undefined,
+  fallback = 186,
+): number {
+  if (equipped === null || equipped === undefined) return fallback;
 
   let tier = 0;
 
@@ -58,6 +60,6 @@ export function equippedHue(equipped: Record<string, string> | null | undefined)
     if (p !== null && p.tier > tier) tier = p.tier;
   }
 
-  if (tier === 0) return 186;
+  if (tier === 0) return fallback;
   return (168 + tier * 42) % 360;
 }
