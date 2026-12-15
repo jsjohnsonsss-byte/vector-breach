@@ -68,6 +68,45 @@ function valid(list: LookOption[], id: unknown, def: string): string {
   return def;
 }
 
+/**
+ * Сдвиг оттенка: принимает градусы (числом или строкой) и возвращает
+ * цвет 0xRRGGBB. Нужен и рендереру, и HUD: они передают hue как есть,
+ * поэтому строка здесь тоже допустима.
+ */
+export function hueToRgb(hue: number | string): number {
+  const deg = typeof hue === 'number' ? hue : Number(hue);
+  const safe = Number.isFinite(deg) ? deg : 0;
+  const h = (((safe % 360) + 360) % 360) / 60;
+
+  const sector = Math.floor(h);
+  const f = h - sector;
+
+  const s = 1;
+  const l = 0.56;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs((sector % 2) - 1));
+  const m = l - c / 2;
+
+  let r = 0;
+  let g = 0;
+  let b = 0;
+
+  if (sector === 0) { r = c; g = x; }
+  else if (sector === 1) { r = x; g = c; }
+  else if (sector === 2) { g = c; b = x; }
+  else if (sector === 3) { g = x; b = c; }
+  else if (sector === 4) { r = x; b = c; }
+  else { r = c; b = x; }
+
+  void f;
+
+  const rr = Math.max(0, Math.min(255, Math.round((r + m) * 255)));
+  const gg = Math.max(0, Math.min(255, Math.round((g + m) * 255)));
+  const bb = Math.max(0, Math.min(255, Math.round((b + m) * 255)));
+
+  return (rr << 16) | (gg << 8) | bb;
+}
+
 let current: Looks | null = null;
 
 export function getLooks(): Looks {
