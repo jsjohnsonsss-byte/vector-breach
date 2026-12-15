@@ -1,5 +1,10 @@
 import { DEFAULT_BALANCE, DEFAULT_ENEMIES } from './DefaultContent';
-import type { BalanceNumbers, EnemyStats, ModeParams } from './ContentTypes';
+import type {
+  BalanceNumbers,
+  CardOverride,
+  EnemyStats,
+  ModeParams,
+} from './ContentTypes';
 
 const FORGE_KEY = 'vb.npc.forge.v1';
 
@@ -16,6 +21,11 @@ const MODE_PARAMS: Record<number, ModeParams> = {
   9: { aggressionQ: 800, cashMulQ: 1024 },
 };
 
+const DEFAULT_WAVE = 3;
+const DEFAULT_ALIVE = 5;
+const DEFAULT_INTERVAL = 90;
+const DEFAULT_CHARGES = 3;
+
 function storage(): Storage | null {
   try {
     if (typeof localStorage === 'undefined') return null;
@@ -26,24 +36,30 @@ function storage(): Storage | null {
 }
 
 /**
- * Единственный источник контента. Стартует с встроенных значений,
- * затем накладывает правки из админки (NpcForge), сохранённые локально.
+ * Единственный источник контента в рантайме. Стартует с встроенных
+ * значений, затем накладывает правки мастерской НПС и админки.
+ * Все числа боя читаются отсюда, поэтому кнопка «применить» меняет
+ * игру без пересборки.
  */
 export class ContentRegistry {
   balance: BalanceNumbers = DEFAULT_BALANCE;
   enemyVersion = 0;
   balanceVersion = 0;
+  cardVersion = 0;
   errors: string[] = [];
 
   private all: EnemyStats[] = [];
   private byKind: Array<EnemyStats | null> = [];
   private ordered: EnemyStats[] = [];
   private npcs: EnemyStats[] = [];
+  private cards: CardOverride[] = [];
 
   constructor() {
     this.applyEnemies(DEFAULT_ENEMIES);
     this.loadForge();
   }
+
+  // — Враги —
 
   applyEnemies(list: EnemyStats[]): void {
     this.all = list.slice();
@@ -68,6 +84,16 @@ export class ContentRegistry {
   applyBalance(b: BalanceNumbers): void {
     this.balance = b;
     this.balanceVersion++;
+  }
+
+  /** Правки карт модулей: сохраняются и применяются к пулу. */
+  applyCards(list: CardOverride[]): void {
+    this.cards = Array.isArray(list) ? list.slice() : [];
+    this.cardVersion++;
+  }
+
+  cardOverrides(): CardOverride[] {
+    return this.cards.slice();
   }
 
   enemy(kind: number): EnemyStats | null {
@@ -127,21 +153,50 @@ export class ContentRegistry {
     return e === null ? 0 : e.cost;
   }
 
+  // — Числа боя —
+
+  /** Урон рывка в Q10. */
+  get dashDamage(): number {
+    return this.balance.dashDamageBase * 1024;
+  }
+
+  get parryDamageQ(): number {
+    return this.balance.parryDamage * 1024;
+  }
+
+  get pulseRadiusQ(): number {
+    return this.balance.pulseRadius * 1024;
+  }
+
+  get pulseCooldownTicks(): number {
+    return Math.max(1, Math.round((this.balance.pulseCooldownMs / 1000) * 120));
+  }
+
+  get deathLockTicks(): number {
+    return Math.max(1, Math.round((this.balance.deathLockMs / 1000) * 120));
+  }
+
+  get overdriveMaxQ(): number {
+    return Math.round(this.balance.overdriveMax * 1024);
+  }
+
+  // — Режимы и сектора —
+
   modeParams(mode: number): ModeParams {
     const p = MODE_PARAMS[mode];
     return p === undefined ? MODE_PARAMS[0] : p;
   }
 
   waveSizeFor(_mode: number): number {
-    return 3;
+    return DEFAULT_WAVE;
   }
 
   maxAliveFor(_mode: number): number {
-    return 5;
+    return DEFAULT_ALIVE;
   }
 
   spawnIntervalFor(_mode: number): number {
-    return 90;
+    return DEFAULT_INTERVAL;
   }
 
   targetBaseFor(_mode: number): number {
@@ -153,7 +208,7 @@ export class ContentRegistry {
   }
 
   chargesFor(_mode: number): number {
-    return 3;
+    return DEFAULT_CHARGES;
   }
 
   sectorTicksFor(_mode: number): number {
@@ -237,3 +292,18 @@ export class ContentRegistry {
 }
 
 export const contentRegistry = new ContentRegistry();
+
+/** Цена услуг Векторного Терминала. */
+export function terminalPrice(): number {
+  return contentRegistry.balance.terminalPrice;
+}
+
+/** Цена переброса карт. */
+export function rerollPrice(): number {
+  return contentRegistry.balance.rerollPrice;
+}
+
+/** Пауза перед возможностью рестарта после смерти, в тиках. */
+export function deathLockTicks(): number {
+  return Math.max(1, Math.round((contentRegistry.balance.deathLockMs / 1000) * 120));
+}
