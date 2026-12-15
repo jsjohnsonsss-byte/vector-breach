@@ -53,7 +53,7 @@ function buildRoster(): RosterClan[] {
     const noun = NOUN[(i * 3) % NOUN.length];
     const name = `${adj} ${noun}`;
     const tag = name.slice(0, 2).toUpperCase() + String(i + 1);
-    const seed = hash(name) % 9999 + 1;
+    const seed = (hash(name) % 9999) + 1;
 
     out.push({
       id: `clan_${i}`,
@@ -113,16 +113,16 @@ function writeApps(list: AppRecord[]): void {
 }
 
 /**
- * Список кланов: поиск по названию и тегу, условия вступления,
- * подача заявки. Заявка хранится локально; при принятии клан
- * создаётся с этим названием и тегом.
+ * Список кланов: поиск по названию и тегу, условия вступления и подача
+ * заявки. Заявка принимается сразу и создаёт клан с этим именем, тегом
+ * и эмблемой.
  */
 export class ClanBrowserScreen {
   private readonly root: HTMLDivElement;
   private readonly body: HTMLDivElement;
   private readonly clan: ClanSystem;
-  private readonly onBack: () => void;
-  private readonly onJoined: () => void;
+  private readonly leave: () => void;
+  private readonly joined: () => void;
 
   private query = '';
   private status = '';
@@ -130,8 +130,8 @@ export class ClanBrowserScreen {
 
   constructor(host: HTMLElement, clan: ClanSystem, onBack: () => void, onJoined: () => void) {
     this.clan = clan;
-    this.onBack = onBack;
-    this.onJoined = onJoined;
+    this.leave = onBack;
+    this.joined = onJoined;
 
     this.root = document.createElement('div');
     this.root.style.cssText = [
@@ -156,7 +156,7 @@ export class ClanBrowserScreen {
     ].join(';');
     back.addEventListener('click', (e) => {
       e.stopPropagation();
-      onBack();
+      this.leave();
     });
 
     const cap = document.createElement('div');
@@ -338,7 +338,11 @@ export class ClanBrowserScreen {
     apps.push({ clanId: c.id, at: Date.now(), status: 'accepted' });
     writeApps(apps);
 
-    const msg = this.clan.create(c.name, c.tag, normalizeEmblem({ seed: c.seed, hue: c.hue, glow: 55 }));
+    const msg = this.clan.create(
+      c.name,
+      c.tag,
+      normalizeEmblem({ seed: c.seed, hue: c.hue, glow: 55 }),
+    );
 
     if (msg.length > 0) {
       this.say(msg);
@@ -346,6 +350,6 @@ export class ClanBrowserScreen {
     }
 
     this.say(`заявка принята: ${c.name} [${c.tag}]`);
-    this.onJoined();
+    this.joined();
   }
 }
