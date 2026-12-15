@@ -9,22 +9,13 @@ import { btn, cardEl, sectionTitle, screenShell } from '../ui/kit';
 export class MusicScreen {
   private readonly root: HTMLDivElement;
   private readonly body: HTMLDivElement;
-  private readonly onBack: () => void;
   private diff = 1;
 
   constructor(host: HTMLElement, onBack: () => void) {
-    this.onBack = onBack;
-
     const shell = screenShell('МУЗЫКА', onBack);
     this.root = shell.root;
     this.body = shell.body;
     host.appendChild(this.root);
-  }
-
-  open(diff: number): void {
-    this.diff = diff;
-    this.root.style.display = 'flex';
-    this.render();
   }
 
   setVisible(visible: boolean): void {
@@ -72,19 +63,20 @@ export class MusicScreen {
         e.stopPropagation();
         this.diff = d.id;
         lib.setActiveDifficulty(d.id);
+        audio?.applyLibraryTrack(true);
         this.render();
       });
       chips.appendChild(b);
     }
-
     this.body.appendChild(chips);
 
     this.body.appendChild(sectionTitle('ПРЕСЕТЫ'));
-    this.body.appendChild(this.trackList(lib.all().filter((t) => !t.custom), true));
+    this.body.appendChild(this.trackList(lib.all().filter((t) => !t.custom)));
 
-    if (lib.customCount() > 0) {
+    const own = lib.all().filter((t) => t.custom);
+    if (own.length > 0) {
       this.body.appendChild(sectionTitle('ВАШИ СБОРКИ'));
-      this.body.appendChild(this.trackList(lib.all().filter((t) => t.custom), false));
+      this.body.appendChild(this.trackList(own));
     }
 
     const auto = btn('ВЕРНУТЬ ПРЕСЕТ ПО УМОЛЧАНИЮ', () => {
@@ -103,10 +95,9 @@ export class MusicScreen {
     this.body.appendChild(note);
   }
 
-  private trackList(list: TrackDef[], relabel: boolean): HTMLDivElement {
+  private trackList(list: TrackDef[]): HTMLDivElement {
     const box = cardEl();
     const lib = getTrackLibrary();
-    const audio = getSharedAudio();
 
     for (const t of list) {
       const assignedHere = lib.assignedId(this.diff) === t.id;
@@ -121,14 +112,14 @@ export class MusicScreen {
       info.style.cssText = 'flex:1;min-width:0';
 
       const nm = document.createElement('div');
-      nm.textContent = relabel ? t.name : t.name;
+      nm.textContent = t.name;
       nm.style.cssText = [
         `color:${assignedHere ? '#00F3FF' : '#BFEFF5'}`,
         'font:700 10px/1.3 ui-monospace,monospace;letter-spacing:0.05em',
       ].join(';');
 
       const sub = document.createElement('div');
-      sub.textContent = `${t.bpm} BPM` + (assignedHere ? '  ·  ВЫБРАН' : '');
+      sub.textContent = `${t.bpm} BPM${assignedHere ? '  ·  ВЫБРАН' : ''}`;
       sub.style.cssText =
         'margin-top:2px;color:rgba(191,239,245,0.4);font:8px/1.2 ui-monospace,monospace';
 
@@ -144,14 +135,12 @@ export class MusicScreen {
       ].join(';');
       play.addEventListener('click', (e) => {
         e.stopPropagation();
-        audio?.previewTrack(lib.resolveFor(this.diff));
-        const own = lib.find(t.id);
-        if (own !== null) audio?.previewTrack(own);
+        getSharedAudio()?.previewTrack(t);
       });
 
       const pick = btn(assignedHere ? 'ВЫБРАН' : 'ВЫБРАТЬ', () => {
         lib.assign(this.diff, t.id);
-        audio?.applyLibraryTrack(true);
+        getSharedAudio()?.applyLibraryTrack(true);
         this.render();
       });
       pick.disabled = assignedHere;
