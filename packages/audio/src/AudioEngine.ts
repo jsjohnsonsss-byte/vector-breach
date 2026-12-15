@@ -4,7 +4,10 @@ import { SampleRateGuard } from './SampleRateGuard';
 import { BtLatency } from './BtLatency';
 import { AudioLifecycle, type LifecycleTarget } from './AudioLifecycle';
 import { intensityFor } from './AdaptiveLayers';
-import { DEFAULT_TRACK, stepOn, type TrackDef } from './Track';
+
+import { stepOn, type TrackDef } from './Track';
+import { DEFAULT_TRACK } from './Presets';
+
 import { getTrackLibrary } from './TrackLibrary';
 import { fade, glide, pluck } from './dsp/Envelope';
 import { semitoneFreq } from './dsp/Pentatonic';
