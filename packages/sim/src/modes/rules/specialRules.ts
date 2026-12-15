@@ -14,7 +14,7 @@ import {
 } from '../ModeTypes';
 import type { World } from '../../core/World';
 
-/** Спринт: 20 секунд, плотный поток слабых врагов, победа по таймеру. */
+/** Спринт: победа по таймеру. */
 export class SprintRule extends BaseRule {
   constructor() {
     super(MODE_SPRINT);
@@ -39,7 +39,7 @@ export class SprintRule extends BaseRule {
   }
 }
 
-/** Орда: поток без цели, лимит растёт от числа убийств. */
+/** Орда: поток без цели, таймер отключён. */
 export class HordeRule extends BaseRule {
   constructor() {
     super(MODE_HORDE);
@@ -51,10 +51,6 @@ export class HordeRule extends BaseRule {
 
   override get allowCardPick(): boolean {
     return false;
-  }
-
-  override get allowRecharge(): boolean {
-    return true;
   }
 
   override targetFor(): number {
@@ -77,7 +73,7 @@ export class HordeRule extends BaseRule {
   }
 }
 
-/** Лабиринт: пять врагов, шесть зарядов без восстановления. */
+/** Лабиринт: заряды не восстанавливаются, поражение при нуле зарядов. */
 export class PuzzleRule extends BaseRule {
   constructor() {
     super(MODE_PUZZLE);
@@ -135,7 +131,7 @@ export class PuzzleRule extends BaseRule {
   }
 }
 
-/** Босс-раш: только боссы, 5 → 10 → победа. */
+/** Босс-раш: 5 → 10 → победа; спавн волн отключён, боссы от правила. */
 export class BossRushRule extends BaseRule {
   constructor() {
     super(MODE_BOSS_RUSH);
@@ -163,25 +159,25 @@ export class BossRushRule extends BaseRule {
     return w.run.sectorIndex === 5 || w.run.sectorIndex === 10;
   }
 
+  override nextSector(w: World): number {
+    return w.run.sectorIndex < 10 ? 10 : w.run.sectorIndex + 1;
+  }
+
   override terminalAfter(finished: number): boolean {
     return finished === 5;
   }
 
   override onSectorCleared(w: World): SectorOutcome {
-    const d = w.run;
-
-    if (d.sectorIndex < 10) {
-      d.sectorIndex = 10;
-      return 'advance';
+    if (w.run.sectorIndex >= 10) {
+      w.run.victory = true;
+      w.run.score += 1000;
+      return 'victory';
     }
-
-    d.victory = true;
-    d.score += 1000;
-    return 'victory';
+    return 'advance';
   }
 }
 
-/** Песочница: бессмертие, плотный поток, без карт и сжатия. */
+/** Песочница: бессмертие, поток, без карт и сжатия. */
 export class SandboxRule extends BaseRule {
   constructor() {
     super(MODE_SANDBOX);
