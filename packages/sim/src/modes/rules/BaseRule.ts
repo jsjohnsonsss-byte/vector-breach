@@ -11,9 +11,7 @@ export interface SpawnProfile {
   waveSize: number;
   maxAlive: number;
   intervalTicks: number;
-  /** Множитель здоровья врагов, Q10. */
   hpMulQ: number;
-  /** Принудительный вид врага или -1. */
   forcedKind: number;
 }
 
@@ -62,8 +60,7 @@ export class BaseRule {
     return false;
   }
 
-  /** Профиль спавна: база из параметров режима плюс кривая сектора. */
-  spawnProfile(w: World, wave: number, alive: number, interval: number): SpawnProfile {
+  spawnProfile(_w: World, wave: number, alive: number, interval: number): SpawnProfile {
     return baseProfile(wave, alive, interval);
   }
 
@@ -71,8 +68,13 @@ export class BaseRule {
     return base + (_sector - 1) * step;
   }
 
-  isBossSector(w: World): boolean {
-    return w.run.sectorIndex % 5 === 0;
+  isBossSector(_w: World): boolean {
+    return false;
+  }
+
+  /** Открывается ли терминал после указанного сектора. */
+  terminalAfter(_finishedSector: number): boolean {
+    return false;
   }
 
   onSectorCleared(_w: World): SectorOutcome {
