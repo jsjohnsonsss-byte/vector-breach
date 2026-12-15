@@ -1,108 +1,124 @@
-/** Метрики, из которых считаются достижения. */
-export type Metric =
-  | 'kills'
-  | 'parries'
-  | 'runs'
-  | 'sector'
-  | 'score'
-  | 'bits'
-  | 'overdrive'
-  | 'level';
+import type { SaveStats } from '../save/SaveStore';
 
-export interface Family {
+export interface AchFamily {
   id: string;
-  title: string;
-  metric: Metric;
-  /** Пороги ступеней по возрастанию. */
+  name: string;
+  hint: string;
+  metric: keyof SaveStats;
+  /** Восемь ступеней: пороги по метрике. */
   steps: number[];
-  /** Награда в Битах за одну ступень. */
-  rewardBits: number;
+  /** Награда Битами за ступень. */
+  rewards: number[];
 }
 
-export interface Achievement {
+export interface AchEntry {
   id: string;
   familyId: string;
-  title: string;
-  metric: Metric;
-  step: number;
+  familyName: string;
   tier: number;
-  rewardBits: number;
+  step: number;
+  reward: number;
+  reached: boolean;
+  claimed: boolean;
 }
 
-/**
- * Восемь семейств × 4–5 ступеней. Достижения не пишутся вручную —
- * они разворачиваются из этих шаблонов, поэтому добавить новое
- * семейство значит добавить один объект.
- */
-export const FAMILIES: Family[] = [
-  { id: 'kill', title: 'УНИЧТОЖИТЕЛЬ', metric: 'kills', steps: [50, 200, 500, 1000, 2500], rewardBits: 30 },
-  { id: 'parry', title: 'ЗЕРКАЛО', metric: 'parries', steps: [20, 80, 200, 500], rewardBits: 40 },
-  { id: 'sector', title: 'ГЛУБИНА', metric: 'sector', steps: [3, 5, 8, 10], rewardBits: 60 },
-  { id: 'score', title: 'СЧЁТ', metric: 'score', steps: [500, 2000, 5000, 12000], rewardBits: 35 },
-  { id: 'run', title: 'ЗАБЕГИ', metric: 'runs', steps: [5, 20, 50, 150], rewardBits: 25 },
-  { id: 'overdrive', title: 'ПЕРЕГРЕВ', metric: 'overdrive', steps: [2, 4, 6, 8], rewardBits: 45 },
-  { id: 'bits', title: 'БИТЫ', metric: 'bits', steps: [100, 500, 2000, 5000], rewardBits: 0 },
-  { id: 'level', title: 'УРОВЕНЬ', metric: 'level', steps: [5, 10, 20, 35], rewardBits: 50 },
+/** Одиннадцать семейств по восемь ступеней — восемьдесят восемь записей. */
+export const ACH_FAMILIES: AchFamily[] = [
+  {
+    id: 'harvest', name: 'ЖАТВА', hint: 'уничтоженные враги', metric: 'kills',
+    steps: [50, 200, 600, 1500, 4000, 10000, 25000, 60000],
+    rewards: [5, 10, 20, 35, 60, 100, 160, 250],
+  },
+  {
+    id: 'mirror', name: 'ЗЕРКАЛО', hint: 'парирования', metric: 'parries',
+    steps: [10, 50, 150, 400, 1000, 2500, 6000, 15000],
+    rewards: [6, 12, 24, 40, 70, 110, 180, 280],
+  },
+  {
+    id: 'depth', name: 'ГЛУБИНА', hint: 'лучший сектор', metric: 'bestSector',
+    steps: [2, 4, 6, 9, 12, 16, 22, 30],
+    rewards: [8, 16, 30, 50, 80, 130, 200, 320],
+  },
+  {
+    id: 'score', name: 'СЧЁТ', hint: 'лучший результат', metric: 'bestScore',
+    steps: [500, 1500, 4000, 10000, 25000, 60000, 150000, 400000],
+    rewards: [5, 12, 25, 45, 80, 130, 200, 300],
+  },
+  {
+    id: 'heat', name: 'ПЕРЕГРЕВ', hint: 'пик множителя', metric: 'peakOverdrive',
+    steps: [2, 3, 4, 5, 6, 8, 10, 12],
+    rewards: [8, 14, 22, 34, 50, 80, 120, 180],
+  },
+  {
+    id: 'codex', name: 'РЕШЁТКА', hint: 'записи кодекса', metric: 'codexFound',
+    steps: [1, 3, 6, 10, 16, 24, 34, 48],
+    rewards: [6, 12, 22, 36, 55, 85, 130, 200],
+  },
+  {
+    id: 'clan', name: 'КЛАН', hint: 'уровень клана', metric: 'clanLevel',
+    steps: [2, 4, 6, 9, 13, 18, 23, 30],
+    rewards: [10, 18, 30, 48, 75, 110, 160, 240],
+  },
+  {
+    id: 'tree', name: 'ДЕРЕВО', hint: 'уровни узлов', metric: 'treeLevels',
+    steps: [1, 5, 15, 35, 70, 120, 200, 320],
+    rewards: [6, 14, 26, 45, 75, 115, 170, 260],
+  },
+  {
+    id: 'vault', name: 'КОПИЛКА', hint: 'заработанные Биты', metric: 'bitsEarned',
+    steps: [50, 250, 800, 2000, 5000, 12000, 30000, 80000],
+    rewards: [5, 10, 18, 30, 50, 80, 120, 180],
+  },
+  {
+    id: 'runs', name: 'ОПЫТ', hint: 'завершённые забеги', metric: 'runs',
+    steps: [1, 5, 15, 40, 100, 250, 600, 1500],
+    rewards: [4, 8, 16, 28, 45, 70, 110, 160],
+  },
+  {
+    id: 'falls', name: 'ПАДЕНИЯ', hint: 'смерти в забегах', metric: 'deaths',
+    steps: [1, 5, 15, 40, 100, 250, 600, 1500],
+    rewards: [3, 6, 12, 22, 36, 60, 90, 140],
+  },
 ];
 
-function roman(n: number): string {
-  const table = ['I', 'II', 'III', 'IV', 'V', 'VI'];
-  return n >= 1 && n <= table.length ? table[n - 1] : String(n);
-}
+const BY_ID = new Map<string, AchEntry>();
 
-/** Плоский список всех достижений: семейство × ступени. */
-export const ACHIEVEMENTS: Achievement[] = (() => {
-  const out: Achievement[] = [];
-  for (const f of FAMILIES) {
-    for (let i = 0; i < f.steps.length; i++) {
-      out.push({
-        id: `${f.id}_${i + 1}`,
-        familyId: f.id,
-        title: `${f.title} ${roman(i + 1)}`,
-        metric: f.metric,
-        step: f.steps[i],
-        tier: i + 1,
-        rewardBits: f.rewardBits,
-      });
+/** Плоский список со всеми идентификаторами и наградами. */
+export function entries(stats: SaveStats, claimed: string[]): AchEntry[] {
+  BY_ID.clear();
+  const out: AchEntry[] = [];
+
+  for (const fam of ACH_FAMILIES) {
+    const value = stats[fam.metric];
+
+    for (let t = 0; t < fam.steps.length; t++) {
+      const id = `${fam.id}_${t + 1}`;
+      const entry: AchEntry = {
+        id,
+        familyId: fam.id,
+        familyName: fam.name,
+        tier: t + 1,
+        step: fam.steps[t],
+        reward: fam.rewards[t],
+        reached: value >= fam.steps[t],
+        claimed: claimed.indexOf(id) >= 0,
+      };
+
+      BY_ID.set(id, entry);
+      out.push(entry);
     }
   }
+
   return out;
-})();
-
-export const ACHIEVEMENT_TOTAL = ACHIEVEMENTS.length;
-
-export function achievementById(id: string): Achievement | null {
-  for (const a of ACHIEVEMENTS) if (a.id === id) return a;
-  return null;
 }
 
-/** Значение метрики в сохранении. */
-export interface MetricsSource {
-  totals: { runs: number; kills: number; parries: number; bits: number };
-  best: { score: number; sector: number; kills: number; parries: number };
-  stats: { maxOverdrive: number; deaths: number; bestCombo: number; totalCash: number };
-  progress: { xp: number; level: number };
+export function entryById(id: string): AchEntry | null {
+  const e = BY_ID.get(id);
+  return e === undefined ? null : e;
 }
 
-export function metricValue(s: MetricsSource, metric: Metric): number {
-  switch (metric) {
-    case 'kills':
-      return s.totals.kills;
-    case 'parries':
-      return s.totals.parries;
-    case 'runs':
-      return s.totals.runs;
-    case 'sector':
-      return s.best.sector;
-    case 'score':
-      return s.best.score;
-    case 'bits':
-      return s.totals.bits;
-    case 'overdrive':
-      return s.stats.maxOverdrive;
-    case 'level':
-      return s.progress.level;
-    default:
-      return 0;
-  }
+export function familyTotal(): number {
+  let n = 0;
+  for (const f of ACH_FAMILIES) n += f.steps.length;
+  return n;
 }
