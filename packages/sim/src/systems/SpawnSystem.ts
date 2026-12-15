@@ -14,12 +14,11 @@ import { PRISM_SHOT_INTERVAL_TICKS } from '../ai/archetypes/Prism';
 import { contentRegistry } from '../content/ContentRegistry';
 import type { EnemyStats } from '../content/ContentTypes';
 import { npcWorksOn, workplaceOf } from '../content/NpcRoster';
+import { modeOverride } from '../modes/ModeAdmin';
 import { allowSpawn, isBossSector, spawnProfile, type SpawnProfile } from '../modes/ModeDirector';
 
 const MIN_DIST_FROM_PLAYER_Q = fromInt(300);
 const WALL_MARGIN_Q = fromInt(70);
-
-/** Вероятность, что обычная волна окажется НПС вместо архетипа. */
 const NPC_CHANCE = 24;
 
 const point = new Float64Array(2);
@@ -118,17 +117,21 @@ export function spawnNpc(w: World, def: EnemyStats, hpMulQ = 1024): number {
 }
 
 /**
- * Выбор НПС по месту работы: пул ограничен текущим сектором, а вес
- * из ростера определяет, кто выпадет чаще. Разброс по сложности есть.
+ * Выбор НПС. Список разрешённых приходит из админки: если он задан
+ * (даже пустой) — берём только из него; иначе все, подходящие по сектору.
  */
 function pickNpc(w: World): EnemyStats | null {
   npcPool.length = 0;
 
   const sector = w.run.sectorIndex;
+  const ov = modeOverride(w.run.mode);
+  const allow = ov.npcAllowed;
   let total = 0;
 
   for (const def of contentRegistry.npcList()) {
+    if (allow !== undefined && allow.indexOf(def.id) < 0) continue;
     if (!npcWorksOn(def, sector)) continue;
+
     npcPool.push(def);
     total += workplaceOf(def).weight;
   }
@@ -243,8 +246,10 @@ function pickKind(w: World, forced: number): number {
 
 function spawnOne(w: World, prof: SpawnProfile): void {
   const d = w.run;
+  const ov = modeOverride(d.mode);
+  const chance = ov.npcChance !== undefined ? ov.npcChance : NPC_CHANCE;
 
-  if (w.rng[4].nextInt(100) < NPC_CHANCE) {
+  if (w.rng[4].nextInt(100) < chance) {
     const npc = pickNpc(w);
     if (npc !== null && spawnNpc(w, npc, prof.hpMulQ) >= 0) return;
   }
@@ -268,16 +273,17 @@ function spawnOne(w: World, prof: SpawnProfile): void {
       spawnShard(w, prof.hpMulQ);
       break;
   }
-
-  void d;
 }
 
+/**
+ * Босс спавнится до проверки allowSpawn: босс-раш отключает волны,
+ * но не боссов.
+ */
 export function updateSpawns(w: World): void {
   const st = w.store;
   const d = w.run;
 
   if (d.sectorCleared || d.runOver || d.victory) return;
-  if (!allowSpawn(w)) return;
 
   if (isBossSector(w)) {
     if (!d.bossSpawned) {
@@ -286,6 +292,8 @@ export function updateSpawns(w: World): void {
     }
     return;
   }
+
+  if (!allowSpawn(w)) return;
 
   const prof = spawnProfile(w);
 
