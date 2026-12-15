@@ -1,4 +1,10 @@
-import { BaseRule, baseProfile, type EndOutcome, type SectorOutcome, type SpawnProfile } from './BaseRule';
+import {
+  BaseRule,
+  baseProfile,
+  type EndOutcome,
+  type SectorOutcome,
+  type SpawnProfile,
+} from './BaseRule';
 import {
   MODE_BOSS_RUSH,
   MODE_HORDE,
@@ -18,7 +24,7 @@ export class SprintRule extends BaseRule {
     return false;
   }
 
-  override spawnProfile(_w: World, wave: number, alive: number, _interval: number): SpawnProfile {
+  override spawnProfile(_w: World, _wave: number, alive: number, _interval: number): SpawnProfile {
     return baseProfile(3, Math.max(4, alive + 1), 38, 819);
   }
 
@@ -33,10 +39,7 @@ export class SprintRule extends BaseRule {
   }
 }
 
-/**
- * Орда: поток без цели. Лимит врагов растёт от числа убийств,
- * поэтому к третьей минуте арена заполнена.
- */
+/** Орда: поток без цели, лимит растёт от числа убийств. */
 export class HordeRule extends BaseRule {
   constructor() {
     super(MODE_HORDE);
@@ -50,12 +53,12 @@ export class HordeRule extends BaseRule {
     return false;
   }
 
-  override targetFor(): number {
-    return 999999;
+  override get allowRecharge(): boolean {
+    return true;
   }
 
-  override isBossSector(): boolean {
-    return false;
+  override targetFor(): number {
+    return 999999;
   }
 
   override spawnProfile(w: World, _wave: number, _alive: number, _interval: number): SpawnProfile {
@@ -74,10 +77,7 @@ export class HordeRule extends BaseRule {
   }
 }
 
-/**
- * Лабиринт: пять врагов, шесть зарядов без восстановления.
- * Победа — зачистка, поражение — смерть или кончились заряды.
- */
+/** Лабиринт: пять врагов, шесть зарядов без восстановления. */
 export class PuzzleRule extends BaseRule {
   constructor() {
     super(MODE_PUZZLE);
@@ -135,7 +135,7 @@ export class PuzzleRule extends BaseRule {
   }
 }
 
-/** Босс-раш: только боссы, сектор 5 затем 10, обычный спавн выключен. */
+/** Босс-раш: только боссы, 5 → 10 → победа. */
 export class BossRushRule extends BaseRule {
   constructor() {
     super(MODE_BOSS_RUSH);
@@ -161,6 +161,10 @@ export class BossRushRule extends BaseRule {
 
   override isBossSector(w: World): boolean {
     return w.run.sectorIndex === 5 || w.run.sectorIndex === 10;
+  }
+
+  override terminalAfter(finished: number): boolean {
+    return finished === 5;
   }
 
   override onSectorCleared(w: World): SectorOutcome {
@@ -197,10 +201,6 @@ export class SandboxRule extends BaseRule {
 
   override targetFor(): number {
     return 999999;
-  }
-
-  override isBossSector(): boolean {
-    return false;
   }
 
   override spawnProfile(_w: World, _wave: number, _alive: number, _interval: number): SpawnProfile {
