@@ -27,6 +27,7 @@ import { autoReflect } from './ParrySystem';
 import { extendSectorTimer } from './RunDirector';
 import { contentRegistry } from '../content/ContentRegistry';
 import { scaled } from '../boosts/Boosts';
+import { countsForTarget, invincible, notifyKill } from '../modes/ModeDirector';
 import type { World } from '../core/World';
 
 const BOUNCE_MULT_Q = [1024, 1536, 2048, 2560];
@@ -89,8 +90,7 @@ function killPlayer(w: World): void {
   const player = w.playerIndex;
   if (player < 0) return;
 
-  // Песочница: смерти нет, только вспышка.
-  if (d.sandbox) {
+  if (invincible(w)) {
     st.hp[player] = fromInt(5);
     st.sides[player] = sidesForHp(5);
     d.invulnTicks = INVULN_TICKS;
@@ -139,8 +139,7 @@ export function damagePlayer(w: World): void {
   const player = w.playerIndex;
   if (player < 0 || !st.isAlive(player)) return;
 
-  // Песочница: урона нет вообще.
-  if (d.sandbox) {
+  if (invincible(w)) {
     st.flash[player] = 4;
     return;
   }
@@ -220,8 +219,9 @@ export function killEnemy(w: World, i: number, ricochet: boolean): void {
     extendSectorTimer(w, 180);
   }
 
-  const bossSector = d.sectorIndex % 5 === 0;
-  if (!bossSector || kind === KIND_BOSS) {
+  notifyKill(w, kind);
+
+  if (countsForTarget(w, kind)) {
     d.sectorKills++;
     checkSectorGoal(w);
   }
@@ -229,8 +229,7 @@ export function killEnemy(w: World, i: number, ricochet: boolean): void {
 
 export function checkSectorGoal(w: World): void {
   const d = w.run;
-  if (d.sectorCleared || d.runOver || d.sandbox) return;
-  if (d.mode === 4) return;
+  if (d.sectorCleared || d.runOver) return;
   if (d.sectorKills < d.sectorTargetKills) return;
 
   d.sectorCleared = true;
