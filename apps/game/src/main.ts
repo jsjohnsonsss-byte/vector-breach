@@ -58,6 +58,7 @@ import { AccountScreen } from './screens/AccountScreen';
 import { LeaderboardScreen } from './screens/LeaderboardScreen';
 import { ClanScreen } from './screens/ClanScreen';
 import { ClanCreateScreen } from './screens/ClanCreateScreen';
+import { AuctionScreen } from './screens/AuctionScreen';
 import { TreeScreen } from './screens/TreeScreen';
 import { ModeSelectScreen } from './screens/ModeSelectScreen';
 import { StageSelectScreen } from './screens/StageSelectScreen';
@@ -81,6 +82,7 @@ import { ConfigService } from './net/ConfigService';
 import { AccountService } from './account/AccountService';
 import { LeaderboardService } from './leaderboard/LeaderboardService';
 import { ClanSystem } from './clan/ClanSystem';
+import { ClanAuction } from './clan/ClanAuction';
 import { TreeStore } from './progression/TreeStore';
 import { ModeStore } from './modes/ModeStore';
 import { DailyStore } from './modes/DailyStore';
@@ -108,6 +110,7 @@ type ScreenId =
   | 'rating'
   | 'clan'
   | 'clanCreate'
+  | 'auction'
   | 'tree'
   | 'modes'
   | 'stages'
@@ -156,6 +159,7 @@ function boot(): void {
   const adminAccess = new AdminAccess(save);
   const adminStore = new AdminStore(save);
   const clanSystem = new ClanSystem(save);
+  const auction = new ClanAuction(clanSystem);
 
   const api = new LocalApi();
   const account = new AccountService(api, save);
@@ -314,6 +318,7 @@ function boot(): void {
     onBosses: () => showBosses(),
     onChat: () => showChat(),
     onClan: () => showClan(),
+    onAuction: () => showAuction(),
     onRating: () => showRating(),
     onSettings: () => showSettings(),
     onAdmin: () => showAdmin(),
@@ -354,7 +359,6 @@ function boot(): void {
   });
 
   const bossesScreen = new BossesScreen(host, () => showHub());
-
   const chatScreen = new ChatScreen(host, chat, () => showHub());
 
   const accountScreen = new AccountScreen(
@@ -413,6 +417,8 @@ function boot(): void {
     () => showClan(),
   );
 
+  const auctionScreen = new AuctionScreen(host, auction, () => showHub());
+
   const adminScreen = new AdminScreen(host, adminStore, tree, audio, () => showHub());
 
   function hideAll(): void {
@@ -432,6 +438,7 @@ function boot(): void {
     stageScreen.setVisible(false);
     clanScreen.setVisible(false);
     clanCreateScreen.setVisible(false);
+    auctionScreen.setVisible(false);
     adminScreen.setVisible(false);
     prologue.setVisible(false);
     ending.setVisible(false);
@@ -589,7 +596,6 @@ function boot(): void {
     }, 80);
   }
 
-  /** Финал кампании: один раз за сохранение, с титулом. */
   function maybeShowEnding(): void {
     if (endingShown) return;
     if (!world.run.victory) return;
@@ -726,6 +732,13 @@ function boot(): void {
       screen = 'clanCreate';
       clanCreateScreen.setVisible(true);
     }
+    audio.ui();
+  }
+
+  function showAuction(): void {
+    hideAll();
+    screen = 'auction';
+    auctionScreen.setVisible(true);
     audio.ui();
   }
 
