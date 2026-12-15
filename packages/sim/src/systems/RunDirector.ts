@@ -53,7 +53,7 @@ export function updateSectorTimer(w: World): void {
   }
 }
 
-/** Зачистка сектора: спросить правило, что делать дальше. */
+/** Зачистка сектора: спрашиваем правило, что делать дальше. */
 export function finishSector(w: World): void {
   const d = w.run;
   const out = sectorCleared(w);
@@ -70,6 +70,12 @@ export function finishSector(w: World): void {
   }
 
   if (!allowCardPick(w)) {
+    // Карты не предлагаются, но терминал может быть положен.
+    const finished = d.sectorIndex;
+    if (ruleFor(d.mode).terminalAfter(finished)) {
+      d.pendingTerminal = true;
+      return;
+    }
     advanceSector(w);
     return;
   }
@@ -78,7 +84,7 @@ export function finishSector(w: World): void {
   d.pendingCardPick = true;
 
   const finished = d.sectorIndex;
-  d.afterPickTerminal = d.mode === 0 && (finished === 5 || finished === 8);
+  d.afterPickTerminal = ruleFor(d.mode).terminalAfter(finished);
 }
 
 export function updateCompression(w: World): void {
