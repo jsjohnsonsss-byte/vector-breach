@@ -1,6 +1,8 @@
-import type { ClanAuction, AuctionLot } from '../clan/ClanAuction';
+import type { AuctionLot, ClanAuction } from '../clan/ClanAuction';
 import { auctionOwned } from '../clan/AuctionData';
 import { screenShell } from '../ui/kit';
+
+const MAX_BID_MUL = 12;
 
 function leftText(ms: number): string {
   if (ms <= 0) return 'закрыт';
@@ -16,8 +18,8 @@ function leftText(ms: number): string {
 }
 
 /**
- * Аукцион клана: уникальные титулы и палитры за CP. Ставка поднимает
- * цену на шаг лота, при закрытии победитель забирает награду.
+ * Аукцион клана: уникальные титулы и палитры за CP. Есть шаговая
+ * ставка и своя сумма; под лотом видна история последних ставок.
  */
 export class AuctionScreen {
   private readonly root: HTMLDivElement;
@@ -25,6 +27,7 @@ export class AuctionScreen {
   private readonly auction: ClanAuction;
   private status = '';
   private timer: number | undefined;
+  private readonly drafts = new Map<string, string>();
 
   constructor(host: HTMLElement, auction: ClanAuction, onBack: () => void) {
     this.auction = auction;
@@ -116,7 +119,7 @@ export class AuctionScreen {
 
     const note = document.createElement('div');
     note.textContent =
-      'Ставки списываются из клановых CP. Если лот перебит, ставка возвращается. При закрытии победитель получает титул или палитру.';
+      'Ставки списываются из клановых CP. Если лот перебит, ваша ставка возвращается. Потолок — двенадцать базовых цен.';
     note.style.cssText =
       'margin-top:8px;color:rgba(191,239,245,0.3);font:8px/1.5 ui-monospace,monospace';
     this.body.appendChild(note);
@@ -126,6 +129,7 @@ export class AuctionScreen {
     const won = lot.state === 'won';
     const lost = lot.state === 'lost';
     const owned = auctionOwned(lot.rewardId);
+    const cap = lot.base * MAX_BID_MUL;
 
     const card = document.createElement('div');
     card.style.cssText = [
@@ -155,16 +159,37 @@ export class AuctionScreen {
     card.appendChild(top);
 
     const hint = document.createElement('div');
-    hint.textContent = lot.hint;
+    hint.textContent = `${lot.hint}  ·  потолок ${cap} CP`;
     hint.style.cssText =
       'margin-top:4px;color:rgba(191,239,245,0.35);font:8px/1.4 ui-monospace,monospace';
     card.appendChild(hint);
 
     const info = document.createElement('div');
-    info.textContent = `ТЕКУЩАЯ СТАВКА ${lot.bid} CP   ·   ШАГ ${lot.step}   ·   ${lot.leader.length > 0 ? `ЛИДЕР ${lot.leader}` : 'СТАВОК НЕТ'}`;
+    info.textContent =
+      `ТЕКУЩАЯ СТАВКА ${lot.bid} CP   ·   ШАГ ${lot.step}   ·   ` +
+      `${lot.leader.length > 0 ? `ЛИДЕР ${lot.leader}` : 'СТАВОК НЕТ'}`;
     info.style.cssText =
       'margin-top:7px;color:rgba(191,239,245,0.65);font:9px/1.4 ui-monospace,monospace';
     card.appendChild(info);
+
+    // — История ставок —
+    if (lot.log.length > 0) {
+      const log = document.createElement('div');
+      log.style.cssText =
+        'margin-top:6px;padding-left:8px;border-left:1px solid rgba(255,179,0,0.25)';
+
+      for (let i = 0; i < Math.min(3, lot.log.length); i++) {
+        const e = lot.log[i];
+        const line = document.createElement('div');
+        line.textContent = `${e.name} — ${e.bid} CP`;
+        line.style.cssText = [
+          'font:8px/1.4 ui-monospace,monospace',
+          `color:${e.name === 'ВЫ' ? 'rgba(0,243,255,0.7)' : 'rgba(191,239,245,0.32)'}`,
+        ].join(';');
+        log.appendChild(line);
+      }
+      card.appendChild(log);
+    }
 
     const foot = document.createElement('div');
     foot.style.cssText = 'display:flex;align-items:center;gap:8px;margin-top:8px';
@@ -182,12 +207,16 @@ export class AuctionScreen {
     foot.appendChild(time);
 
     if (lot.state === 'open') {
+      const next = Math.min(cap, lot.bid + lot.step);
+
       const btn = document.createElement('button');
-      btn.textContent = `СТАВКА ${lot.bid + lot.step}`;
+      btn.textContent = `+${lot.step} → ${next} CP`;
+      btn.disabled = next <= lot.bid;
       btn.style.cssText = [
-        'padding:8px 12px', 'border-radius:7px', 'background:transparent',
-        'border:1px solid rgba(255,179,0,0.8)', 'color:#FFB300',
-        'font:700 9px/1 ui-monospace,monospace', 'letter-spacing:0.08em',
+        'padding:8px 10px', 'border-radius:7px', 'background:transparent',
+        `border:1px solid ${next <= lot.bid ? 'rgba(191,239,245,0.18)' : 'rgba(255,179,0,0.8)'}`,
+        `color:${next <= lot.bid ? 'rgba(191,239,245,0.3)' : '#FFB300'}`,
+        'font:700 8px/1 ui-monospace,monospace', 'letter-spacing:0.06em',
         'cursor:pointer',
       ].join(';');
       btn.addEventListener('click', (e) => {
@@ -204,6 +233,60 @@ export class AuctionScreen {
     }
 
     card.appendChild(foot);
+
+    // — Своя сумма —
+    if (lot.state === 'open') {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;gap:6px;margin-top:7px';
+
+      const min = Math.min(cap, lot.bid + lot.step);
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.inputMode = 'numeric';
+      input.min = String(min);
+      input.max = String(cap);
+      input.step = String(lot.step);
+      input.placeholder = `минимум ${min}`;
+      input.value = this.drafts.get(lot.id) ?? '';
+      input.style.cssText = [
+        'flex:1', 'min-width:0', 'box-sizing:border-box',
+        'padding:7px 9px', 'border-radius:7px',
+        'background:rgba(0,10,14,0.92)', 'border:1px solid rgba(255,179,0,0.25)',
+        'color:#FFB300', 'font:700 9px/1 ui-monospace,monospace',
+        'outline:none', 'text-align:right',
+      ].join(';');
+      input.addEventListener('pointerdown', (e) => e.stopPropagation());
+      input.addEventListener('input', () => {
+        this.drafts.set(lot.id, input.value);
+      });
+
+      const own = document.createElement('button');
+      own.textContent = 'СТАВКА';
+      own.style.cssText = [
+        'padding:7px 11px', 'border-radius:7px', 'background:transparent',
+        'border:1px solid rgba(0,243,255,0.7)', 'color:#00F3FF',
+        'font:700 8px/1 ui-monospace,monospace', 'letter-spacing:0.06em',
+        'cursor:pointer',
+      ].join(';');
+      own.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const raw = input.value.trim();
+        const amount = raw.length === 0 ? lot.bid + lot.step : Number(raw);
+
+        if (!Number.isFinite(amount)) {
+          this.say('неверная сумма');
+          return;
+        }
+
+        this.drafts.delete(lot.id);
+        this.say(this.auction.bidCustom(lot.id, amount));
+      });
+
+      row.appendChild(input);
+      row.appendChild(own);
+      card.appendChild(row);
+    }
+
     return card;
   }
 }
