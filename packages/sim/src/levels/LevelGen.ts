@@ -1,4 +1,5 @@
 import { MODE_PUZZLE, MODE_SPRINT } from '../modes/ModeTypes';
+import { modeOverride } from '../modes/ModeAdmin';
 import type { World } from '../core/World';
 
 export const MAX_RECTS = 6;
@@ -40,8 +41,8 @@ function overlaps(
 }
 
 /**
- * Генерация препятствий. Сложность теперь действительно меняет карту:
- * выше сложность — раньше появляются плиты и ловушки, их больше.
+ * Генерация препятствий. Сложность меняет карту, а админские флаги
+ * plates/hazards могут полностью отключить барьеры или ловушки.
  */
 export function generateObstacles(w: World): void {
   const f = w.obstacles;
@@ -50,14 +51,15 @@ export function generateObstacles(w: World): void {
   const d = w.run;
   if (d.mode === MODE_PUZZLE || d.mode === MODE_SPRINT) return;
 
+  const ov = modeOverride(d.mode);
+  const wantPlates = ov.plates !== false;
+  const wantHazards = ov.hazards !== false;
+
   const level = d.sectorIndex;
   const diff = Math.max(0, Math.min(4, d.difficulty));
 
-  // Плиты: на штатной сложности с 3-го сектора, на высокой — с 1-го.
   const rectFrom = Math.max(1, 4 - diff);
   const hazardFrom = Math.max(1, rectFrom + 2 - Math.floor(diff / 2));
-
-  if (level < rectFrom) return;
 
   const rng = w.rng[7];
   const aw = w.arenaW;
@@ -66,9 +68,10 @@ export function generateObstacles(w: World): void {
   const cy = ah >> 1;
 
   const extra = Math.floor((level - rectFrom) / 2) + 1 + diff;
-  const wantRects = Math.min(MAX_RECTS, extra);
+  const wantRects = wantPlates && level >= rectFrom ? Math.min(MAX_RECTS, extra) : 0;
+
   const hazardsWanted =
-    level >= hazardFrom
+    wantHazards && level >= hazardFrom
       ? Math.min(MAX_HAZARDS, 1 + Math.floor(diff / 2) + Math.floor((level - hazardFrom) / 2))
       : 0;
 
