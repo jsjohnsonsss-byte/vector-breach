@@ -5,6 +5,7 @@ import { BtLatency } from './BtLatency';
 import { AudioLifecycle, type LifecycleTarget } from './AudioLifecycle';
 import { intensityFor } from './AdaptiveLayers';
 import { DEFAULT_TRACK, stepOn, type TrackDef } from './Track';
+import { getTrackLibrary } from './TrackLibrary';
 import { fade, glide, pluck } from './dsp/Envelope';
 import { semitoneFreq } from './dsp/Pentatonic';
 
@@ -30,12 +31,28 @@ const PROGRESSIONS: number[][] = [
   [-4, -4, 1, -1],
 ];
 
-const ARP_DEGREES = [0, 3, 7, 10, 12, 10, 7, 3];
+const SCALES: number[][] = [
+  [0, 3, 5, 7, 10],
+  [0, 1, 3, 5, 7, 8, 10],
+  [0, 2, 3, 5, 7, 9, 10],
+  [0, 2, 3, 5, 7, 8, 11],
+];
 
-/**
- * Звук игры. Фонового гула нет: в хабе тишина, музыка только в бою.
- * Граф создаётся при первом касании — требование WebView.
- */
+const PATTERNS: number[][] = [
+  [0, 2, 4, 2],
+  [4, 2, 0, 2],
+  [0, 2, 4, 2, 4, 2, 0, 2],
+  [0, 3, 1, 4, 2, 4, 1, 3],
+];
+
+function degSemis(scale: number, degree: number): number {
+  const arr = SCALES[scale] ?? SCALES[0];
+  const oct = Math.floor(degree / arr.length);
+  const idx = ((degree % arr.length) + arr.length) % arr.length;
+  return arr[idx] + oct * 12;
+}
+
+/** Единственный аудиодвижок. Регистрирует себя для экранов выбора музыки. */
 export class AudioEngine implements LifecycleTarget {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -47,6 +64,7 @@ export class AudioEngine implements LifecycleTarget {
 
   private readonly guard = new SampleRateGuard();
   private readonly lat = new BtLatency();
+  private readonly library = getTrackLibrary();
 
   private volMaster = 1;
   private volMusic = 0.35;
@@ -55,9 +73,18 @@ export class AudioEngine implements LifecycleTarget {
   private quality = 1;
   private seqRunning = false;
   private track: TrackDef = DEFAULT_TRACK;
+  private lastTrackId = '';
+
+  constructor() {
+    sharedEngine = this;
+  }
 
   get ready(): boolean {
     return this.ctx !== null;
+  }
+
+  get currentTrack(): TrackDef {
+    return this.track;
   }
 
   unlock(): void {
@@ -91,13 +118,23 @@ export class AudioEngine implements LifecycleTarget {
 
       this.synth = new Synth(ctx, sfxBus);
       this.seq = new Sequencer(ctx, musicBus);
-      this.seq.setTrack(this.track);
+      this.applyLibraryTrack(true);
 
       new AudioLifecycle(ctx, this).attach();
       this.applyVolumes(0.2);
     }
 
     if (this.ctx.state === 'suspended') void this.ctx.resume();
+  }
+
+  /** Перечитать трек из библиотеки (после смены сложности или выбора). */
+  applyLibraryTrack(force = false): void {
+    const next = this.library.resolveActive();
+    if (!force && next.id === this.lastTrackId && next.bpm === this.track.bpm) return;
+
+    this.lastTrackId = next.id;
+    this.track = next;
+    this.seq?.setTrack(next);
   }
 
   setTrack(track: TrackDef): void {
@@ -109,41 +146,53 @@ export class AudioEngine implements LifecycleTarget {
     return this.track;
   }
 
-  previewAll(): void {
+  /** Предпрослушивание произвольного трека: два такта. */
+  previewTrack(track: TrackDef): void {
     this.unlock();
 
     const ctx = this.ctx;
     const out = this.musicBus;
     if (ctx === null || out === null) return;
 
-    const tr = this.track;
     const t0 = ctx.currentTime + 0.05;
-    const stepSec = 60 / Math.max(30, tr.bpm) / 4;
-    const dur = stepSec * 3 * Math.max(0.3, tr.decay);
+    const stepSec = 60 / Math.max(30, track.bpm) / 4;
+    const dur = stepSec * 3 * Math.max(0.3, track.decay);
     const prog = PROGRESSIONS[0];
 
     for (let bar = 0; bar < 2; bar++) {
-      const root = prog[bar % 4] + tr.root;
+      const root = prog[bar % 4] + track.root;
       const barTime = t0 + bar * stepSec * 16;
 
       for (let s = 0; s < 16; s++) {
         const time = barTime + s * stepSec;
 
         if (s % 4 === 0) {
-          this.prevTone(ctx, out, tr.bassWave, semitoneFreq(55, root), time, dur, tr.bassGain, tr.bassCutoff, tr.detune * 0.25);
+          this.prevTone(ctx, out, track.bassWave, semitoneFreq(55, root), time, dur, track.bassGain, track.bassCutoff, track.detune * 0.25);
         }
-        if (stepOn(tr.kickMask, s)) this.prevKick(ctx, out, time, tr.drumsGain);
-        if (stepOn(tr.hatMask, s)) this.prevHat(ctx, out, time, tr.drumsGain * 0.16 * tr.hatDrive);
-        if (stepOn(tr.arpMask, s)) {
-          const note = ARP_DEGREES[(s >> 1) % ARP_DEGREES.length];
-          this.prevTone(ctx, out, tr.arpWave, semitoneFreq(55 * Math.pow(2, tr.arpOctave), root + note), time, dur * 0.6, tr.arpGain, tr.cutoff, tr.detune);
+        if (stepOn(track.kickMask, s)) this.prevKick(ctx, out, time, track.drumsGain);
+        if (stepOn(track.hatMask, s)) this.prevHat(ctx, out, time, track.drumsGain * 0.16 * track.hatDrive, 7000);
+        if (stepOn(track.openHatMask, s)) this.prevHat(ctx, out, time, track.drumsGain * 0.12 * track.hatDrive, 5200);
+        if (stepOn(track.clapMask, s)) this.prevHat(ctx, out, time, track.drumsGain * 0.4, 1900);
+        if (stepOn(track.arpMask, s)) {
+          const pattern = PATTERNS[track.arpPattern] ?? PATTERNS[0];
+          const pos = pattern[(s >> 1) % pattern.length];
+          const semis = degSemis(track.scale, pos);
+          this.prevTone(
+            ctx, out, track.arpWave,
+            semitoneFreq(55 * Math.pow(2, track.arpOctave), root + semis),
+            time, dur * 0.6, track.arpGain, track.arpCutoff, track.detune,
+          );
         }
       }
 
-      this.prevTone(ctx, out, tr.padWave, semitoneFreq(110, root + 3), barTime, dur * 4, tr.padGain, tr.cutoff * 0.6, 0);
-      this.prevTone(ctx, out, tr.padWave, semitoneFreq(110, root + 7), barTime, dur * 4, tr.padGain * 0.8, tr.cutoff * 0.6, 0);
-      this.prevTone(ctx, out, tr.leadWave, semitoneFreq(220, root + 12), barTime, dur * 3, tr.leadGain, tr.leadCutoff, tr.detune);
+      this.prevTone(ctx, out, track.padWave, semitoneFreq(110, root + 3), barTime, dur * 4, track.padGain, track.padCutoff, 0);
+      this.prevTone(ctx, out, track.padWave, semitoneFreq(110, root + 7), barTime, dur * 4, track.padGain * 0.85, track.padCutoff, 0);
+      this.prevTone(ctx, out, track.leadWave, semitoneFreq(220, root + 12), barTime, dur * 3, track.leadGain, track.leadCutoff, track.detune);
     }
+  }
+
+  previewAll(): void {
+    this.previewTrack(this.track);
   }
 
   preview(layer: LayerId): void {
@@ -169,22 +218,27 @@ export class AudioEngine implements LifecycleTarget {
     if (layer === 'drums') {
       for (let i = 0; i < 4; i++) {
         this.prevKick(ctx, out, t0 + i * stepSec * 4, tr.drumsGain);
-        this.prevHat(ctx, out, t0 + i * stepSec * 4 + stepSec * 2, tr.drumsGain * 0.16 * tr.hatDrive);
+        this.prevHat(ctx, out, t0 + i * stepSec * 4 + stepSec * 2, tr.drumsGain * 0.16 * tr.hatDrive, 7000);
       }
       return;
     }
 
     if (layer === 'arp') {
-      const deg = [0, 3, 7, 10];
+      const pattern = PATTERNS[tr.arpPattern] ?? PATTERNS[0];
       for (let i = 0; i < 8; i++) {
-        this.prevTone(ctx, out, tr.arpWave, semitoneFreq(55 * Math.pow(2, tr.arpOctave), root + deg[i % 4]), t0 + i * stepSec * 2, dur * 0.6, tr.arpGain, tr.cutoff, tr.detune);
+        const semis = degSemis(tr.scale, pattern[i % pattern.length]);
+        this.prevTone(
+          ctx, out, tr.arpWave,
+          semitoneFreq(55 * Math.pow(2, tr.arpOctave), root + semis),
+          t0 + i * stepSec * 2, dur * 0.6, tr.arpGain, tr.arpCutoff, tr.detune,
+        );
       }
       return;
     }
 
     if (layer === 'pad') {
-      this.prevTone(ctx, out, tr.padWave, semitoneFreq(110, root + 3), t0, dur * 3, tr.padGain, tr.cutoff * 0.6, 0);
-      this.prevTone(ctx, out, tr.padWave, semitoneFreq(110, root + 7), t0, dur * 3, tr.padGain * 0.8, tr.cutoff * 0.6, 0);
+      this.prevTone(ctx, out, tr.padWave, semitoneFreq(110, root + 3), t0, dur * 3, tr.padGain, tr.padCutoff, 0);
+      this.prevTone(ctx, out, tr.padWave, semitoneFreq(110, root + 7), t0, dur * 3, tr.padGain * 0.85, tr.padCutoff, 0);
       return;
     }
 
@@ -241,7 +295,7 @@ export class AudioEngine implements LifecycleTarget {
     osc.stop(time + 0.24);
   }
 
-  private prevHat(ctx: AudioContext, out: AudioNode, time: number, gain: number): void {
+  private prevHat(ctx: AudioContext, out: AudioNode, time: number, gain: number, cut: number): void {
     if (gain <= 0.0001) return;
 
     const len = Math.floor(ctx.sampleRate * 0.06);
@@ -259,7 +313,7 @@ export class AudioEngine implements LifecycleTarget {
 
     const f = ctx.createBiquadFilter();
     f.type = 'highpass';
-    f.frequency.setValueAtTime(7000, time);
+    f.frequency.setValueAtTime(cut, time);
 
     const g = ctx.createGain();
     pluck(g.gain, time, gain, 0.002, 0.045);
@@ -302,6 +356,8 @@ export class AudioEngine implements LifecycleTarget {
     }
 
     if (this.mode === 'run' && frame.running && !frame.dead) {
+      this.applyLibraryTrack();
+
       if (this.seq !== null) {
         if (!this.seqRunning) {
           this.seq.setSector(frame.sector);
@@ -397,4 +453,10 @@ export class AudioEngine implements LifecycleTarget {
 
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+let sharedEngine: AudioEngine | null = null;
+
+export function getSharedAudio(): AudioEngine | null {
+  return sharedEngine;
 }
