@@ -5,8 +5,8 @@ import { hueToRgb } from './looks';
 
 /**
  * Визуальные эффекты клана: оттенок по надетым возможностям, цвет
- * контура и CSS-строки для шапки. Все значения считаются из данных
- * клана, поэтому смена возможности сразу меняет оформление.
+ * контура, CSS-строки. Всё считается из данных клана, поэтому смена
+ * возможности сразу меняет оформление.
  */
 export function clanHue(data: ClanData | null): number {
   if (data === null) return 186;
@@ -21,7 +21,7 @@ export function clanColorHex(data: ClanData | null): number {
   return hueToRgb(clanHue(data));
 }
 
-/** CSS-цвет с прозрачностью: alpha 0…1. */
+/** CSS-цвет с прозрачностью 0…1. */
 export function clanColorCss(data: ClanData | null, alpha = 1): string {
   const hex = clanColorHex(data);
   const r = (hex >> 16) & 255;
@@ -32,7 +32,6 @@ export function clanColorCss(data: ClanData | null, alpha = 1): string {
   return `rgba(${r},${g},${b},${a.toFixed(3)})`;
 }
 
-/** Ореол из надетой возможности категории aura. */
 export function clanAuraId(data: ClanData | null): string {
   if (data === null) return 'none';
 
@@ -47,7 +46,6 @@ export function clanAuraId(data: ClanData | null): string {
   return 'eclipse';
 }
 
-/** Значок из надетой возможности категории badge. */
 export function clanBadgeId(data: ClanData | null): string {
   if (data === null) return 'none';
 
@@ -62,7 +60,6 @@ export function clanBadgeId(data: ClanData | null): string {
   return 'eternal';
 }
 
-/** Рамочный стиль для карточки клана. */
 export function clanFrameStyle(data: ClanData | null): string {
   const css = clanColorCss(data, 0.55);
 
@@ -79,7 +76,6 @@ export function clanFrameStyle(data: ClanData | null): string {
   return `2px solid ${clanColorCss(data, 0.85)}`;
 }
 
-/** Короткая сводка: что надето и каким цветом светится. */
 export function clanFxSummary(data: ClanData | null): string {
   if (data === null) return 'клан не выбран';
 
@@ -87,4 +83,55 @@ export function clanFxSummary(data: ClanData | null): string {
   const hue = Math.round(clanHue(data));
 
   return `эффектов ${count}  ·  оттенок ${hue}°`;
+}
+
+/**
+ * Сводка клана для чата и профиля. Возвращает объект с готовыми
+ * строками и цветами. Тип намеренно свободный: разные экраны берут
+ * только нужные поля, а замена на строгий интерфейс — после того как
+ * станут известны все обращения.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function getClanFx(data: ClanData | null = readClan()): any {
+  const hue = clanHue(data);
+  const css = clanColorCss(data, 1);
+  const soft = clanColorCss(data, 0.45);
+
+  return {
+    data,
+    clan: data,
+    active: data !== null,
+    hue,
+    hex: clanColorHex(data),
+    color: css,
+    css,
+    soft,
+    accent: css,
+    aura: clanAuraId(data),
+    badge: clanBadgeId(data),
+    frame: clanFrameStyle(data),
+    summary: clanFxSummary(data),
+    name: data === null ? '' : data.name,
+    tag: data === null ? '' : data.tag,
+    title: data === null ? '' : `[${data.tag}] ${data.name}`,
+    level: data === null ? 0 : data.level,
+    cp: data === null ? 0 : data.cp,
+    members: data === null ? 0 : data.members.length,
+  };
+}
+
+/** Чтение клана из localStorage для экранов, где данные не передают. */
+function readClan(): ClanData | null {
+  try {
+    const raw = localStorage.getItem('vb.clan.v1');
+    if (raw === null) return null;
+
+    const parsed = JSON.parse(raw) as Partial<ClanData>;
+    if (typeof parsed.name !== 'string' || typeof parsed.tag !== 'string') return null;
+    if (parsed.emblem === undefined || parsed.boss === undefined) return null;
+
+    return parsed as ClanData;
+  } catch {
+    return null;
+  }
 }
