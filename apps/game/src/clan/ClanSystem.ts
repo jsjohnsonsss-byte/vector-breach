@@ -1,6 +1,7 @@
 import { bossOfDay } from '@vb/sim';
 import type { SaveStore } from '../save/SaveStore';
 import { PERKS, perkById } from './ClanPerks';
+import { shopForWeek } from './ClanShopCatalog';
 import type {
   ClanBoss,
   ClanData,
@@ -22,28 +23,13 @@ export const CLAN_TAG_MAX = 5;
 
 const CXP_PER_LEVEL = 500;
 const BOSS_ATTEMPTS = 4;
-
 const BOT_NAMES = ['KERNEL', 'NOVA', 'VOID', 'PULSE', 'AXIOM'];
 
-const QUEST_POOL: Array<{
-  metric: ClanQuest['metric'];
-  title: string;
-  target: number;
-  rewardCp: number;
-  rewardBits: number;
-}> = [
+const QUEST_POOL: Array<{ metric: ClanQuest['metric']; title: string; target: number; rewardCp: number; rewardBits: number }> = [
   { metric: 'kills', title: 'Уничтожить врагов', target: 60, rewardCp: 40, rewardBits: 15 },
   { metric: 'parries', title: 'Сделать парирований', target: 20, rewardCp: 50, rewardBits: 20 },
   { metric: 'sectors', title: 'Пройти секторов', target: 6, rewardCp: 60, rewardBits: 25 },
   { metric: 'runs', title: 'Совершить забегов', target: 2, rewardCp: 30, rewardBits: 10 },
-];
-
-const SHOP_POOL: Array<{ name: string; kind: ClanShopItem['kind']; price: number }> = [
-  { name: 'РАМКА ЭМБЛЕМЫ · НЕОН', kind: 'frame', price: 300 },
-  { name: 'БАННЕР КЛАНА · СЕТКА', kind: 'banner', price: 250 },
-  { name: 'ТИТУЛ «ЯДРО КЛАНА»', kind: 'title', price: 400 },
-  { name: 'БАННЕР КЛАНА · РАЗЛОМ', kind: 'banner', price: 220 },
-  { name: 'ТИТУЛ «КУРАТОР»', kind: 'title', price: 350 },
 ];
 
 export interface ClanRunStats {
@@ -51,6 +37,12 @@ export interface ClanRunStats {
   kills: number;
   parries: number;
   sectors: number;
+}
+
+export interface KickResult {
+  ok: boolean;
+  message: string;
+  lostXp: number;
 }
 
 function dayNow(): number {
@@ -87,13 +79,8 @@ function makeMembers(day: number): ClanMember[] {
 
   for (let i = 0; i < BOT_NAMES.length; i++) {
     out.push({
-      id: `bot-${i}`,
-      name: BOT_NAMES[i],
-      role: roles[i],
-      level: 3 + i * 2,
-      cxp: 100 + i * 40,
-      bot: true,
-      lastSeenDay: day,
+      id: `bot-${i}`, name: BOT_NAMES[i], role: roles[i],
+      level: 3 + i * 2, cxp: 100 + i * 40, bot: true, lastSeenDay: day,
     });
   }
 
@@ -114,16 +101,10 @@ function makeDaily(day: number): ClanQuest[] {
     const target = Math.round(p.target * (1 + (day % 5) * 0.1));
 
     out.push({
-      id: `d${day}_${idx}`,
-      kind: 'daily',
-      title: `${p.title}: ${target}`,
-      metric: p.metric,
-      target,
-      progress: 0,
-      rewardCp: p.rewardCp,
-      rewardBits: p.rewardBits,
-      claimed: false,
-      period: day,
+      id: `d${day}_${idx}`, kind: 'daily', title: `${p.title}: ${target}`,
+      metric: p.metric, target, progress: 0,
+      rewardCp: p.rewardCp, rewardBits: p.rewardBits,
+      claimed: false, period: day,
     });
   }
 
@@ -132,31 +113,17 @@ function makeDaily(day: number): ClanQuest[] {
 
 function makeWeekly(week: number): ClanQuest {
   return {
-    id: `w${week}`,
-    kind: 'weekly',
-    title: 'КЛАНОВЫЙ РУБЕЖ: уничтожить 500 врагов вместе',
-    metric: 'kills',
-    target: 500,
-    progress: 0,
-    rewardCp: 150,
-    rewardBits: 60,
-    claimed: false,
-    period: week,
+    id: `w${week}`, kind: 'weekly', title: 'КЛАНОВЫЙ РУБЕЖ: уничтожить 500 врагов вместе',
+    metric: 'kills', target: 500, progress: 0,
+    rewardCp: 150, rewardBits: 60, claimed: false, period: week,
   };
 }
 
 function makeMonthly(month: number): ClanQuest {
   return {
-    id: `m${month}`,
-    kind: 'monthly',
-    title: 'ОПЕРАЦИЯ МЕСЯЦА: пройти 120 секторов вместе',
-    metric: 'sectors',
-    target: 120,
-    progress: 0,
-    rewardCp: 400,
-    rewardBits: 150,
-    claimed: false,
-    period: month,
+    id: `m${month}`, kind: 'monthly', title: 'ОПЕРАЦИЯ МЕСЯЦА: пройти 120 секторов вместе',
+    metric: 'sectors', target: 120, progress: 0,
+    rewardCp: 400, rewardBits: 150, claimed: false, period: month,
   };
 }
 
@@ -167,31 +134,13 @@ function makeBoss(_week: number, members: number, level: number): ClanBoss {
   const hp = Math.round((base * def.hpMulQ) / 1024);
 
   return {
-    week: day,
-    name: def.name,
-    hp,
-    maxHp: hp,
-    contributions: [],
-    attemptsLeft: BOSS_ATTEMPTS,
-    attemptsMax: BOSS_ATTEMPTS,
+    week: day, name: def.name, hp, maxHp: hp,
+    contributions: [], attemptsLeft: BOSS_ATTEMPTS, attemptsMax: BOSS_ATTEMPTS,
   };
 }
 
 function makeShop(week: number): ClanShopItem[] {
-  const rnd = lcg(week * 104729 + 7);
-  const out: ClanShopItem[] = [];
-  const used = new Set<number>();
-
-  while (out.length < 4) {
-    const idx = Math.floor(rnd() * SHOP_POOL.length) % SHOP_POOL.length;
-    if (used.has(idx)) continue;
-    used.add(idx);
-
-    const p = SHOP_POOL[idx];
-    out.push({ id: `s${week}_${idx}`, name: p.name, price: p.price, kind: p.kind, sold: false });
-  }
-
-  return out;
+  return shopForWeek(week);
 }
 
 function applyBotDay(d: ClanData, day: number): void {
@@ -228,8 +177,7 @@ export class ClanSystem {
   }
 
   canCreate(): boolean {
-    if (this.save.data.progress.level < CLAN_MIN_LEVEL) return false;
-    return this.save.data.totals.bits >= CLAN_CREATE_BITS;
+    return this.save.data.progress.level >= CLAN_MIN_LEVEL && this.save.data.totals.bits >= CLAN_CREATE_BITS;
   }
 
   create(name: string, tag: string, emblem: ClanEmblem): string {
@@ -242,9 +190,7 @@ export class ClanSystem {
     if (trimmed.length > CLAN_NAME_MAX) return `название длиннее ${CLAN_NAME_MAX} символов`;
     if (tagUp.length < CLAN_TAG_MIN) return `тег короче ${CLAN_TAG_MIN} символов`;
     if (tagUp.length > CLAN_TAG_MAX) return `тег длиннее ${CLAN_TAG_MAX} символов`;
-    if (this.save.data.progress.level < CLAN_MIN_LEVEL) {
-      return `нужен ${CLAN_MIN_LEVEL}-й уровень аккаунта`;
-    }
+    if (this.save.data.progress.level < CLAN_MIN_LEVEL) return `нужен ${CLAN_MIN_LEVEL}-й уровень аккаунта`;
     if (this.save.data.totals.bits < CLAN_CREATE_BITS) return `нужно ${CLAN_CREATE_BITS} Бит`;
 
     const day = dayNow();
@@ -253,26 +199,12 @@ export class ClanSystem {
     const members = makeMembers(day);
 
     this.data = {
-      version: 2,
-      name: trimmed,
-      tag: tagUp,
-      emblem,
-      level: 1,
-      cxp: 0,
-      cp: 0,
-      createdDay: day,
-      members,
+      version: 2, name: trimmed, tag: tagUp, emblem,
+      level: 1, cxp: 0, cp: 0, createdDay: day, members,
       quests: [...makeDaily(day), makeWeekly(week), makeMonthly(month)],
       boss: makeBoss(week, members.length, 1),
-      shop: makeShop(week),
-      log: [],
-      week,
-      day,
-      month,
-      nextLogId: 1,
-      lastScore: 0,
-      perks: [],
-      equipped: {},
+      shop: makeShop(week), log: [], week, day, month,
+      nextLogId: 1, lastScore: 0, perks: [], equipped: {},
     };
 
     this.log(`клан «${trimmed}» [${tagUp}] создан`);
@@ -290,9 +222,8 @@ export class ClanSystem {
   }
 
   setLastScore(score: number): void {
-    const d = this.data;
-    if (d === null) return;
-    d.lastScore = score;
+    if (this.data === null) return;
+    this.data.lastScore = score;
     this.persist();
   }
 
@@ -334,9 +265,7 @@ export class ClanSystem {
     d.boss.hp = Math.max(0, d.boss.hp - dmg);
 
     let mine: { memberId: string; name: string; damage: number } | null = null;
-    for (const c of d.boss.contributions) {
-      if (c.memberId === 'you') mine = c;
-    }
+    for (const c of d.boss.contributions) if (c.memberId === 'you') mine = c;
 
     if (mine === null) d.boss.contributions.push({ memberId: 'you', name: 'ВЫ', damage: dmg });
     else mine.damage += dmg;
@@ -398,8 +327,7 @@ export class ClanSystem {
   }
 
   perkOwned(id: string): boolean {
-    const d = this.data;
-    return d !== null && d.perks.indexOf(id) >= 0;
+    return this.data !== null && this.data.perks.indexOf(id) >= 0;
   }
 
   perkEquipped(id: string): boolean {
@@ -411,8 +339,7 @@ export class ClanSystem {
   }
 
   ownPerkCount(): number {
-    const d = this.data;
-    return d === null ? 0 : d.perks.length;
+    return this.data === null ? 0 : this.data.perks.length;
   }
 
   buyPerk(id: string): string {
@@ -462,6 +389,52 @@ export class ClanSystem {
     return null;
   }
 
+  /** Вклад участника в клановый опыт — для подписи и при исключении. */
+  memberContribution(id: string): number {
+    const m = this.memberOf(id);
+    return m === null ? 0 : m.cxp;
+  }
+
+  /**
+   * Исключение участника. Клан теряет ровно столько опыта, сколько
+   * принёс исключённый, а его личный клановый опыт обнуляется.
+   */
+  kickMember(id: string): KickResult {
+    const d = this.data;
+    if (d === null) return { ok: false, message: 'клана нет', lostXp: 0 };
+    if (id === 'you') return { ok: true, message: 'лидер не может быть исключён', lostXp: 0 };
+
+    const member = this.memberOf(id);
+    if (member === null) return { ok: false, message: 'участник не найден', lostXp: 0 };
+
+    const lost = Math.max(0, member.cxp);
+    d.cxp = Math.max(0, d.cxp - lost);
+    d.level = clamp(1 + Math.floor(d.cxp / CXP_PER_LEVEL), 1, CLAN_LEVEL_MAX);
+
+    d.members = d.members.filter((m) => m.id !== id);
+    member.cxp = 0;
+
+    this.log(`исключён ${member.name}: клан потерял ${lost} опыта`);
+    this.persist();
+
+    return { ok: true, message: `${member.name} исключён · −${lost} опыта`, lostXp: lost };
+  }
+
+  /** Смена роли: лидер или офицер может назначать. */
+  setRole(id: string, role: ClanMember['role']): string {
+    const d = this.data;
+    if (d === null) return 'клана нет';
+    if (id === 'you') return 'роль лидера не меняется';
+
+    const member = this.memberOf(id);
+    if (member === null) return 'участник не найден';
+
+    member.role = role;
+    this.log(`роль ${member.name}: ${role}`);
+    this.persist();
+    return `роль ${member.name}: ${role}`;
+  }
+
   private log(text: string): void {
     const d = this.data;
     if (d === null) return;
@@ -499,9 +472,7 @@ export class ClanSystem {
       d.day = day;
       d.quests = d.quests.filter((q) => q.kind !== 'daily');
       for (const q of makeDaily(day)) d.quests.push(q);
-
       d.boss = makeBoss(day, d.members.length, d.level);
-
       applyBotDay(d, day);
       changed = true;
       this.log('новый страж занял арену, задачи дня обновлены');
@@ -529,19 +500,11 @@ export class ClanSystem {
       if (typeof parsed.name !== 'string' || typeof parsed.tag !== 'string') return null;
       if (parsed.emblem === undefined || parsed.boss === undefined) return null;
 
-      const perks = Array.isArray(parsed.perks)
-        ? parsed.perks.filter((x) => typeof x === 'string')
-        : [];
-      const equipped =
-        typeof parsed.equipped === 'object' && parsed.equipped !== null
-          ? (parsed.equipped as Record<string, string>)
-          : {};
+      const perks = Array.isArray(parsed.perks) ? parsed.perks.filter((x) => typeof x === 'string') : [];
+      const equipped = typeof parsed.equipped === 'object' && parsed.equipped !== null ? (parsed.equipped as Record<string, string>) : {};
 
       return {
-        version: 2,
-        name: parsed.name,
-        tag: parsed.tag,
-        emblem: parsed.emblem,
+        version: 2, name: parsed.name, tag: parsed.tag, emblem: parsed.emblem,
         level: typeof parsed.level === 'number' ? parsed.level : 1,
         cxp: typeof parsed.cxp === 'number' ? parsed.cxp : 0,
         cp: typeof parsed.cp === 'number' ? parsed.cp : 0,
@@ -556,8 +519,7 @@ export class ClanSystem {
         month: typeof parsed.month === 'number' ? parsed.month : monthNow(),
         nextLogId: typeof parsed.nextLogId === 'number' ? parsed.nextLogId : 1,
         lastScore: typeof parsed.lastScore === 'number' ? parsed.lastScore : 0,
-        perks,
-        equipped,
+        perks, equipped,
       };
     } catch {
       return null;
