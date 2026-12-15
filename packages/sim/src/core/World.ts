@@ -11,16 +11,11 @@ import { sidesForHp } from '../rules/hpFigures';
 import { addCard, recompute, rollOffers } from '../cards/CardSystem';
 import { advanceSector } from '../systems/RunDirector';
 import { contentRegistry } from '../content/ContentRegistry';
-import {
-  difficultyById,
-  MODE_CAMPAIGN,
-  MODE_MUTATOR,
-  MODE_SANDBOX,
-  modeById,
-} from '../modes/ModeTypes';
+import { difficultyById, MODE_CAMPAIGN, MODE_MUTATOR, MODE_SANDBOX, modeById } from '../modes/ModeTypes';
 import { applyModeStart, ruleFor } from '../modes/ModeDirector';
 import { mutatorById } from '../modes/Mutators';
 import { ObstacleField, generateObstacles } from '../levels/LevelGen';
+import { modeOverride } from '../modes/ModeAdmin';
 
 export const DEFAULT_ARENA_W = 1080;
 export const DEFAULT_ARENA_H = 1920;
@@ -29,6 +24,8 @@ export const DEFAULT_RUN_SEED = 20261213;
 export const PLAYER_RADIUS = 24;
 export const PLAYER_VISUAL_RADIUS = 28;
 export const PLAYER_MAX_HP = 5;
+
+export const TERMINAL_PRICE = 250;
 
 export const WALL_FLASH_TICKS = 14;
 
@@ -71,10 +68,13 @@ export class World {
 
   constructor(init?: WorldInit) {
     this.runSeed = init?.runSeed ?? DEFAULT_RUN_SEED;
-    this.arenaW = init?.arenaW ?? fromInt(DEFAULT_ARENA_W);
-    this.arenaH = init?.arenaH ?? fromInt(DEFAULT_ARENA_H);
 
     const modeId = modeById(init?.mode ?? MODE_CAMPAIGN).id;
+    const ov = modeOverride(modeId);
+
+    this.arenaW = init?.arenaW ?? fromInt(ov.arenaW ?? DEFAULT_ARENA_W);
+    this.arenaH = init?.arenaH ?? fromInt(ov.arenaH ?? DEFAULT_ARENA_H);
+
     const diff = difficultyById(init?.difficulty ?? 1);
     const mp = contentRegistry.modeParams(modeId);
     const rule = ruleFor(modeId);
@@ -82,7 +82,12 @@ export class World {
     let aggressionQ = mp.aggressionQ;
     let cashMulQ = mp.cashMulQ;
     let hpQ = 1024;
-    let charges = rule.charges >= 0 ? rule.charges : contentRegistry.chargesFor(modeId);
+    let charges =
+      ov.charges !== undefined
+        ? ov.charges
+        : rule.charges >= 0
+          ? rule.charges
+          : contentRegistry.chargesFor(modeId);
 
     const mutId = modeId === MODE_MUTATOR ? (init?.mutatorId ?? 0) : -1;
     const mut = mutId >= 0 ? mutatorById(mutId) : null;
@@ -94,9 +99,12 @@ export class World {
       charges = Math.max(1, charges + mut.chargesDelta);
     }
 
+    const speedMul = ov.speedMul ?? 100;
+    const cashMul = ov.cashMul ?? 100;
+
     this.diffHpQ = Math.floor((diff.hpQ * hpQ) / 1024);
-    this.diffSpeedQ = Math.floor((diff.speedQ * aggressionQ) / 1024);
-    this.diffRewardQ = Math.floor((diff.rewardQ * cashMulQ) / 1024);
+    this.diffSpeedQ = Math.floor((Math.floor((diff.speedQ * aggressionQ) / 1024) * speedMul) / 100);
+    this.diffRewardQ = Math.floor((Math.floor((diff.rewardQ * cashMulQ) / 1024) * cashMul) / 100);
 
     this.store = new EntityStore();
     this.commands = new CommandBuffer();
@@ -116,15 +124,15 @@ export class World {
 
     recompute(this);
 
-    d.maxCharges = charges;
-    d.charges = charges;
+    d.maxCharges = Math.max(1, charges);
+    d.charges = d.maxCharges;
     d.sectorTicks = contentRegistry.sectorTicksFor(modeId);
     d.sectorTargetKills = contentRegistry.targetBaseFor(modeId);
 
     this.spawnPlayer();
     applyModeStart(this);
 
-    if (ruleFor(modeId).allowSpawn) spawnShard(this);
+    if (rule.allowSpawn) spawnShard(this);
   }
 
   spawnPlayer(): number {
@@ -224,10 +232,17 @@ export class World {
 
     const d = this.run;
     const rule = ruleFor(d.mode);
-    const charges = rule.charges >= 0 ? rule.charges : contentRegistry.chargesFor(d.mode);
+    const ov = modeOverride(d.mode);
     const mut = d.mutatorId >= 0 ? mutatorById(d.mutatorId) : null;
 
-    d.maxCharges = mut === null ? charges : Math.max(1, charges + mut.chargesDelta);
+    const baseCharges =
+      ov.charges !== undefined
+        ? ov.charges
+        : rule.charges >= 0
+          ? rule.charges
+          : contentRegistry.chargesFor(d.mode);
+
+    d.maxCharges = mut === null ? Math.max(1, baseCharges) : Math.max(1, baseCharges + mut.chargesDelta);
     d.charges = d.maxCharges;
     d.rechargeTicks = 0;
     d.dashTicks = 0;
