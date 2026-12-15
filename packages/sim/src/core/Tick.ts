@@ -18,6 +18,7 @@ import { updatePulse } from '../systems/ParrySystem';
 import { applyHazards } from '../levels/ObstacleSystem';
 import { BOSS5_RING_MAX_Q, BOSS5_RING_SPEED_Q } from '../ai/archetypes/BossGuard';
 import { checkCrush, updateCompression, updateSectorTimer } from '../systems/RunDirector';
+import { checkModeEnd } from '../modes/ModeDirector';
 import { tickBossFight, updateBossFight } from '../boss/BossFight';
 import type { World } from './World';
 
@@ -118,7 +119,10 @@ export function stepWorld(w: World): void {
 
   if (!d.bossFight) {
     updateBossRing(w);
-    if (!d.dead && !d.victory) updateSpawns(w);
+    if (!d.dead && !d.victory) {
+      updateSpawns(w);
+      checkModeEnd(w);
+    }
   } else {
     tickBossFight(w);
   }
