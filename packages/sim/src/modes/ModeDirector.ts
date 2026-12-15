@@ -1,15 +1,8 @@
 import { fromInt } from '../math/Fx';
 import { contentRegistry } from '../content/ContentRegistry';
 import { generateObstacles } from '../levels/LevelGen';
-import { FACTION_ENEMY, KIND_PROJECTILE, KIND_SHARD } from '../core/EntityStore';
-import {
-  MODE_CAMPAIGN,
-  MODE_COUNT,
-  MODE_DUEL,
-  MODE_DAILY,
-  MODE_MUTATOR,
-  modeById,
-} from './ModeTypes';
+import { FACTION_ENEMY, KIND_SHARD } from '../core/EntityStore';
+import { MODE_CAMPAIGN, modeById } from './ModeTypes';
 import { BaseRule, type EndOutcome, type SectorOutcome } from './rules/BaseRule';
 import {
   CampaignRule,
@@ -49,7 +42,6 @@ export function ruleFor(mode: number): BaseRule {
   return RULES[MODE_CAMPAIGN];
 }
 
-/** Старт режима: уровень, цель, заряды, препятствия. */
 export function applyModeStart(w: World): void {
   const d = w.run;
   const def = modeById(d.mode);
@@ -105,11 +97,9 @@ function spawnPuzzleEnemies(w: World): void {
   }
 }
 
-/** Покадровая логика режима: только делегирование правилу. */
 export function updateMode(w: World): void {
   const d = w.run;
   if (d.runOver || d.victory) return;
-
   ruleFor(d.mode).onTick(w);
 }
 
@@ -169,7 +159,6 @@ export function isBossSector(w: World): boolean {
   return ruleFor(w.run.mode).isBossSector(w);
 }
 
-/** Точка входа для таймера сектора: цель и таймер при смене сектора. */
 export function retargetSector(w: World): void {
   const d = w.run;
   const rule = ruleFor(d.mode);
@@ -186,10 +175,5 @@ export function retargetSector(w: World): void {
   rule.onSectorStart(w);
 }
 
-export function ruleCount(): number {
-  return MODE_COUNT;
-}
-
 export { BaseRule };
 export type { EndOutcome, SectorOutcome };
-export {};
