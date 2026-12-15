@@ -1,167 +1,167 @@
+import { fromInt } from '../math/Fx';
 import type { World } from '../core/World';
 
-export const BONUS_KEYS = [
+export const BOOST_COUNT = 12;
+export const ATTR_COUNT = 3;
+
+/** Имена бонусов в порядке индексов boostLevels. */
+export const BOOST_KEYS = [
   'dashDamage',
-  'pulseDamage',
-  'arcDamage',
-  'parryRadius',
-  'overdriveGain',
-  'overdriveDecay',
-  'cash',
-  'recharge',
-  'invuln',
-  'focus',
-  'sectorTime',
-  'critChance',
-  'lifesteal',
   'bounceDamage',
+  'critChance',
+  'cash',
+  'invuln',
+  'overdriveGain',
+  'pulseRadius',
+  'parryWindow',
+  'recharge',
+  'moveSpeed',
+  'maxHp',
+  'armor',
 ] as const;
 
-export type BonusKey = (typeof BONUS_KEYS)[number];
+export type BoostKey = (typeof BOOST_KEYS)[number];
 
-export const BONUS_INDEX: Record<BonusKey, number> = {
-  dashDamage: 0,
-  pulseDamage: 1,
-  arcDamage: 2,
-  parryRadius: 3,
-  overdriveGain: 4,
-  overdriveDecay: 5,
-  cash: 6,
-  recharge: 7,
-  invuln: 8,
-  focus: 9,
-  sectorTime: 10,
-  critChance: 11,
-  lifesteal: 12,
-  bounceDamage: 13,
+/** Прибавка одного уровня улучшения, в Q10 от базы. */
+const PER_LEVEL_Q: Record<BoostKey, number> = {
+  dashDamage: 92,
+  bounceDamage: 72,
+  critChance: 20,
+  cash: 82,
+  invuln: 56,
+  overdriveGain: 82,
+  pulseRadius: 72,
+  parryWindow: 82,
+  recharge: 72,
+  moveSpeed: 36,
+  maxHp: 0,
+  armor: 26,
 };
 
-export type BoostBranch = 'kinetic' | 'precision' | 'resonance';
+/** Вклад одного очка атрибута. */
+const ATTR_GAIN_Q = [102, 82, 82];
 
-export interface BoostDef {
-  id: string;
-  name: string;
-  branch: BoostBranch;
-  tier: number;
-  levelReq: number;
-  cost: number;
-  maxLevel: number;
-  key: BonusKey;
-  /** Прибавка за уровень в Q10: 20 = +2%. */
-  perLevel: number;
-}
+const Q = 1024;
 
-export interface AttributeDef {
-  id: string;
-  name: string;
-  keys: BonusKey[];
-  /** Прибавка за уровень в Q10 на каждый ключ: 1.5 ≈ +0.15%. */
-  perLevel: number;
-}
-
-/** Три направления ЯДРА: КИНЕТИКА / ТОЧНОСТЬ / РЕЗОНАНС. */
-export const ATTRIBUTES: AttributeDef[] = [
-  { id: 'kinetic', name: 'КИНЕТИКА', keys: ['dashDamage', 'pulseDamage', 'bounceDamage'], perLevel: 2 },
-  { id: 'precision', name: 'ТОЧНОСТЬ', keys: ['parryRadius', 'focus', 'critChance'], perLevel: 2 },
-  { id: 'resonance', name: 'РЕЗОНАНС', keys: ['arcDamage', 'overdriveGain', 'cash'], perLevel: 2 },
-];
-
-/** 50 узлов КОНТУРА: по ветке на каждый стиль игры. */
-export const BOOSTS: BoostDef[] = [
-  { id: 'k01', name: 'ОБОЙМА ИМПУЛЬСА', branch: 'kinetic', tier: 1, levelReq: 1, cost: 40, maxLevel: 5, key: 'dashDamage', perLevel: 24 },
-  { id: 'k02', name: 'РАЗГОН ЯДРА', branch: 'kinetic', tier: 1, levelReq: 2, cost: 45, maxLevel: 5, key: 'pulseDamage', perLevel: 26 },
-  { id: 'k03', name: 'ЖЁСТКИЙ ОТСКОК', branch: 'kinetic', tier: 1, levelReq: 3, cost: 50, maxLevel: 5, key: 'bounceDamage', perLevel: 30 },
-  { id: 'k04', name: 'ТЯГА', branch: 'kinetic', tier: 2, levelReq: 5, cost: 70, maxLevel: 5, key: 'dashDamage', perLevel: 34 },
-  { id: 'k05', name: 'ПЛАВНЫЙ ХОД', branch: 'kinetic', tier: 2, levelReq: 6, cost: 65, maxLevel: 5, key: 'recharge', perLevel: 22 },
-  { id: 'k06', name: 'УСКОРИТЕЛЬ', branch: 'kinetic', tier: 2, levelReq: 8, cost: 80, maxLevel: 5, key: 'pulseDamage', perLevel: 32 },
-  { id: 'k07', name: 'ТАРАННЫЙ КЛИН', branch: 'kinetic', tier: 3, levelReq: 10, cost: 110, maxLevel: 5, key: 'bounceDamage', perLevel: 44 },
-  { id: 'k08', name: 'ИМПУЛЬСНЫЙ РАЗРЫВ', branch: 'kinetic', tier: 3, levelReq: 12, cost: 120, maxLevel: 5, key: 'pulseDamage', perLevel: 38 },
-  { id: 'k09', name: 'СЖАТИЕ', branch: 'kinetic', tier: 3, levelReq: 14, cost: 130, maxLevel: 5, key: 'dashDamage', perLevel: 42 },
-  { id: 'k10', name: 'ЗУБЬЯ', branch: 'kinetic', tier: 4, levelReq: 16, cost: 170, maxLevel: 5, key: 'critChance', perLevel: 18 },
-  { id: 'k11', name: 'ПРОБОЙ', branch: 'kinetic', tier: 4, levelReq: 18, cost: 180, maxLevel: 5, key: 'bounceDamage', perLevel: 52 },
-  { id: 'k12', name: 'КЛИНОК ВЕКТОРА', branch: 'kinetic', tier: 4, levelReq: 20, cost: 190, maxLevel: 5, key: 'dashDamage', perLevel: 48 },
-  { id: 'k13', name: 'РАЗГОН ЗАРЯДА', branch: 'kinetic', tier: 5, levelReq: 24, cost: 240, maxLevel: 5, key: 'recharge', perLevel: 30 },
-  { id: 'k14', name: 'УДАРНАЯ ВОЛНА', branch: 'kinetic', tier: 5, levelReq: 26, cost: 250, maxLevel: 5, key: 'pulseDamage', perLevel: 46 },
-  { id: 'k15', name: 'КРИТИЧЕСКИЙ СДВИГ', branch: 'kinetic', tier: 5, levelReq: 28, cost: 260, maxLevel: 5, key: 'critChance', perLevel: 24 },
-  { id: 'k16', name: 'СВЕРХМАССА', branch: 'kinetic', tier: 6, levelReq: 32, cost: 330, maxLevel: 5, key: 'dashDamage', perLevel: 58 },
-  { id: 'k17', name: 'КУЛАК ЯДРА', branch: 'kinetic', tier: 6, levelReq: 36, cost: 350, maxLevel: 5, key: 'bounceDamage', perLevel: 64 },
-
-  { id: 'p01', name: 'ШИРОКОЕ ПОЛЕ', branch: 'precision', tier: 1, levelReq: 1, cost: 40, maxLevel: 5, key: 'parryRadius', perLevel: 22 },
-  { id: 'p02', name: 'ТОЧНЫЙ ЗАХВАТ', branch: 'precision', tier: 1, levelReq: 2, cost: 45, maxLevel: 5, key: 'focus', perLevel: 26 },
-  { id: 'p03', name: 'ХОЛОДНЫЙ РАСЧЁТ', branch: 'precision', tier: 1, levelReq: 3, cost: 50, maxLevel: 5, key: 'critChance', perLevel: 16 },
-  { id: 'p04', name: 'БЫСТРАЯ РЕАКЦИЯ', branch: 'precision', tier: 2, levelReq: 5, cost: 70, maxLevel: 5, key: 'invuln', perLevel: 24 },
-  { id: 'p05', name: 'СТАБИЛИЗАТОР', branch: 'precision', tier: 2, levelReq: 7, cost: 75, maxLevel: 5, key: 'parryRadius', perLevel: 30 },
-  { id: 'p06', name: 'ФОКУС КОНТУРА', branch: 'precision', tier: 2, levelReq: 9, cost: 85, maxLevel: 5, key: 'focus', perLevel: 34 },
-  { id: 'p07', name: 'ТОНКИЙ ВЕКТОР', branch: 'precision', tier: 3, levelReq: 11, cost: 115, maxLevel: 5, key: 'critChance', perLevel: 22 },
-  { id: 'p08', name: 'ЩИТ РЕАКЦИИ', branch: 'precision', tier: 3, levelReq: 13, cost: 125, maxLevel: 5, key: 'invuln', perLevel: 32 },
-  { id: 'p09', name: 'ЗЕРКАЛЬНАЯ ГРАНЬ', branch: 'precision', tier: 3, levelReq: 15, cost: 135, maxLevel: 5, key: 'parryRadius', perLevel: 36 },
-  { id: 'p10', name: 'ТАЙМИНГ', branch: 'precision', tier: 4, levelReq: 17, cost: 175, maxLevel: 5, key: 'focus', perLevel: 40 },
-  { id: 'p11', name: 'ПРОБИТИЕ', branch: 'precision', tier: 4, levelReq: 19, cost: 185, maxLevel: 5, key: 'critChance', perLevel: 28 },
-  { id: 'p12', name: 'НЕУЯЗВИМОСТЬ', branch: 'precision', tier: 4, levelReq: 21, cost: 195, maxLevel: 5, key: 'invuln', perLevel: 40 },
-  { id: 'p13', name: 'СИГНАЛ', branch: 'precision', tier: 5, levelReq: 25, cost: 245, maxLevel: 5, key: 'parryRadius', perLevel: 44 },
-  { id: 'p14', name: 'ПРИЦЕЛ', branch: 'precision', tier: 5, levelReq: 27, cost: 255, maxLevel: 5, key: 'focus', perLevel: 48 },
-  { id: 'p15', name: 'ВЫВЕРЕННЫЙ УДАР', branch: 'precision', tier: 5, levelReq: 29, cost: 265, maxLevel: 5, key: 'critChance', perLevel: 34 },
-  { id: 'p16', name: 'АБСОЛЮТНАЯ ФАЗА', branch: 'precision', tier: 6, levelReq: 33, cost: 340, maxLevel: 5, key: 'invuln', perLevel: 48 },
-  { id: 'p17', name: 'МАТРИЦА ТОЧНОСТИ', branch: 'precision', tier: 6, levelReq: 37, cost: 360, maxLevel: 5, key: 'parryRadius', perLevel: 52 },
-
-  { id: 'r01', name: 'РАЗРЯД', branch: 'resonance', tier: 1, levelReq: 1, cost: 40, maxLevel: 5, key: 'arcDamage', perLevel: 26 },
-  { id: 'r02', name: 'ПЕРЕГРЕВ', branch: 'resonance', tier: 1, levelReq: 2, cost: 45, maxLevel: 5, key: 'overdriveGain', perLevel: 28 },
-  { id: 'r03', name: 'СБОР', branch: 'resonance', tier: 1, levelReq: 3, cost: 50, maxLevel: 5, key: 'cash', perLevel: 30 },
-  { id: 'r04', name: 'ДУГА', branch: 'resonance', tier: 2, levelReq: 5, cost: 70, maxLevel: 5, key: 'arcDamage', perLevel: 34 },
-  { id: 'r05', name: 'ФОРСАЖ', branch: 'resonance', tier: 2, levelReq: 7, cost: 75, maxLevel: 5, key: 'overdriveDecay', perLevel: 26 },
-  { id: 'r06', name: 'ИНЖЕКЦИЯ', branch: 'resonance', tier: 2, levelReq: 9, cost: 85, maxLevel: 5, key: 'cash', perLevel: 38 },
-  { id: 'r07', name: 'ЦЕПЬ', branch: 'resonance', tier: 3, levelReq: 11, cost: 115, maxLevel: 5, key: 'arcDamage', perLevel: 44 },
-  { id: 'r08', name: 'ПЕРЕГРУЗКА', branch: 'resonance', tier: 3, levelReq: 13, cost: 125, maxLevel: 5, key: 'overdriveGain', perLevel: 38 },
-  { id: 'r09', name: 'ВАМПИРИЗМ', branch: 'resonance', tier: 3, levelReq: 15, cost: 135, maxLevel: 5, key: 'lifesteal', perLevel: 20 },
-  { id: 'r10', name: 'ПОЛЕ ЗАРЯДА', branch: 'resonance', tier: 4, levelReq: 17, cost: 175, maxLevel: 5, key: 'arcDamage', perLevel: 52 },
-  { id: 'r11', name: 'ЭКОНОМИЯ', branch: 'resonance', tier: 4, levelReq: 19, cost: 185, maxLevel: 5, key: 'cash', perLevel: 46 },
-  { id: 'r12', name: 'ХРОНО', branch: 'resonance', tier: 4, levelReq: 21, cost: 195, maxLevel: 5, key: 'sectorTime', perLevel: 20 },
-  { id: 'r13', name: 'ЯДЕРНЫЙ РАЗГОН', branch: 'resonance', tier: 5, levelReq: 25, cost: 245, maxLevel: 5, key: 'overdriveDecay', perLevel: 36 },
-  { id: 'r14', name: 'МОЛНИЕВОД', branch: 'resonance', tier: 5, levelReq: 27, cost: 255, maxLevel: 5, key: 'arcDamage', perLevel: 60 },
-  { id: 'r15', name: 'ПОЖИРАТЕЛЬ', branch: 'resonance', tier: 5, levelReq: 29, cost: 265, maxLevel: 5, key: 'lifesteal', perLevel: 28 },
-  { id: 'r16', name: 'РЕЗОНАНС ЯДРА', branch: 'resonance', tier: 6, levelReq: 33, cost: 340, maxLevel: 5, key: 'overdriveGain', perLevel: 52 },
-];
-
-export const BOOST_COUNT = BOOSTS.length;
-
-/** Итоговые бонусы забега, Q10: 1024 = +100%. */
+/**
+ * Бонусы дерева: множители в Q10, где 1024 — «без изменений».
+ * `critChance` — исключение: вероятность 0…1024, поэтому её база 0.
+ */
 export class Bonuses {
-  readonly q = new Int32Array(BONUS_KEYS.length);
+  private readonly values = new Int32Array(BOOST_KEYS.length);
+  private readonly base = new Int32Array(BOOST_KEYS.length);
 
-  get(key: BonusKey): number {
-    return this.q[BONUS_INDEX[key]];
+  constructor() {
+    this.reset();
   }
 
-  add(key: BonusKey, v: number): void {
-    this.q[BONUS_INDEX[key]] += v;
+  reset(): void {
+    for (let i = 0; i < BOOST_KEYS.length; i++) {
+      const key = BOOST_KEYS[i];
+      this.base[i] = key === 'critChance' ? 0 : Q;
+      this.values[i] = this.base[i];
+    }
   }
 
-  clear(): void {
-    this.q.fill(0);
+  setIndex(i: number, value: number): void {
+    if (i < 0 || i >= this.values.length) return;
+    this.values[i] = value;
+  }
+
+  set(key: BoostKey, value: number): void {
+    const i = BOOST_KEYS.indexOf(key);
+    if (i < 0) return;
+    this.values[i] = value;
+  }
+
+  get(key: BoostKey): number {
+    const i = BOOST_KEYS.indexOf(key);
+    if (i < 0) return Q;
+    return this.values[i];
+  }
+
+  getIndex(i: number): number {
+    if (i < 0 || i >= this.values.length) return Q;
+    return this.values[i];
+  }
+
+  addTo(key: BoostKey, delta: number): void {
+    const i = BOOST_KEYS.indexOf(key);
+    if (i < 0) return;
+    this.values[i] = this.values[i] + delta;
   }
 }
 
-/** Пересчёт бонусов из уровней узлов и характеристик. */
+/** Применить бонус к величине: floor(value × q / 1024). */
+export function scaled(value: number, q: number): number {
+  if (q === Q) return value;
+  return Math.floor((value * q) / Q);
+}
+
+/** Дополнительный процент: (q − 1024) / 1024. */
+export function percentOf(q: number): number {
+  return ((q - Q) / Q) * 100;
+}
+
+/**
+ * Пересчёт бонусов из атрибутов и уровней улучшений. Вызывается при
+ * старте мира, после выбора улучшения и при входе в бой.
+ */
 export function recomputeBonuses(w: World): void {
-  const b = w.run.bonuses;
-  b.clear();
+  const d = w.run;
+  const b = d.bonuses;
+  b.reset();
 
-  for (let a = 0; a < ATTRIBUTES.length; a++) {
-    const lvl = w.run.attrs[a];
-    if (lvl <= 0) continue;
-    const def = ATTRIBUTES[a];
-    for (const key of def.keys) b.add(key, Math.round(def.perLevel * lvl));
+  // Атрибуты: 0 — кинетика, 1 — резонанс, 2 — такт.
+  const a0 = Math.max(0, d.attrs[0]);
+  const a1 = Math.max(0, d.attrs[1]);
+  const a2 = Math.max(0, d.attrs[2]);
+
+  if (a0 > 0) {
+    b.addTo('dashDamage', a0 * ATTR_GAIN_Q[0]);
+    b.addTo('bounceDamage', a0 * (ATTR_GAIN_Q[0] >> 1));
+  }
+  if (a1 > 0) {
+    b.addTo('pulseRadius', a1 * ATTR_GAIN_Q[1]);
+    b.addTo('parryWindow', a1 * ATTR_GAIN_Q[1]);
+  }
+  if (a2 > 0) {
+    b.addTo('cash', a2 * ATTR_GAIN_Q[2]);
+    b.addTo('overdriveGain', a2 * ATTR_GAIN_Q[2]);
+    b.addTo('recharge', a2 * (ATTR_GAIN_Q[2] >> 1));
   }
 
-  for (let i = 0; i < BOOSTS.length; i++) {
-    const lvl = w.run.boostLevels[i];
-    if (lvl <= 0) continue;
-    const def = BOOSTS[i];
-    b.add(def.key, Math.round(def.perLevel * lvl));
+  // Уровни улучшений.
+  for (let i = 0; i < BOOST_KEYS.length && i < d.boostLevels.length; i++) {
+    const lvl = Math.max(0, d.boostLevels[i]);
+    if (lvl === 0) continue;
+
+    const key = BOOST_KEYS[i];
+
+    if (key === 'maxHp') {
+      b.set('maxHp', Q + lvl * Q);
+      continue;
+    }
+
+    b.addTo(key, lvl * PER_LEVEL_Q[key]);
   }
+
+  // Потолки, чтобы дерево не ломало баланс.
+  cap(b, 'dashDamage', Q + 3072);
+  cap(b, 'bounceDamage', Q + 2048);
+  cap(b, 'cash', Q + 2048);
+  cap(b, 'overdriveGain', Q + 2048);
+  cap(b, 'pulseRadius', Q + 1536);
+  cap(b, 'parryWindow', Q + 2048);
+  cap(b, 'recharge', Q + 1536);
+  cap(b, 'invuln', Q + 1024);
+  cap(b, 'critChance', 512);
+  cap(b, 'armor', Q + 768);
+  cap(b, 'moveSpeed', Q + 512);
+
+  void fromInt;
 }
 
-/** Множитель с учётом бонуса: (1024 + bonusQ) / 1024. */
-export function scaled(valueQ: number, bonusQ: number): number {
-  return Math.floor((valueQ * (1024 + bonusQ)) / 1024);
+function cap(b: Bonuses, key: BoostKey, max: number): void {
+  if (b.get(key) > max) b.set(key, max);
 }
