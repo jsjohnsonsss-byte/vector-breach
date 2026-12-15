@@ -13,7 +13,7 @@ import type { World } from '../core/World';
 import { PRISM_SHOT_INTERVAL_TICKS } from '../ai/archetypes/Prism';
 import { contentRegistry } from '../content/ContentRegistry';
 import type { EnemyStats } from '../content/ContentTypes';
-import { MODE_HORDE, MODE_PUZZLE } from '../modes/ModeTypes';
+import { allowSpawn, isBossSector } from '../modes/ModeDirector';
 
 const MIN_DIST_FROM_PLAYER_Q = fromInt(300);
 const WALL_MARGIN_Q = fromInt(70);
@@ -244,20 +244,14 @@ function spawnOne(w: World): void {
   else spawnShard(w);
 }
 
-/**
- * Волны по параметрам режима: интервал, размер волны и лимит берутся
- * из contentRegistry, поэтому правка в админке меняет поведение сразу.
- */
 export function updateSpawns(w: World): void {
   const st = w.store;
   const d = w.run;
 
   if (d.sectorCleared || d.runOver || d.victory) return;
-  if (d.mode === MODE_PUZZLE) return;
+  if (!allowSpawn(w)) return;
 
-  const bossSector = d.mode === MODE_HORDE ? false : d.sectorIndex % 5 === 0;
-
-  if (bossSector) {
+  if (isBossSector(w)) {
     if (!d.bossSpawned) {
       spawnBossGuard(w);
       d.bossSpawned = true;
