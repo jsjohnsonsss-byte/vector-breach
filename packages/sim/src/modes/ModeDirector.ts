@@ -1,31 +1,62 @@
 import { fromInt } from '../math/Fx';
 import { contentRegistry } from '../content/ContentRegistry';
 import { generateObstacles } from '../levels/LevelGen';
-import {
-  modeById,
-  MODE_BOSS_RUSH,
-  MODE_ENDLESS,
-  MODE_HORDE,
-  MODE_PUZZLE,
-  MODE_SANDBOX,
-  MODE_SPRINT,
-} from './ModeTypes';
 import { FACTION_ENEMY, KIND_PROJECTILE, KIND_SHARD } from '../core/EntityStore';
+import {
+  MODE_CAMPAIGN,
+  MODE_COUNT,
+  MODE_DUEL,
+  MODE_DAILY,
+  MODE_MUTATOR,
+  modeById,
+} from './ModeTypes';
+import { BaseRule, type EndOutcome, type SectorOutcome } from './rules/BaseRule';
+import {
+  CampaignRule,
+  StagesRule,
+  DuelRule,
+  DailyRule,
+  MutatorRule,
+} from './rules/coreRules';
+import {
+  SprintRule,
+  HordeRule,
+  PuzzleRule,
+  BossRushRule,
+  SandboxRule,
+} from './rules/specialRules';
 import type { World } from '../core/World';
 
 export const PUZZLE_ENEMIES = 5;
+export const PUZZLE_DASHES = 6;
 export const CHECKPOINT_STEP = 10;
 
-/** Подготовка режима: старт, цели, заряды, препятствия. */
+const RULES: BaseRule[] = [
+  new CampaignRule(),
+  new StagesRule(),
+  new SprintRule(),
+  new HordeRule(),
+  new PuzzleRule(),
+  new BossRushRule(),
+  new DuelRule(),
+  new DailyRule(),
+  new MutatorRule(),
+  new SandboxRule(),
+];
+
+export function ruleFor(mode: number): BaseRule {
+  for (const r of RULES) if (r.id === mode) return r;
+  return RULES[MODE_CAMPAIGN];
+}
+
+/** Старт режима: уровень, цель, заряды, препятствия. */
 export function applyModeStart(w: World): void {
   const d = w.run;
   const def = modeById(d.mode);
+  const rule = ruleFor(d.mode);
 
-  d.sectorIndex = def.bossRush ? 5 : 1;
+  rule.onStart(w);
 
-  if (d.mode === MODE_ENDLESS && d.startLevel > 1) d.sectorIndex = d.startLevel;
-
-  d.endlessDepth = d.sectorIndex;
   d.deathless = true;
   d.victory = false;
   d.checkpointSector = 0;
@@ -33,23 +64,23 @@ export function applyModeStart(w: World): void {
 
   const base = contentRegistry.targetBaseFor(d.mode);
   const step = contentRegistry.targetStepFor(d.mode);
-  d.sectorTargetKills = base + (d.sectorIndex - 1) * step;
+  d.sectorTargetKills = rule.targetFor(w, d.sectorIndex, base, step);
 
   d.sectorTicks = def.sectorSeconds > 0
     ? def.sectorSeconds * 120
     : contentRegistry.sectorTicksFor(d.mode);
 
-  if (def.id === MODE_PUZZLE) {
-    d.sectorTargetKills = PUZZLE_ENEMIES;
-    d.maxCharges = contentRegistry.chargesFor(d.mode);
-    d.charges = d.maxCharges;
-    d.rechargeTicks = 0;
-    d.puzzleDashes = d.maxCharges;
+  const charges = rule.charges >= 0 ? rule.charges : contentRegistry.chargesFor(d.mode);
+  d.maxCharges = charges;
+  d.charges = charges;
+  d.rechargeTicks = 0;
+
+  if (d.mode === 4) {
+    d.puzzleDashes = charges;
     spawnPuzzleEnemies(w);
   }
 
-  if (d.mode === MODE_HORDE || d.mode === MODE_SANDBOX) d.sectorTargetKills = 999999;
-
+  rule.onSectorStart(w);
   generateObstacles(w);
 }
 
@@ -74,61 +105,91 @@ function spawnPuzzleEnemies(w: World): void {
   }
 }
 
-function countEnemies(w: World): number {
-  const st = w.store;
-  let n = 0;
-  for (let i = 0; i < st.capacity; i++) {
-    if (st.alive[i] === 0) continue;
-    if (st.faction[i] !== FACTION_ENEMY) continue;
-    if (st.kind[i] === KIND_PROJECTILE) continue;
-    n++;
-  }
-  return n;
-}
-
+/** Покадровая логика режима: только делегирование правилу. */
 export function updateMode(w: World): void {
   const d = w.run;
   if (d.runOver || d.victory) return;
 
-  if (d.mode === MODE_SANDBOX) {
-    d.sectorTicks = 120;
-    return;
-  }
-
-  if (d.mode === MODE_PUZZLE) {
-    if (d.dead) return;
-    if (countEnemies(w) === 0 && d.kills > 0) {
-      d.victory = true;
-      d.runOver = true;
-      d.score += 500;
-    }
-    return;
-  }
-
-  if (d.mode === MODE_SPRINT) {
-    if (d.sectorTicks <= 0 && !d.dead) {
-      d.victory = true;
-      d.runOver = true;
-      d.sectorTicks = 0;
-    }
-    return;
-  }
-
-  if (d.mode === MODE_HORDE) {
-    d.sectorTicks = 120;
-    return;
-  }
-
-  if (d.sectorIndex > d.endlessDepth) d.endlessDepth = d.sectorIndex;
-
-  if (
-    d.endlessDepth >= CHECKPOINT_STEP &&
-    d.endlessDepth % CHECKPOINT_STEP === 0 &&
-    d.deathless &&
-    d.checkpointSector < d.endlessDepth
-  ) {
-    d.checkpointSector = d.endlessDepth;
-  }
-
-  void MODE_BOSS_RUSH;
+  ruleFor(d.mode).onTick(w);
 }
+
+export function checkModeEnd(w: World): EndOutcome {
+  const d = w.run;
+  if (d.runOver || d.victory) return 'none';
+
+  const out = ruleFor(d.mode).checkEnd(w);
+
+  if (out === 'victory' && !d.victory) {
+    d.victory = true;
+    d.runOver = true;
+  } else if (out === 'defeat' && !d.runOver) {
+    d.runOver = true;
+  }
+
+  return out;
+}
+
+export function notifyKill(w: World, kind: number): void {
+  ruleFor(w.run.mode).onKill(w, kind);
+}
+
+export function countsForTarget(w: World, kind: number): boolean {
+  return ruleFor(w.run.mode).countsForTarget(w, kind);
+}
+
+export function sectorCleared(w: World): SectorOutcome {
+  return ruleFor(w.run.mode).onSectorCleared(w);
+}
+
+export function sectorTimeout(w: World): SectorOutcome {
+  return ruleFor(w.run.mode).onSectorTimeout(w);
+}
+
+export function allowCompression(w: World): boolean {
+  return ruleFor(w.run.mode).allowCompression;
+}
+
+export function allowCardPick(w: World): boolean {
+  return ruleFor(w.run.mode).allowCardPick;
+}
+
+export function allowSpawn(w: World): boolean {
+  return ruleFor(w.run.mode).allowSpawn;
+}
+
+export function allowRecharge(w: World): boolean {
+  return ruleFor(w.run.mode).allowRecharge;
+}
+
+export function invincible(w: World): boolean {
+  return ruleFor(w.run.mode).invincible;
+}
+
+export function isBossSector(w: World): boolean {
+  return ruleFor(w.run.mode).isBossSector(w);
+}
+
+/** Точка входа для таймера сектора: цель и таймер при смене сектора. */
+export function retargetSector(w: World): void {
+  const d = w.run;
+  const rule = ruleFor(d.mode);
+  const def = modeById(d.mode);
+
+  const base = contentRegistry.targetBaseFor(d.mode);
+  const step = contentRegistry.targetStepFor(d.mode);
+  d.sectorTargetKills = rule.targetFor(w, d.sectorIndex, base, step);
+
+  if (def.sectorSeconds > 0) d.sectorTicks = def.sectorSeconds * 120;
+  else if (rule.isBossSector(w)) d.sectorTicks = contentRegistry.bossSectorTicks();
+  else d.sectorTicks = contentRegistry.sectorTicksFor(d.mode);
+
+  rule.onSectorStart(w);
+}
+
+export function ruleCount(): number {
+  return MODE_COUNT;
+}
+
+export { BaseRule };
+export type { EndOutcome, SectorOutcome };
+export {};
