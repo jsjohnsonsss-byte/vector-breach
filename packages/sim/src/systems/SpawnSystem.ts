@@ -13,13 +13,14 @@ import type { World } from '../core/World';
 import { PRISM_SHOT_INTERVAL_TICKS } from '../ai/archetypes/Prism';
 import { contentRegistry } from '../content/ContentRegistry';
 import type { EnemyStats } from '../content/ContentTypes';
+import { npcWorksOn, workplaceOf } from '../content/NpcRoster';
 import { allowSpawn, isBossSector, spawnProfile, type SpawnProfile } from '../modes/ModeDirector';
 
 const MIN_DIST_FROM_PLAYER_Q = fromInt(300);
 const WALL_MARGIN_Q = fromInt(70);
 
-const NPC_CHANCE = 36;
-const NPC_MIN_SECTOR = 2;
+/** Вероятность, что обычная волна окажется НПС вместо архетипа. */
+const NPC_CHANCE = 24;
 
 const point = new Float64Array(2);
 const npcPool: EnemyStats[] = [];
@@ -63,7 +64,6 @@ function pickSpawnPoint(w: World, out: Float64Array): void {
   }
 }
 
-/** HP врага: сложность мира × профиль режима. */
 function scaledHp(w: World, def: EnemyStats, hpMulQ: number): number {
   const base = (def.hp * w.diffHpQ) / 1024;
   return fromInt(Math.max(1, Math.round((base * hpMulQ) / 1024)));
@@ -117,15 +117,30 @@ export function spawnNpc(w: World, def: EnemyStats, hpMulQ = 1024): number {
   return idx;
 }
 
+/**
+ * Выбор НПС по месту работы: пул ограничен текущим сектором, а вес
+ * из ростера определяет, кто выпадет чаще. Разброс по сложности есть.
+ */
 function pickNpc(w: World): EnemyStats | null {
   npcPool.length = 0;
 
+  const sector = w.run.sectorIndex;
+  let total = 0;
+
   for (const def of contentRegistry.npcList()) {
-    if (def.minSector > w.run.sectorIndex) continue;
+    if (!npcWorksOn(def, sector)) continue;
     npcPool.push(def);
+    total += workplaceOf(def).weight;
   }
 
   if (npcPool.length === 0) return null;
+
+  let roll = w.rng[4].nextInt(Math.max(1, total));
+
+  for (const def of npcPool) {
+    roll -= workplaceOf(def).weight;
+    if (roll < 0) return def;
+  }
 
   return npcPool[w.rng[4].nextInt(npcPool.length)];
 }
@@ -229,7 +244,7 @@ function pickKind(w: World, forced: number): number {
 function spawnOne(w: World, prof: SpawnProfile): void {
   const d = w.run;
 
-  if (d.sectorIndex >= NPC_MIN_SECTOR && w.rng[4].nextInt(100) < NPC_CHANCE) {
+  if (w.rng[4].nextInt(100) < NPC_CHANCE) {
     const npc = pickNpc(w);
     if (npc !== null && spawnNpc(w, npc, prof.hpMulQ) >= 0) return;
   }
@@ -253,12 +268,10 @@ function spawnOne(w: World, prof: SpawnProfile): void {
       spawnShard(w, prof.hpMulQ);
       break;
   }
+
+  void d;
 }
 
-/**
- * Волны: профиль рассчитывает правило режима, поэтому каждый режим
- * имеет собственную плотность, интервал и прочность врагов.
- */
 export function updateSpawns(w: World): void {
   const st = w.store;
   const d = w.run;
