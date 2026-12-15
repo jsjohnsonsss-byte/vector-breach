@@ -1,7 +1,7 @@
 import type { World } from '@vb/sim';
 import { cashPerBit, deathLockTicks } from '@vb/sim';
 import { t } from './i18n';
-
+import { lockInput } from './InputLock';
 /** Тики плавного появления. */
 const FADE_TITLE = 30;
 const FADE_STATS = 26;
@@ -158,6 +158,11 @@ export class DeathOverlay {
       this.actions.style.display = 'none';
       this.lastStats = '';
     }
+
+        if (!this.visible) {
+      this.visible = true;
+      this.root.style.display = 'flex';
+      lockInput(260);
 
     const ticks = d.deathTicks;
 
