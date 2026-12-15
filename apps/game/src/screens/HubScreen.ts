@@ -1,8 +1,10 @@
 import { DIFFICULTIES } from '@vb/sim';
+import { getTrackLibrary } from '@vb/audio';
 import type { SaveData } from '../save/SaveStore';
 import { titleName, paletteHex } from '../meta/cosmetics';
 import { HeroPreview } from '../ui/HeroPreview';
 import { CreditsScreen } from '../ui/CreditsScreen';
+import { guardElement } from '../ui/InputLock';
 import { btn } from '../ui/kit';
 
 export interface HubActions {
@@ -19,8 +21,9 @@ export interface HubActions {
 }
 
 /**
- * Главное меню. Сверху витрина героя, далее карточка прогресса,
- * сложность, кнопки и сетка разделов. Кредиты — оверлей внутри хаба.
+ * Главное меню. Витрина героя, прогресс, сложность, кнопки и разделы.
+ * При появлении на 350 мс глохнет к касаниям, чтобы тап, закрывший
+ * предыдущий экран, не попал в кнопку меню.
  */
 export class HubScreen {
   private readonly root: HTMLDivElement;
@@ -184,6 +187,7 @@ export class HubScreen {
 
   setDifficulty(diff: number): void {
     this.diff = diff;
+    getTrackLibrary().setActiveDifficulty(diff);
 
     for (const chip of this.diffChips) {
       const active = Number(chip.dataset.diff) === diff;
@@ -203,12 +207,21 @@ export class HubScreen {
   setVisible(visible: boolean): void {
     this.root.style.display = visible ? 'flex' : 'none';
     this.hero.setVisible(visible);
-    if (!visible) this.credits.hide();
+
+    if (!visible) {
+      this.credits.hide();
+      return;
+    }
+
+    // Защита от проскока касания: тап «В МЕНЮ» не попадёт в кнопку.
+    guardElement(this.root, 350);
   }
 
   refresh(data: SaveData): void {
     const title = titleName(data.meta.title);
     const diff = DIFFICULTIES.find((x) => x.id === this.diff);
+    const lib = getTrackLibrary();
+    const track = lib.resolveFor(this.diff);
 
     this.hero.setPalette(paletteHex(data.meta.palette));
 
@@ -216,7 +229,7 @@ export class HubScreen {
       `УРОВЕНЬ ${data.progress.level}   ·   БИТЫ ${data.totals.bits}\n` +
       `${title}\n` +
       `РЕКОРД ${data.best.score}   ·   СЕКТОР ${data.best.sector}\n` +
-      `СЛОЖНОСТЬ ${diff === undefined ? '—' : diff.name}`;
+      `СЛОЖНОСТЬ ${diff === undefined ? '—' : diff.name}   ·   ${track.name}`;
 
     this.adminBtn.style.display = data.admin.role === 'dev' ? 'block' : 'none';
   }
