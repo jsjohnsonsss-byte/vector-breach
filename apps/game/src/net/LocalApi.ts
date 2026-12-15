@@ -12,8 +12,8 @@ import cardsJson from '../content/data/cards.json';
 import modesJson from '../content/data/modes.json';
 
 const ACCOUNT_KEY = 'vb.account.v1';
-const BOARD_KEY = 'vb.board.v1';
-const BOARD_LIMIT = 50;
+const BOARD_KEY = 'vb.board.v2';
+const BOARD_LIMIT = 100;
 const NICK_MAX = 16;
 
 interface StoredAccount {
@@ -38,11 +38,9 @@ interface StoredBoardEntry {
 function genId(): string {
   const bytes = new Uint8Array(6);
   const c = globalThis.crypto;
-  if (c !== undefined && typeof c.getRandomValues === 'function') {
-    c.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
-  }
+  if (c !== undefined && typeof c.getRandomValues === 'function') c.getRandomValues(bytes);
+  else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+
   let s = '';
   for (let i = 0; i < bytes.length; i++) s += bytes[i].toString(16).padStart(2, '0');
   return s;
@@ -66,6 +64,7 @@ function writeJson(key: string, value: unknown): void {
   }
 }
 
+/** Локальный «сервер»: аккаунт, единый рекорд на игрока, таблица. */
 export class LocalApi implements ApiClient {
   private readonly contentVersion: number;
   private cachedAccount: AccountProfile | null = null;
@@ -131,6 +130,10 @@ export class LocalApi implements ApiClient {
     return Promise.resolve(this.cachedAccount);
   }
 
+  /**
+   * Запись результата. На игрока и сид держится одна строка: она
+   * перезаписывается только если новый результат лучше прежнего.
+   */
   submitRun(payload: SubmitPayload): Promise<SubmitResult> {
     const acc = readJson<StoredAccount | null>(ACCOUNT_KEY, null);
     if (acc === null) {
@@ -146,22 +149,46 @@ export class LocalApi implements ApiClient {
     this.cachedAccount = this.toProfile(acc);
 
     const board = readJson<StoredBoardEntry[]>(BOARD_KEY, []);
-    board.push({
-      seed: payload.seed,
-      id: acc.id,
-      nickname: acc.nickname.length > 0 ? acc.nickname : `ОПЕРАТОР-${acc.id.slice(0, 4).toUpperCase()}`,
-      score: payload.score,
-      sector: payload.sector,
-      at: Date.now(),
-      verified: payload.verified,
-    });
+    const nick =
+      acc.nickname.length > 0 ? acc.nickname : `ОПЕРАТОР-${acc.id.slice(0, 4).toUpperCase()}`;
+
+    let existing: StoredBoardEntry | null = null;
+    for (const e of board) {
+      if (e.id === acc.id && e.seed === payload.seed) {
+        existing = e;
+        break;
+      }
+    }
+
+    const better =
+      existing === null ||
+      payload.score > existing.score ||
+      (payload.score === existing.score && payload.sector > existing.sector);
+
+    if (existing === null) {
+      board.push({
+        seed: payload.seed,
+        id: acc.id,
+        nickname: nick,
+        score: payload.score,
+        sector: payload.sector,
+        at: Date.now(),
+        verified: payload.verified,
+      });
+    } else if (better) {
+      existing.nickname = nick;
+      existing.score = payload.score;
+      existing.sector = payload.sector;
+      existing.at = Date.now();
+      existing.verified = payload.verified;
+    }
 
     const sorted = this.sort(board);
     writeJson(BOARD_KEY, sorted.slice(0, BOARD_LIMIT * 4));
 
     let rank = 0;
     for (let i = 0; i < sorted.length; i++) {
-      if (sorted[i].id === acc.id && sorted[i].score === payload.score) {
+      if (sorted[i].id === acc.id && sorted[i].seed === payload.seed) {
         rank = i + 1;
         break;
       }
@@ -170,7 +197,7 @@ export class LocalApi implements ApiClient {
     return Promise.resolve({
       accepted: true,
       rank,
-      reason: payload.verified ? 'проверено' : 'не проверено',
+      reason: better ? 'обновлено' : 'предыдущий результат лучше',
     });
   }
 
